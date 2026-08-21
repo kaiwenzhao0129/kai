@@ -29,6 +29,11 @@ VALID_LOG_LEVELS: Final[frozenset[str]] = frozenset(
     {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 )
 
+DEFAULT_BRAIN_PROVIDER: Final[str] = "ollama"
+DEFAULT_BRAIN_MODEL: Final[str] = "qwen3:14b"
+DEFAULT_BRAIN_BASE_URL: Final[str] = "http://127.0.0.1:11434"
+DEFAULT_BRAIN_TIMEOUT: Final[float] = 120.0
+
 
 def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
@@ -55,6 +60,20 @@ def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
 
 
 @dataclass(frozen=True, slots=True)
+class BrainConfig:
+    """Settings for the brain module only.
+
+    Nested rather than flat: each module gets its own section so `Config` does
+    not become one growing bag of unrelated keys.
+    """
+
+    provider: str
+    model: str
+    base_url: str
+    timeout: float
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """Resolved settings. Immutable — load once, pass it down."""
 
@@ -62,6 +81,7 @@ class Config:
     log_level: str
     log_file: Path | None
     data_dir: Path
+    brain: BrainConfig
 
     @property
     def is_development(self) -> bool:
@@ -101,9 +121,27 @@ def load_config(
 
     data_dir = Path(get("KAI_DATA_DIR", str(PROJECT_ROOT / "data"))).expanduser()
 
+    raw_timeout = get("KAI_BRAIN_TIMEOUT", str(DEFAULT_BRAIN_TIMEOUT))
+    try:
+        timeout = float(raw_timeout)
+    except ValueError as exc:
+        raise ConfigError(
+            f"KAI_BRAIN_TIMEOUT must be a number, got {raw_timeout!r}"
+        ) from exc
+    if timeout <= 0:
+        raise ConfigError(f"KAI_BRAIN_TIMEOUT must be positive, got {timeout}")
+
+    brain = BrainConfig(
+        provider=get("KAI_BRAIN_PROVIDER", DEFAULT_BRAIN_PROVIDER).lower(),
+        model=get("KAI_BRAIN_MODEL", DEFAULT_BRAIN_MODEL),
+        base_url=get("KAI_BRAIN_BASE_URL", DEFAULT_BRAIN_BASE_URL).rstrip("/"),
+        timeout=timeout,
+    )
+
     return Config(
         env=env,
         log_level=log_level,
         log_file=log_file,
         data_dir=data_dir,
+        brain=brain,
     )

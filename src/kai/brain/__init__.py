@@ -1,28 +1,131 @@
 """Brain — the only module that talks to language models.
 
-Not built yet — this package exists so the foundation has a place for it and so
-the boundary is written down where an implementer will actually read it.
+**This module must not contain** memory, user interface, speech, or
+computer-control logic.
 
-**This module must not contain** memory, user interface, speech, or computer-control
-logic.
+Callers do this and nothing more:
 
-**It will provide** `ask()` so callers never learn which model is running.
+    brain = Brain.from_config(config)
+    answer = brain.ask("what is a mini PC?")
+
+They never learn which model answered. Swapping Ollama for llama.cpp, or
+qwen3:14b for something else, is a config change — see `docs/brain.md`.
 
 Specification: `specs/01-brain.md`
 """
 
 from __future__ import annotations
 
-from kai.errors import ModuleNotReadyError
+from collections.abc import Sequence
 
-__all__ = ["NAME", "SPEC", "not_ready"]
+from kai.brain import prompts
+from kai.brain.adapters import Adapter, build_adapter
+from kai.brain.messages import Completion, Message, Role
+from kai.config import BrainConfig, Config
+from kai.logging import get_logger
+
+__all__ = [
+    "Brain",
+    "Completion",
+    "Message",
+    "Role",
+    "Adapter",
+    "prompts",
+    "NAME",
+    "SPEC",
+]
 
 NAME = "brain"
 SPEC = "specs/01-brain.md"
 
+log = get_logger(__name__)
 
-def not_ready() -> ModuleNotReadyError:
-    """Return the error to raise from any entry point in this module."""
-    return ModuleNotReadyError(
-        f"The {NAME!r} module is not implemented yet. See {SPEC}."
-    )
+
+class Brain:
+    """A model-independent interface to a language model."""
+
+    def __init__(
+        self,
+        adapter: Adapter,
+        system_prompt: str | None = None,
+    ) -> None:
+        self._adapter = adapter
+        self._system_prompt = (
+            system_prompt if system_prompt is not None else prompts.load()
+        )
+
+    @classmethod
+    def from_config(cls, config: Config | BrainConfig) -> Brain:
+        """Build a Brain from configuration.
+
+        Accepts the whole `Config` or just its `brain` section, so callers are
+        not forced to reach into the config object.
+        """
+        brain_config = config.brain if isinstance(config, Config) else config
+        adapter = build_adapter(brain_config)
+        log.info(
+            "brain using provider=%s model=%s",
+            brain_config.provider,
+            brain_config.model,
+        )
+        return cls(adapter)
+
+    @property
+    def model(self) -> str:
+        return self._adapter.model
+
+    @property
+    def provider(self) -> str:
+        return self._adapter.name
+
+    def ask(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        history: Sequence[Message] = (),
+    ) -> str:
+        """Ask a question, get text back. The common case.
+
+        `history` is supplied by the caller — the brain is stateless and
+        remembers nothing between calls. Conversation state belongs to the
+        memory module.
+        """
+        return self.complete(
+            self.build_messages(prompt, system=system, history=history)
+        ).text
+
+    def complete(self, messages: Sequence[Message]) -> Completion:
+        """Full completion with metadata, for callers that want the details."""
+        completion = self._adapter.complete(messages)
+        speed = completion.tokens_per_second
+        log.info(
+            "completion: model=%s tokens=%s%s",
+            completion.model,
+            completion.tokens,
+            f" ({speed:.1f} tok/s)" if speed else "",
+        )
+        return completion
+
+    def build_messages(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        history: Sequence[Message] = (),
+    ) -> list[Message]:
+        """Assemble the message list sent to the model."""
+        system_content = system if system is not None else self._system_prompt
+        messages: list[Message] = []
+        if system_content:
+            messages.append(Message(role="system", content=system_content))
+        messages.extend(history)
+        messages.append(Message(role="user", content=prompt))
+        return messages
+
+    def available(self) -> bool:
+        """Whether the backend is reachable. Never raises."""
+        return self._adapter.available()
+
+    def list_models(self) -> list[str]:
+        return self._adapter.list_models()
