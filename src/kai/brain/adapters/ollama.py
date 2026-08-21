@@ -14,7 +14,7 @@ import json
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from kai.brain.messages import Completion, Message
@@ -29,6 +29,29 @@ from kai.logging import get_logger
 log = get_logger(__name__)
 
 Transport = Callable[[str, dict[str, Any] | None, float], dict[str, Any]]
+
+# Streaming needs its own transport: the response is newline-delimited JSON
+# read incrementally, not one document. Injectable for the same reason as the
+# unary one - so streaming is tested without a server.
+StreamTransport = Callable[[str, dict[str, Any], float], Iterator[dict[str, Any]]]
+
+
+def _http_json_stream(
+    url: str, payload: dict[str, Any], timeout: float
+) -> Iterator[dict[str, Any]]:
+    """POST and yield each NDJSON line as it arrives."""
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        for raw_line in response:
+            line = raw_line.strip()
+            if line:
+                yield json.loads(line.decode("utf-8"))
 
 
 def _http_json(url: str, payload: dict[str, Any] | None, timeout: float) -> dict:
@@ -62,12 +85,14 @@ class OllamaAdapter:
         timeout: float = 120.0,
         think: bool | None = False,
         transport: Transport = _http_json,
+        stream_transport: StreamTransport = _http_json_stream,
     ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.think = think
         self._transport = transport
+        self._stream_transport = stream_transport
         # Flipped permanently if the server rejects the field, so the retry
         # below happens at most once per adapter rather than every call.
         self._think_supported = True
@@ -128,6 +153,51 @@ class OllamaAdapter:
             duration_s=duration,
             raw=body,
         )
+
+    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+        """Yield content fragments as Ollama produces them.
+
+        Errors are translated exactly as in `complete()`. Note they can only be
+        raised before the first fragment is yielded — once a caller has started
+        consuming, a mid-stream failure surfaces as a truncated response, which
+        is why the backend sends an explicit error event.
+        """
+        if not messages:
+            raise BrainError("cannot stream an empty message list")
+
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [m.as_dict() for m in messages],
+            "stream": True,
+        }
+        if self.think is not None and self._think_supported:
+            payload["think"] = self.think
+
+        try:
+            for chunk in self._stream_transport(
+                f"{self.base_url}/api/chat", payload, self.timeout
+            ):
+                fragment = (chunk.get("message") or {}).get("content", "")
+                if fragment:
+                    yield fragment
+                if chunk.get("done"):
+                    break
+        except TimeoutError as exc:
+            raise BrainTimeoutError(
+                f"{self.model} did not respond within {self.timeout}s"
+            ) from exc
+        except urllib.error.HTTPError as exc:
+            detail = _read_error(exc)
+            if exc.code == 404:
+                raise ModelNotFoundError(
+                    f"Ollama has no model {self.model!r}. "
+                    f"Pull it with: ollama pull {self.model}"
+                ) from exc
+            raise BrainError(f"Ollama returned HTTP {exc.code}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise AdapterUnavailableError(
+                f"cannot reach Ollama at {self.base_url}: {exc.reason}"
+            ) from exc
 
     def _post_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         """POST /api/chat, dropping `think` if this backend rejects it.

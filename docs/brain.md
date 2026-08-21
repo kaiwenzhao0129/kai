@@ -108,20 +108,33 @@ Consequences, which are design constraints rather than tuning notes:
 so reported tok/s measures generation and is not polluted by load time. A cold
 request measured end-to-end looks like 2.5 tok/s; the same request warm is 75.
 
+## Streaming
+
+```python
+for fragment in brain.stream("explain PCIe lanes"):
+    print(fragment, end="", flush=True)
+```
+
+`stream()` is **optional** on the adapter protocol. A backend that cannot stream
+simply does not define it; `Brain.stream()` then yields the whole answer as one
+fragment, so callers need one code path rather than two.
+`brain.supports_streaming()` reports which is happening.
+
+Errors translate exactly as in `complete()`, but they can only be raised
+*before* the first fragment. Once a caller is consuming, a mid-stream failure
+would otherwise look like a short answer — which is why the backend emits an
+explicit `error` event rather than truncating silently.
+
 ## What this module deliberately does not do
 
 **It is stateless.** `ask()` takes optional `history` from the caller and
 remembers nothing between calls. Conversation state belongs to the memory module
 (`specs/05-memory.md`). A brain that remembered things would be two modules.
 
-**It does not stream.** `stream: false` is sent to Ollama. Streaming is a real
-gap for a chat UI and belongs with the backend that will consume it.
-
 **It does not retry.** A failed call raises. Retry policy depends on the caller.
 
 ## Known gaps
 
-- No streaming (above)
 - No token counting before sending, so an over-long history fails at the server
 - `raw` on `Completion` leaks provider shape by design, for debugging only —
   do not read it from callers

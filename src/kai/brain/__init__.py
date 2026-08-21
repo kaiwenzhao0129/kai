@@ -16,10 +16,11 @@ Specification: `specs/01-brain.md`
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from kai.brain import prompts
 from kai.brain.adapters import Adapter, build_adapter
+from kai.brain.adapters.base import supports_streaming
 from kai.brain.messages import Completion, Message, Role
 from kai.config import BrainConfig, Config
 from kai.logging import get_logger
@@ -94,6 +95,29 @@ class Brain:
         return self.complete(
             self.build_messages(prompt, system=system, history=history)
         ).text
+
+    def supports_streaming(self) -> bool:
+        """Whether the active backend can stream."""
+        return supports_streaming(self._adapter)
+
+    def stream(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        history: Sequence[Message] = (),
+    ) -> Iterator[str]:
+        """Yield the answer in fragments as the model produces them.
+
+        Falls back to a single fragment on a backend that cannot stream, so
+        callers need one code path rather than two.
+        """
+        messages = self.build_messages(prompt, system=system, history=history)
+        if not self.supports_streaming():
+            log.debug("%s cannot stream; emitting one fragment", self.provider)
+            yield self._adapter.complete(messages).text
+            return
+        yield from self._adapter.stream(messages)
 
     def complete(self, messages: Sequence[Message]) -> Completion:
         """Full completion with metadata, for callers that want the details."""
