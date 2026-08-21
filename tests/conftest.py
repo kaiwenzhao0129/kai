@@ -1,0 +1,66 @@
+"""Shared fixtures.
+
+The backend is always tested against a fake brain: no model, no network, no
+GPU. That keeps the suite fast and deterministic, and proves the backend really
+is decoupled from the brain rather than merely claiming to be.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import pytest
+from fastapi.testclient import TestClient
+
+from kai.backend import create_app
+from kai.brain import Brain
+from kai.brain.messages import Completion, Message
+from kai.config import load_config
+
+
+class FakeAdapter:
+    """Records what it was asked, returns what it was told to."""
+
+    name = "fake"
+
+    def __init__(self, reply: str = "a reply", raises: Exception | None = None):
+        self.model = "fake-model"
+        self.reply = reply
+        self.raises = raises
+        self.seen: list[Sequence[Message]] = []
+        self.is_available = True
+
+    def complete(self, messages: Sequence[Message]) -> Completion:
+        self.seen.append(list(messages))
+        if self.raises is not None:
+            raise self.raises
+        return Completion(
+            text=self.reply,
+            model=self.model,
+            tokens=7,
+            duration_s=0.5,
+            raw={},
+        )
+
+    def available(self) -> bool:
+        return self.is_available
+
+    def list_models(self) -> list[str]:
+        return [self.model]
+
+
+@pytest.fixture
+def adapter() -> FakeAdapter:
+    return FakeAdapter()
+
+
+@pytest.fixture
+def config():
+    return load_config(environ={"KAI_BRAIN_PROVIDER": "echo"})
+
+
+@pytest.fixture
+def client(config, adapter):
+    app = create_app(config=config, brain=Brain(adapter, system_prompt="SYS"))
+    with TestClient(app) as test_client:
+        yield test_client

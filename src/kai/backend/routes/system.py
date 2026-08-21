@@ -1,0 +1,44 @@
+"""Health and status.
+
+`/health` answers without touching the model, so it stays fast and is safe for a
+supervisor to poll. `/status` deliberately does reach the model backend, because
+its job is to report whether the thing actually works.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from kai import __version__
+from kai.backend.deps import BrainDep, ConfigDep
+from kai.backend.schemas import HealthResponse, ModuleStatus, StatusResponse
+
+router = APIRouter(tags=["system"])
+
+
+@router.get("/health", response_model=HealthResponse, summary="Liveness check")
+def health() -> HealthResponse:
+    """Cheap. Does not contact the model."""
+    return HealthResponse(status="ok", version=__version__)
+
+
+@router.get("/status", response_model=StatusResponse, summary="What is running")
+def status(config: ConfigDep, brain: BrainDep) -> StatusResponse:
+    """Reports real state, including whether the model backend answers."""
+    from kai.__main__ import IMPLEMENTED, PENDING
+
+    modules = [
+        ModuleStatus(name=name, implemented=True, spec=f"specs/{name}")
+        for name in IMPLEMENTED
+    ] + [
+        ModuleStatus(name=name, implemented=False, spec=f"specs/{name}")
+        for name in PENDING
+    ]
+    return StatusResponse(
+        version=__version__,
+        environment=config.env,
+        brain_provider=brain.provider,
+        brain_model=brain.model,
+        brain_available=brain.available(),
+        modules=modules,
+    )

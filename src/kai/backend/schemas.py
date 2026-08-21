@@ -1,0 +1,75 @@
+"""Request and response shapes.
+
+Declared as Pydantic models so FastAPI validates input and generates the OpenAPI
+document from the same definitions. That is the whole reason the dependency
+earns its place: no hand-written validation, and docs that cannot drift from the
+code.
+
+These are *transport* types. They are deliberately separate from
+`kai.brain.messages`, so changing the wire format never forces a change inside
+the brain, and vice versa.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
+
+Role = Literal["system", "user", "assistant"]
+
+
+class Turn(BaseModel):
+    """One prior message supplied by the caller."""
+
+    role: Role
+    content: Annotated[str, Field(min_length=1, max_length=100_000)]
+
+
+class ChatRequest(BaseModel):
+    prompt: Annotated[str, Field(min_length=1, max_length=100_000)]
+    system: Annotated[str | None, Field(default=None, max_length=100_000)]
+    history: Annotated[list[Turn], Field(default_factory=list, max_length=200)]
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [{"prompt": "what is a mini PC?", "history": []}]
+        }
+    }
+
+
+class ChatResponse(BaseModel):
+    text: str
+    model: str
+    provider: str
+    tokens: int | None = None
+    duration_s: float | None = None
+    tokens_per_second: float | None = None
+
+
+class ModuleStatus(BaseModel):
+    name: str
+    implemented: bool
+    spec: str
+
+
+class StatusResponse(BaseModel):
+    version: str
+    environment: str
+    brain_provider: str
+    brain_model: str
+    brain_available: bool
+    modules: list[ModuleStatus]
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    version: str
+
+
+class ErrorResponse(BaseModel):
+    """Every failure the API produces has this shape."""
+
+    error: str
+    detail: str
+    hint: str | None = None

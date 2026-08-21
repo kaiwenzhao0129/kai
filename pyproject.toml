@@ -9,20 +9,34 @@ description = "A local-first, modular AI assistant"
 readme = "README.md"
 requires-python = ">=3.12"
 
-# Intentionally empty. The foundation runs on the standard library alone;
-# dependencies arrive with the module that actually needs them (FastAPI with
-# Module 2, PySide6 with Module 3, and so on). Each addition should be
-# justified in the pull request that introduces it.
-dependencies = []
+# Kept deliberately small; each entry is justified where it was added.
+#
+# fastapi  - Module 2. The spec names it. Gives request validation and OpenAPI
+#            docs from the same type annotations, which is why the backend can
+#            validate inputs without hand-written checks.
+# uvicorn  - the ASGI server FastAPI needs to actually serve. Plain rather than
+#            uvicorn[standard]: that pulls uvloop and httptools for throughput
+#            this workload will never need.
+#
+# Modules 0 and 1 remain standard-library only and must stay that way - the
+# brain must not gain a web dependency.
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    # FastAPI's TestClient is built on httpx; it lets the API be tested
+    # in-process with no server and no ports.
+    "httpx>=0.27",
 ]
 
 [project.scripts]
 kai = "kai.__main__:main"
+kai-backend = "kai.backend.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
