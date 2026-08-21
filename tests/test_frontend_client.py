@@ -1,0 +1,128 @@
+"""Client tests. No Qt, no network: the opener is injected."""
+
+from __future__ import annotations
+
+import io
+import json
+import urllib.error
+
+import pytest
+
+from kai.frontend.client import BackendClient, BackendError, Turn
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+def _opener(body: bytes | str):
+    payload = body.encode() if isinstance(body, str) else body
+
+    def opener(request, timeout=None):
+        return FakeResponse(payload)
+
+    return opener
+
+
+def _raising(exc):
+    def opener(request, timeout=None):
+        raise exc
+
+    return opener
+
+
+def test_health_true() -> None:
+    client = BackendClient(opener=_opener(json.dumps({"status": "ok"})))
+    assert client.health() is True
+
+
+def test_health_never_raises() -> None:
+    client = BackendClient(opener=_raising(urllib.error.URLError("down")))
+    assert client.health() is False
+
+
+def test_status_parsed() -> None:
+    body = json.dumps(
+        {
+            "version": "0.1.0",
+            "environment": "production",
+            "brain_provider": "ollama",
+            "brain_model": "qwen3:14b",
+            "brain_available": True,
+            "brain_streaming": True,
+            "modules": [],
+        }
+    )
+    status = BackendClient(opener=_opener(body)).status()
+    assert status.model == "qwen3:14b"
+    assert status.available and status.streaming
+
+
+def test_unreachable_backend_explains_itself() -> None:
+    client = BackendClient(opener=_raising(urllib.error.URLError("refused")))
+    with pytest.raises(BackendError, match="kai-backend"):
+        client.status()
+
+
+def test_http_error_surfaces_detail_and_hint() -> None:
+    body = json.dumps({"detail": "model missing", "hint": "pull it"}).encode()
+    error = urllib.error.HTTPError("u", 503, "err", {}, io.BytesIO(body))  # type: ignore[arg-type]
+    client = BackendClient(opener=_raising(error))
+    with pytest.raises(BackendError) as caught:
+        client.status()
+    assert str(caught.value) == "model missing"
+    assert caught.value.status == 503
+    assert caught.value.hint == "pull it"
+
+
+SSE = (
+    "event: token\n"
+    'data: {"text": "Hel"}\n'
+    "\n"
+    "event: token\n"
+    'data: {"text": "lo"}\n'
+    "\n"
+    "event: done\n"
+    'data: {"model": "m", "provider": "p"}\n'
+    "\n"
+)
+
+
+def test_stream_yields_fragments() -> None:
+    client = BackendClient(opener=_opener(SSE))
+    assert list(client.stream_chat("hi")) == ["Hel", "lo"]
+
+
+def test_stream_raises_on_error_event() -> None:
+    """An error event must not be mistaken for content."""
+    sse = (
+        "event: token\n"
+        'data: {"text": "partial"}\n'
+        "\n"
+        "event: error\n"
+        'data: {"detail": "ollama is down", "status": 503, "hint": "start it"}\n'
+        "\n"
+    )
+    client = BackendClient(opener=_opener(sse))
+    stream = client.stream_chat("hi")
+    assert next(stream) == "partial"
+    with pytest.raises(BackendError, match="ollama is down") as caught:
+        next(stream)
+    assert caught.value.status == 503
+
+
+def test_history_is_sent() -> None:
+    seen = {}
+
+    def opener(request, timeout=None):
+        seen["payload"] = json.loads(request.data)
+        return FakeResponse(SSE.encode())
+
+    client = BackendClient(opener=opener)
+    list(client.stream_chat("second", history=[Turn("user", "first")]))
+    assert seen["payload"]["history"] == [{"role": "user", "content": "first"}]
+    assert seen["payload"]["prompt"] == "second"
