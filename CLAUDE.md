@@ -109,6 +109,53 @@ carries a build-order gate naming the infrastructure it needs, so read the gate
 before starting a module. Module 0 (foundation) needs none and can start now;
 Module 5 (memory) must not start before a backup strategy exists.
 
+## Runtime environment
+
+Established 2026-08-21. Build-order steps 6-8 are done, and 9 is proven.
+
+**One physical machine.** `virsh list` on the host shows a running guest
+`ubuntu24.04` — the dev VM. The dev VM's gateway is that host's `virbr0`. So
+"Dev VM" and "Ubuntu Host" are the same computer. GitHub remains the workflow
+bridge, but the resource accounting is shared: the VM's 9 GiB comes out of the
+host's 30 GiB, leaving roughly 21 GiB for the host, Docker and a model.
+
+**Deployment.** The host pulls from GitHub with a read-only deploy key
+(`~/.ssh/kai_deploy`, SSH alias `github-kai`); no token is stored on the host.
+
+| Path | Purpose |
+|---|---|
+| `~/kai/app` | the git checkout — **do not edit here**, deploys overwrite it |
+| `~/kai/app/.venv` | venv, package installed editable |
+| `~/kai/app/.env` | host config: `KAI_ENV=production`, data at `/srv/ai/kai` |
+| `~/kai/deploy.sh` | `git pull` → reinstall → run tests → report HEAD |
+| `/srv/ai/kai` | Kai's runtime data |
+
+`deploy.sh` refuses to run if the checkout has local modifications, which
+enforces the "never edit runtime files on the host" rule mechanically rather
+than by convention.
+
+**Local AI.** Ollama runs as a Docker container using the pre-existing `nvidia`
+runtime — no host packages, no sudo, removable with `docker rm -f ollama`.
+
+- bound to `127.0.0.1:11434` only, never the LAN
+- models on `/srv/ai/models/ollama` (the 1.8 TB disk), not the NVMe
+- `--restart unless-stopped`, so it survives reboot
+- `OLLAMA_KEEP_ALIVE=1h`
+- `qwen3:14b` (9.3 GB) pulled and verified
+
+**Measured performance.** Warm generation **75.6 tok/s**, 100% GPU, 9.5 GB VRAM
+of 11.6 GB.
+
+**The eGPU runs at PCIe 4.0 x2, not x16.** This is the single most important
+performance fact about this machine. Inference is unaffected because it happens
+on-GPU, but *loading* a 9.5 GB model across two lanes takes ~50 s. A cold
+request therefore measures ~2.5 tok/s end-to-end while a warm one measures 75.
+Hence the long keep-alive: pay the load cost once, not per conversation.
+
+Tradeoff worth knowing: a resident model holds ~9.5 GB of VRAM, and this machine
+also runs Sunshine for game streaming. Lower `OLLAMA_KEEP_ALIVE` if the GPU is
+wanted for games.
+
 ## Verified host inventory
 
 Surveyed read-only from the dev VM over SSH, 2026-08-21. Re-verify rather than
@@ -164,15 +211,11 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   scoping it to `tailscale0` via ufw is the obvious hardening step.
 - The gaming PC's network/API architecture remains uninspected. Item 10 stays
   blocked, as does any remote model execution.
-- **Kai's runtime target is the MS-01, which has never been inspected.** Owner
-  decision, 2026-08-21. Everything surveyed so far describes the Minisforum
-  "Venus Series" box (`kaiwen-venus-series`, 100.68.170.10) — which is *not*
-  where Kai will run. The `ms-01-proxmox` node (100.111.209.52) has been offline
-  for weeks, so its CPU, RAM, storage, GPU and Proxmox layout are all unknown.
-  **Steps 6-8 are blocked again, on different grounds:** the runtime host is
-  unreachable. Bring the MS-01 online and survey it before any runtime work.
-- Whether the RTX 3080 (an eGPU) moves to the MS-01, stays on the Venus box, or
-  is shared, is undecided and materially affects the model stack.
+- The `ms-01-proxmox` tailnet node (100.111.209.52) has been offline for weeks
+  and is not the runtime. Per the owner, the main desktop *is* the MS-01 with all
+  resources allocated to it; note that its DMI strings report Minisforum
+  "Venus Series" / board AHWSA, so tooling that keys off DMI will disagree with
+  that name. Not worth resolving unless something depends on it.
 - Ollama is not installed. Containerised GPU inference is wired
   (`nvidia-container-toolkit` + `nvidia` runtime) but never exercised.
 
