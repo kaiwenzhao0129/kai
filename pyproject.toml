@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kai"
+version = "0.1.0"
+description = "A local-first, modular AI assistant"
+readme = "README.md"
+requires-python = ">=3.12"
+
+# Intentionally empty. The foundation runs on the standard library alone;
+# dependencies arrive with the module that actually needs them (FastAPI with
+# Module 2, PySide6 with Module 3, and so on). Each addition should be
+# justified in the pull request that introduces it.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+kai = "kai.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

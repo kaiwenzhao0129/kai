@@ -1,0 +1,89 @@
+# Architecture
+
+What Module 0 created, and how the modules that follow attach to it.
+
+## Layout
+
+```
+kai/
+├── pyproject.toml        packaging, dev tooling, no runtime dependencies
+├── .env.example          config keys with empty values (.env is gitignored)
+├── src/kai/
+│   ├── __main__.py       entry point: `python -m kai`
+│   ├── config.py         env -> immutable Config
+│   ├── logging.py        one place that configures logging
+│   ├── errors.py         KaiError hierarchy
+│   └── <module>/         one package per module, currently stubs
+├── tests/
+└── docs/
+```
+
+`src/` layout is deliberate: the package must be installed to be importable, so
+tests exercise the real installed package rather than whatever happens to be in
+the working directory.
+
+## Three rules the foundation enforces
+
+**1. Configuration is loaded once, at the entry point, and passed down.**
+`load_config()` returns a frozen dataclass. Modules receive a `Config`; they do
+not read `os.environ` themselves. That makes configuration testable — every test
+injects its own environment and never touches the real one.
+
+**2. Logging is configured once, at the entry point.** Modules do
+`logger = logging.getLogger(__name__)` and nothing else — no handlers, no levels,
+no `basicConfig`. `configure_logging()` is idempotent, so import order cannot
+produce duplicate log lines.
+
+**3. Errors inherit from `KaiError`.** A caller can catch one base class. Modules
+add subclasses to `errors.py` instead of growing private hierarchies.
+
+## How to add a module
+
+Each module package already exists as a stub whose docstring records its
+responsibility, what it must not contain, and which spec defines it. To
+implement one:
+
+1. Read its spec in `specs/`, and check the **build-order gate** at the top.
+2. Replace the stub's `not_ready()` with the real interface.
+3. Accept `Config` as a constructor argument — do not read the environment.
+4. Add any new dependency to `pyproject.toml` and justify it in the PR.
+5. Add tests under `tests/`.
+
+## What modules may import
+
+```
+frontend  ->  backend  (HTTP only)
+backend   ->  brain, memory, tools, planner, speech, vision
+planner   ->  memory, tools
+brain     ->  (nothing but config, logging, errors)
+```
+
+`brain` importing `memory` would be a bug: the brain must not know that memory
+exists. The backend composes them. This is what keeps models swappable.
+
+## Deliberate non-choices
+
+**No runtime dependencies.** The foundation is standard library only. FastAPI
+arrives with Module 2, PySide6 with Module 3 — each justified where it is needed.
+A foundation that already depends on a web framework is not a foundation.
+
+**No `python-dotenv`.** Parsing `KEY=value` is a dozen lines of stdlib.
+
+**No plugin system, no dependency-injection container, no event bus.** These are
+the natural things to over-build at this stage. Function arguments are enough
+until something proves otherwise.
+
+## Technical debt introduced
+
+Named honestly, so it is a decision rather than a surprise:
+
+- **No CI.** Tests and lint run only when someone remembers. A GitHub Actions
+  workflow running `pytest` and `ruff` is a small, obvious next step.
+- **No type checking.** Annotations are present but nothing verifies them; mypy
+  or pyright is not wired up.
+- **`Config` is flat.** It holds four keys. Once modules add their own, it should
+  probably become nested sections rather than one growing dataclass.
+- **Stub packages are near-identical.** If they drift, the shared shape
+  (`NAME`, `SPEC`, `not_ready()`) is an informal convention, not an enforced one.
+- **The dev VM has no `python3-venv`.** The venv here was bootstrapped by hand.
+  Installing `python3-venv` and `python3-pip` would make setup a one-liner.
