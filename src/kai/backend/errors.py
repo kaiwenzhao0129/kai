@@ -1,0 +1,77 @@
+"""Mapping Kai's errors onto HTTP.
+
+Modules raise domain errors and know nothing about status codes; this is the one
+place that translates. A caller can therefore distinguish "the model is down"
+from "you sent nonsense" without reading prose.
+"""
+
+from __future__ import annotations
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from kai.errors import (
+    AdapterUnavailableError,
+    BrainError,
+    BrainTimeoutError,
+    ConfigError,
+    KaiError,
+    ModelNotFoundError,
+    ModuleNotReadyError,
+)
+from kai.logging import get_logger
+
+log = get_logger(__name__)
+
+# Order matters: the most specific class must come first.
+STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
+    (
+        BrainTimeoutError,
+        504,
+        "The model did not answer in time. On a narrow PCIe link the first "
+        "request after an idle period pays a large model-load cost.",
+    ),
+    (
+        ModelNotFoundError,
+        503,
+        "The backend is reachable but lacks the configured model. Pull it, or "
+        "change KAI_BRAIN_MODEL.",
+    ),
+    (
+        AdapterUnavailableError,
+        503,
+        "The model backend is unreachable. Is the Ollama container running?",
+    ),
+    (ModuleNotReadyError, 501, "That module is specified but not built yet."),
+    (ConfigError, 500, "Kai is misconfigured. Check the server's environment."),
+    (BrainError, 502, None),
+)
+
+
+def status_for(exc: KaiError) -> tuple[int, str | None]:
+    for error_type, status, hint in STATUS_MAP:
+        if isinstance(exc, error_type):
+            return status, hint
+    return 500, None
+
+
+def install_handlers(app: FastAPI) -> None:
+    @app.exception_handler(KaiError)
+    async def _handle_kai_error(request: Request, exc: KaiError) -> JSONResponse:
+        status, hint = status_for(exc)
+        # Server-side faults are worth a stack trace; client-visible ones are
+        # not, so 5xx logs at error and everything else at warning.
+        log.log(
+            40 if status >= 500 else 30,
+            "%s on %s: %s",
+            type(exc).__name__,
+            request.url.path,
+            exc,
+        )
+        body = {
+            "error": type(exc).__name__,
+            "detail": str(exc),
+        }
+        if hint:
+            body["hint"] = hint
+        return JSONResponse(status_code=status, content=body)

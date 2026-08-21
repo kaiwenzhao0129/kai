@@ -1,0 +1,65 @@
+"""Application factory."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from kai import __version__
+from kai.backend.errors import install_handlers
+from kai.backend.routes import chat, pending, system
+from kai.brain import Brain
+from kai.config import Config, load_config
+from kai.logging import get_logger
+
+log = get_logger(__name__)
+
+DESCRIPTION = """
+Kai's communication layer: the traffic controller between the frontend and
+Kai's modules.
+
+This service contains **no AI logic**. It validates requests, routes them to the
+module that owns the work, and normalises the result. Endpoints for modules that
+are not built yet return **501**, not 404, along with the spec that defines them.
+"""
+
+
+def create_app(config: Config | None = None, brain: Brain | None = None) -> FastAPI:
+    """Build the application.
+
+    Both dependencies are injectable so tests can supply a fake brain and never
+    touch a model. Nothing is constructed at import time.
+    """
+    resolved_config = config if config is not None else load_config()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.config = resolved_config
+        app.state.brain = (
+            brain if brain is not None else Brain.from_config(resolved_config)
+        )
+        log.info(
+            "backend ready on %s (brain: %s via %s)",
+            resolved_config.backend.url,
+            resolved_config.brain.model,
+            resolved_config.brain.provider,
+        )
+        yield
+        log.info("backend shutting down")
+
+    app = FastAPI(
+        title="Kai",
+        description=DESCRIPTION,
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/docs",
+        openapi_url="/openapi.json",
+    )
+
+    install_handlers(app)
+    app.include_router(system.router)
+    app.include_router(chat.router)
+    app.include_router(pending.router)
+    return app

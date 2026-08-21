@@ -1,27 +1,20 @@
-"""Backend — the traffic controller between modules.
+"""Backend - the traffic controller between the frontend and Kai's modules.
 
-Not built yet — this package exists so the foundation has a place for it and so
-the boundary is written down where an implementer will actually read it.
+**This module must not contain** AI logic of any kind. It validates requests,
+routes them to the module that owns the work, and normalises the result.
 
-**This module must not contain** AI logic of any kind.
+    Frontend  ->  Backend  ->  Modules
 
-**It will provide** HTTP endpoints that route to modules.
+Run it with `kai-backend`, or `python -m kai.backend`.
 
 Specification: `specs/02-backend.md`
 """
 
 from __future__ import annotations
 
-from kai.errors import ModuleNotReadyError
+from kai.backend.app import create_app
 
-__all__ = ["NAME", "SPEC", "not_ready"]
+__all__ = ["create_app", "NAME", "SPEC"]
 
 NAME = "backend"
 SPEC = "specs/02-backend.md"
-
-
-def not_ready() -> ModuleNotReadyError:
-    """Return the error to raise from any entry point in this module."""
-    return ModuleNotReadyError(
-        f"The {NAME!r} module is not implemented yet. See {SPEC}."
-    )

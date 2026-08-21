@@ -40,6 +40,12 @@ DEFAULT_BRAIN_TIMEOUT: Final[float] = 120.0
 # KAI_BRAIN_THINK=true for reasoning-heavy work.
 DEFAULT_BRAIN_THINK: Final[str] = "false"
 
+# Loopback by default. The backend has no authentication, so binding it to a
+# routable address would expose an unauthenticated path to the model and, later,
+# to the tool system. Changing this is a deliberate act.
+DEFAULT_BACKEND_HOST: Final[str] = "127.0.0.1"
+DEFAULT_BACKEND_PORT: Final[int] = 8765
+
 
 def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
@@ -83,6 +89,18 @@ class BrainConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class BackendConfig:
+    """Settings for the HTTP backend only."""
+
+    host: str
+    port: int
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """Resolved settings. Immutable — load once, pass it down."""
 
@@ -91,6 +109,7 @@ class Config:
     log_file: Path | None
     data_dir: Path
     brain: BrainConfig
+    backend: BackendConfig
 
     @property
     def is_development(self) -> bool:
@@ -160,10 +179,26 @@ def load_config(
         think=think,
     )
 
+    raw_port = get("KAI_BACKEND_PORT", str(DEFAULT_BACKEND_PORT))
+    try:
+        port = int(raw_port)
+    except ValueError as exc:
+        raise ConfigError(
+            f"KAI_BACKEND_PORT must be an integer, got {raw_port!r}"
+        ) from exc
+    if not 1 <= port <= 65535:
+        raise ConfigError(f"KAI_BACKEND_PORT out of range: {port}")
+
+    backend = BackendConfig(
+        host=get("KAI_BACKEND_HOST", DEFAULT_BACKEND_HOST),
+        port=port,
+    )
+
     return Config(
         env=env,
         log_level=log_level,
         log_file=log_file,
         data_dir=data_dir,
         brain=brain,
+        backend=backend,
     )
