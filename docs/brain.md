@@ -36,6 +36,27 @@ KAI_BRAIN_PROVIDER=echo      # no network, no GPU, deterministic
 | `KAI_BRAIN_MODEL` | `qwen3:14b` | model name the backend knows |
 | `KAI_BRAIN_BASE_URL` | `http://127.0.0.1:11434` | where the backend listens |
 | `KAI_BRAIN_TIMEOUT` | `120` | seconds before giving up |
+| `KAI_BRAIN_THINK` | `false` | `true`, `false`, or `unset` — see below |
+
+## Thinking mode is off by default
+
+Reasoning models emit a long internal monologue before answering. Measured on
+this host with `qwen3:14b`, same question both ways:
+
+| | tokens | eval time | answer |
+|---|---|---|---|
+| `think=true` | 398 | 5.93 s | one sentence |
+| `think=false` | 22 | 0.31 s | one sentence |
+
+**Nineteen times faster for the same answer.** For a conversational assistant
+that is not a close call, so `KAI_BRAIN_THINK` defaults to `false`. Set it to
+`true` for reasoning-heavy work where the monologue earns its latency, or to
+`unset` to send no field at all and leave the model's own default alone.
+
+Not every model has a thinking toggle. If the backend rejects the field, the
+adapter logs a warning, drops it, and retries once — then remembers, so the cost
+is paid once per process rather than per call. A model without the feature is
+not an error.
 
 ## How to add a backend
 

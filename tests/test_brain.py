@@ -85,3 +85,19 @@ def test_prompts_load_and_list() -> None:
 def test_unknown_prompt_raises() -> None:
     with pytest.raises(FileNotFoundError):
         prompts.load("nope.md")
+
+
+def test_think_defaults_to_false_for_responsiveness() -> None:
+    """Measured: 398 tokens/5.9s thinking vs 22/0.3s not, same answer."""
+    assert load_config(environ={}).brain.think is False
+
+
+def test_think_can_be_unset_to_leave_model_default() -> None:
+    assert load_config(environ={"KAI_BRAIN_THINK": "unset"}).brain.think is None
+
+
+def test_invalid_think_is_rejected() -> None:
+    from kai.errors import ConfigError
+
+    with pytest.raises(ConfigError, match="KAI_BRAIN_THINK"):
+        load_config(environ={"KAI_BRAIN_THINK": "maybe"})

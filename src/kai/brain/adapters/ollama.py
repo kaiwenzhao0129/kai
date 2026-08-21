@@ -60,26 +60,33 @@ class OllamaAdapter:
         model: str,
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 120.0,
+        think: bool | None = False,
         transport: Transport = _http_json,
     ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.think = think
         self._transport = transport
+        # Flipped permanently if the server rejects the field, so the retry
+        # below happens at most once per adapter rather than every call.
+        self._think_supported = True
 
     def complete(self, messages: Sequence[Message]) -> Completion:
         if not messages:
             raise BrainError("cannot complete an empty message list")
 
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [m.as_dict() for m in messages],
             "stream": False,
         }
+        if self.think is not None and self._think_supported:
+            payload["think"] = self.think
         started = time.monotonic()
 
         try:
-            body = self._transport(f"{self.base_url}/api/chat", payload, self.timeout)
+            body = self._post_chat(payload)
         except TimeoutError as exc:
             # socket.timeout is an alias of TimeoutError since 3.10, so one
             # clause covers both urllib and raw socket timeouts.
@@ -122,6 +129,29 @@ class OllamaAdapter:
             raw=body,
         )
 
+    def _post_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """POST /api/chat, dropping `think` if this backend rejects it.
+
+        Not every model supports a thinking toggle. Rather than make the user
+        discover that through a stack trace, notice it once and carry on
+        without the field.
+        """
+        try:
+            return self._transport(f"{self.base_url}/api/chat", payload, self.timeout)
+        except urllib.error.HTTPError as exc:
+            if "think" not in payload or exc.code not in (400, 422):
+                raise
+            detail = _read_error(exc)
+            if "think" not in detail.lower():
+                raise
+            log.warning(
+                "%s does not support a thinking toggle; continuing without it",
+                self.model,
+            )
+            self._think_supported = False
+            payload.pop("think", None)
+            return self._transport(f"{self.base_url}/api/chat", payload, self.timeout)
+
     def available(self) -> bool:
         try:
             self._transport(f"{self.base_url}/api/version", None, 5.0)
@@ -140,7 +170,14 @@ class OllamaAdapter:
 
 
 def _read_error(exc: urllib.error.HTTPError) -> str:
+    """Best available description of an HTTP failure.
+
+    The body is preferred because Ollama puts the useful message there, but it
+    can be empty or already consumed - fall back to the reason rather than
+    returning an empty string and losing the explanation entirely.
+    """
     try:
-        return exc.read().decode("utf-8", "replace")[:200]
+        body = exc.read().decode("utf-8", "replace").strip()
     except Exception:  # pragma: no cover - defensive
-        return exc.reason or "unknown error"
+        body = ""
+    return (body or exc.reason or "unknown error")[:200]

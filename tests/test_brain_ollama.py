@@ -120,3 +120,64 @@ def test_list_models_unreachable_raises() -> None:
     adapter = _adapter(_raises(urllib.error.URLError("nope")))
     with pytest.raises(AdapterUnavailableError):
         adapter.list_models()
+
+
+# --- thinking toggle ---------------------------------------------------------
+
+
+def test_think_is_sent_when_configured() -> None:
+    seen = {}
+
+    def transport(url, payload, timeout):
+        seen.update(payload)
+        return CHAT_RESPONSE
+
+    OllamaAdapter(model="m", think=False, transport=transport).complete(
+        [Message(role="user", content="hi")]
+    )
+    assert seen["think"] is False
+
+
+def test_think_is_omitted_when_none() -> None:
+    seen = {}
+
+    def transport(url, payload, timeout):
+        seen.update(payload)
+        return CHAT_RESPONSE
+
+    OllamaAdapter(model="m", think=None, transport=transport).complete(
+        [Message(role="user", content="hi")]
+    )
+    assert "think" not in seen
+
+
+def test_backend_rejecting_think_retries_without_it() -> None:
+    """A model with no thinking toggle must not surface as a hard failure."""
+    calls: list[dict] = []
+
+    def transport(url, payload, timeout):
+        calls.append(dict(payload))
+        if "think" in payload:
+            raise urllib.error.HTTPError(
+                url, 400, "does not support thinking", {}, None
+            )  # type: ignore[arg-type]
+        return CHAT_RESPONSE
+
+    adapter = OllamaAdapter(model="m", think=False, transport=transport)
+    assert adapter.complete([Message(role="user", content="hi")]).text
+    assert len(calls) == 2
+    assert "think" in calls[0] and "think" not in calls[1]
+
+    # And it must not keep retrying on every subsequent call.
+    calls.clear()
+    adapter.complete([Message(role="user", content="hi")])
+    assert len(calls) == 1
+
+
+def test_unrelated_400_is_not_swallowed() -> None:
+    def transport(url, payload, timeout):
+        raise urllib.error.HTTPError(url, 400, "context length exceeded", {}, None)  # type: ignore[arg-type]
+
+    adapter = OllamaAdapter(model="m", think=False, transport=transport)
+    with pytest.raises(BrainError, match="HTTP 400"):
+        adapter.complete([Message(role="user", content="hi")])

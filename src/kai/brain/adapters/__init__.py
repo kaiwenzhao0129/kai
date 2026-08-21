@@ -24,6 +24,7 @@ def build_adapter(config: BrainConfig) -> Adapter:
             model=config.model,
             base_url=config.base_url,
             timeout=config.timeout,
+            think=config.think,
         )
     if config.provider == "echo":
         return EchoAdapter(model=config.model)
