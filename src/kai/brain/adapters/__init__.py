@@ -1,0 +1,34 @@
+"""Adapter registry.
+
+Adding a backend means writing an adapter and registering it here. Nothing else
+in Kai changes — that is the point of the module.
+"""
+
+from __future__ import annotations
+
+from kai.brain.adapters.base import Adapter
+from kai.brain.adapters.echo import EchoAdapter
+from kai.brain.adapters.ollama import OllamaAdapter
+from kai.config import BrainConfig
+from kai.errors import BrainError
+
+__all__ = ["Adapter", "EchoAdapter", "OllamaAdapter", "build_adapter", "PROVIDERS"]
+
+PROVIDERS = ("ollama", "echo")
+
+
+def build_adapter(config: BrainConfig) -> Adapter:
+    """Construct the adapter named by `config.provider`."""
+    if config.provider == "ollama":
+        return OllamaAdapter(
+            model=config.model,
+            base_url=config.base_url,
+            timeout=config.timeout,
+            think=config.think,
+        )
+    if config.provider == "echo":
+        return EchoAdapter(model=config.model)
+    raise BrainError(
+        f"unknown brain provider {config.provider!r}; "
+        f"expected one of {', '.join(PROVIDERS)}"
+    )

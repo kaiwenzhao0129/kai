@@ -14,8 +14,11 @@ from kai.config import Config, load_config
 from kai.errors import KaiError
 from kai.logging import configure_logging, get_logger
 
-MODULES = (
-    "brain",
+# Kept explicit rather than detected at import time: a module moving from
+# PENDING to IMPLEMENTED should be a visible line in a diff.
+IMPLEMENTED = ("brain",)
+
+PENDING = (
     "backend",
     "frontend",
     "speech",
@@ -25,6 +28,8 @@ MODULES = (
     "vision",
 )
 
+MODULES = IMPLEMENTED + PENDING
+
 
 def _report(config: Config) -> None:
     log = get_logger(__name__)
@@ -33,8 +38,10 @@ def _report(config: Config) -> None:
     log.info("log level:   %s", config.log_level)
     log.info("log file:    %s", config.log_file or "(stderr only)")
     log.info("data dir:    %s", config.data_dir)
-    log.info("modules not yet implemented: %s", ", ".join(MODULES))
-    log.info("Foundation is in place. Next: specs/01-brain.md")
+    log.info("brain:       %s via %s", config.brain.model, config.brain.provider)
+    log.info("implemented: %s", ", ".join(IMPLEMENTED))
+    log.info("pending:     %s", ", ".join(PENDING))
+    log.info("Next: specs/02-backend.md")
 
 
 def main(argv: list[str] | None = None) -> int:

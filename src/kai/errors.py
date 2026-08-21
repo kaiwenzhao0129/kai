@@ -22,3 +22,19 @@ class ModuleNotReadyError(KaiError):
     The foundation ships module packages as stubs. They raise this rather than
     returning fake data, so an unbuilt dependency fails loudly and early.
     """
+
+
+class BrainError(KaiError):
+    """The brain could not produce a completion."""
+
+
+class AdapterUnavailableError(BrainError):
+    """The configured model backend is unreachable or not responding."""
+
+
+class ModelNotFoundError(BrainError):
+    """The backend is reachable but does not have the requested model."""
+
+
+class BrainTimeoutError(BrainError):
+    """The backend accepted the request but did not answer in time."""

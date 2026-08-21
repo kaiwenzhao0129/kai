@@ -29,6 +29,17 @@ VALID_LOG_LEVELS: Final[frozenset[str]] = frozenset(
     {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 )
 
+DEFAULT_BRAIN_PROVIDER: Final[str] = "ollama"
+DEFAULT_BRAIN_MODEL: Final[str] = "qwen3:14b"
+DEFAULT_BRAIN_BASE_URL: Final[str] = "http://127.0.0.1:11434"
+DEFAULT_BRAIN_TIMEOUT: Final[float] = 120.0
+
+# Thinking models emit a long internal monologue before answering. Measured on
+# qwen3:14b: 398 tokens / 5.9 s with thinking versus 22 tokens / 0.3 s without,
+# for the same answer. Off by default because Kai is conversational; set
+# KAI_BRAIN_THINK=true for reasoning-heavy work.
+DEFAULT_BRAIN_THINK: Final[str] = "false"
+
 
 def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
@@ -55,6 +66,23 @@ def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
 
 
 @dataclass(frozen=True, slots=True)
+class BrainConfig:
+    """Settings for the brain module only.
+
+    Nested rather than flat: each module gets its own section so `Config` does
+    not become one growing bag of unrelated keys.
+    """
+
+    provider: str
+    model: str
+    base_url: str
+    timeout: float
+    think: bool | None = False
+    """Tri-state. None means "do not send the field", leaving the model's
+    default alone — the safe choice for backends that reject it."""
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """Resolved settings. Immutable — load once, pass it down."""
 
@@ -62,6 +90,7 @@ class Config:
     log_level: str
     log_file: Path | None
     data_dir: Path
+    brain: BrainConfig
 
     @property
     def is_development(self) -> bool:
@@ -101,9 +130,40 @@ def load_config(
 
     data_dir = Path(get("KAI_DATA_DIR", str(PROJECT_ROOT / "data"))).expanduser()
 
+    raw_timeout = get("KAI_BRAIN_TIMEOUT", str(DEFAULT_BRAIN_TIMEOUT))
+    try:
+        timeout = float(raw_timeout)
+    except ValueError as exc:
+        raise ConfigError(
+            f"KAI_BRAIN_TIMEOUT must be a number, got {raw_timeout!r}"
+        ) from exc
+    if timeout <= 0:
+        raise ConfigError(f"KAI_BRAIN_TIMEOUT must be positive, got {timeout}")
+
+    raw_think = get("KAI_BRAIN_THINK", DEFAULT_BRAIN_THINK).lower()
+    if raw_think in ("unset", "none", "default"):
+        think: bool | None = None
+    elif raw_think in ("1", "true", "yes", "on"):
+        think = True
+    elif raw_think in ("0", "false", "no", "off"):
+        think = False
+    else:
+        raise ConfigError(
+            f"KAI_BRAIN_THINK must be true, false, or unset; got {raw_think!r}"
+        )
+
+    brain = BrainConfig(
+        provider=get("KAI_BRAIN_PROVIDER", DEFAULT_BRAIN_PROVIDER).lower(),
+        model=get("KAI_BRAIN_MODEL", DEFAULT_BRAIN_MODEL),
+        base_url=get("KAI_BRAIN_BASE_URL", DEFAULT_BRAIN_BASE_URL).rstrip("/"),
+        timeout=timeout,
+        think=think,
+    )
+
     return Config(
         env=env,
         log_level=log_level,
         log_file=log_file,
         data_dir=data_dir,
+        brain=brain,
     )
