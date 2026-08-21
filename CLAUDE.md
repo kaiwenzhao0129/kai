@@ -19,14 +19,14 @@ Do not edit runtime files on the host directly.
 ## Where this repo runs
 
 This repository is developed **inside the development VM**. Verified state
-(2026-08-20):
+(2026-08-21):
 
 | | Dev VM | Ubuntu Host |
 |---|---|---|
 | Role | development only | always-on runtime |
 | Virtualisation | KVM guest, Ubuntu 26.04 | bare metal |
 | CPU / RAM | 6 vCPU / 9 GiB | i5-12600H, 32 GB DDR5 |
-| Disk | 100 GB virtio (`/dev/vda2`) | 1 TB NVMe + ~5 TB HDD |
+| Disk | 100 GB virtio (`/dev/vda2`) | 930 GB NVMe + 1.8 TB + 2.7 TB HDDs |
 | GPU | virtio 1.0 (display only) | RTX 3080 12 GB (eGPU) |
 | Tailscale | `100.100.43.67` | `100.68.170.10` (`kaiwen-venus-series`) |
 
@@ -95,21 +95,75 @@ Infrastructure before features. Current priority:
 4. Reliable development environment
 5. **Git/GitHub workflow ← we are here**
 6. Runtime environment
-7. Docker / services
-8. RTX 3080 + CUDA runtime
+7. Docker / services — *Docker + nvidia runtime already installed; unexercised*
+8. RTX 3080 + CUDA runtime — *driver present, no CUDA toolkit*
 9. Local AI services
 10. Gaming PC compute
 11. Kai functionality
 
 Do not jump to 9–11 while 2–8 are unbuilt.
 
+## Verified host inventory
+
+Surveyed read-only from the dev VM over SSH, 2026-08-21. Re-verify rather than
+trust this table; it is a snapshot, not a contract.
+
+**Storage** — the "~5 TB HDD" is actually two separate disks:
+
+| Device | Size | FS | Mount | State |
+|---|---|---|---|---|
+| `nvme0n1p2` | 930 GB | ext4 | `/` | 78 GB used, 792 GB free (9%) |
+| `nvme0n1p1` | 1 GB | vfat | `/boot/efi` | — |
+| `sda` (OOS2000G) | 1.8 TB | ext4 | `/srv/ai` | in fstab (`nofail`), effectively empty (56 KB) |
+| `sdb` (HUS724030ALS641) | 2.7 TB | ext4 | **not mounted** | not in fstab; contents unknown |
+
+`/srv/ai` already has an intended layout: `cache/`, `datasets/`, `embeddings/`,
+plus older `Archive/`, `Concerts/`, `Music/` directories that are empty.
+
+**Compute** — i5-12600H, 16 threads, 30 GiB RAM. RTX 3080 12 GB on driver 595.84.
+No CUDA toolkit installed (`nvcc` absent, zero cuda/cudnn packages) — but that is
+not required for containerised GPU work.
+
+**Containers** — Docker 29.7.2, root at `/var/lib/docker` (on the NVMe, i.e. `/`).
+`nvidia-container-toolkit` 1.20.0 is installed and `/etc/docker/daemon.json`
+registers the `nvidia` runtime. 0 containers, 1 image. GPU-in-Docker is wired but
+has never been exercised.
+
+**Network** — Wi-Fi `wlp90s0` 10.168.168.239/24; Tailscale `100.68.170.10`;
+`virbr0` 192.168.122.1/24; `docker0` 172.17.0.1/16. ufw active.
+
+**Always-on services** — Sunshine (LizardByte) is an enabled user service listening
+on `0.0.0.0` ports 47984/47989/47990/48010, for Moonlight remote desktop. The host
+also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
+`linux-wallpaperengine`, with Waypaper wired in as its picker).
+
 ## Known open items
 
-- **VM → host SSH is blocked** by tailnet ACL: *"tailnet policy does not permit you
-  to SSH as user kaiwen-work"*. Host storage, GPU and Docker state are therefore
-  uninspected. Steps 2 and 6–8 are blocked on this.
-- The ~5 TB HDD layout is undocumented. Do not partition or format anything.
-- Host Docker, libvirt and always-on service configuration: unknown.
+- **`sdb` (2.7 TB) is unmounted and its contents are unknown.** It has an ext4
+  filesystem (UUID `33217e68-2378-48d4-a686-f3809ef530a3`) but no fstab entry.
+  Do not partition, format, or add it to fstab. Determining what is on it needs a
+  deliberate read-only mount, which is an infrastructure change — ask first.
+- **The host is on Wi-Fi, not ethernet.** For an always-on runtime intended to
+  serve models to other machines, this is a reliability and throughput question
+  that has not been considered.
+- **Docker data lives on `/`** (the 930 GB NVMe), not on either bulk disk. Model
+  images are large; this will need a decision before step 9.
+- **No backup strategy exists.** Git covers code only. Models, databases, secrets
+  and runtime state are gitignored and unprotected. Build-order item 1 ("protect
+  existing data") is still unbuilt, and `/srv/ai` is currently empty — so this is
+  cheap to fix *now* and expensive later.
+- **Sunshine listens on all interfaces.** Given Tailscale is the access path,
+  scoping it to `tailscale0` via ufw is the obvious hardening step.
+- The gaming PC's network/API architecture remains uninspected. Item 10 stays
+  blocked, as does any remote model execution.
+
+### Resolved
+
+- ~~VM → host SSH is blocked by tailnet ACL~~ — **resolved 2026-08-21.** The ACL
+  denies SSH *as user `kaiwen-work`*; connecting as `kaiwen@100.68.170.10` from the
+  dev VM works. Note that Tailscale SSH periodically requires re-authorisation via
+  a browser check, which will interrupt long sessions. Build-order steps 2 and 6-8
+  are unblocked.
 
 ## Git conventions
 
