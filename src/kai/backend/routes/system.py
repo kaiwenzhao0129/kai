@@ -40,5 +40,6 @@ def status(config: ConfigDep, brain: BrainDep) -> StatusResponse:
         brain_provider=brain.provider,
         brain_model=brain.model,
         brain_available=brain.available(),
+        brain_streaming=brain.supports_streaming(),
         modules=modules,
     )

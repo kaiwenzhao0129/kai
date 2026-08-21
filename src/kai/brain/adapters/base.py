@@ -7,7 +7,7 @@ protocol, never on a concrete adapter.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Protocol, runtime_checkable
 
 from kai.brain.messages import Completion, Message
@@ -36,3 +36,22 @@ class Adapter(Protocol):
     def list_models(self) -> list[str]:
         """Model names the backend can serve."""
         ...
+
+    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+        """Yield text fragments as they are generated.
+
+        Optional. An adapter that cannot stream should not define this; callers
+        detect absence with `supports_streaming()` and fall back to `complete()`.
+        Raises the same errors as `complete()`.
+        """
+        ...
+
+
+def supports_streaming(adapter: object) -> bool:
+    """Whether an adapter implements real streaming.
+
+    Checked explicitly rather than with `hasattr`, because `Protocol` members
+    are visible on any structural match and would make every adapter look
+    streamable.
+    """
+    return callable(getattr(adapter, "stream", None))

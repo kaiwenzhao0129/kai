@@ -6,7 +6,7 @@ and so tests are deterministic. Set `KAI_BRAIN_PROVIDER=echo` to use it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from kai.brain.messages import Completion, Message
 
@@ -31,6 +31,12 @@ class EchoAdapter:
             duration_s=0.0,
             raw={"adapter": "echo"},
         )
+
+    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+        """Yield word by word so streaming consumers can be tested."""
+        text = self.complete(messages).text
+        for index, word in enumerate(text.split()):
+            yield word if index == 0 else f" {word}"
 
     def available(self) -> bool:
         return True

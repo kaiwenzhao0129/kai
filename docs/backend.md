@@ -27,6 +27,7 @@ Interactive API docs at `http://127.0.0.1:8765/docs`.
 | `GET` | `/health` | liveness. Does **not** touch the model |
 | `GET` | `/status` | version, environment, brain, module state |
 | `POST` | `/chat` | single-turn completion |
+| `POST` | `/chat/stream` | same, streamed as Server-Sent Events |
 | `POST` | `/memory/search`, `/memory/store` | **501** — Module 5 |
 | `GET`/`POST` | `/tools`, `/tools/execute` | **501** — Module 6 |
 | `POST` | `/plan` | **501** — Module 7 |
@@ -47,6 +48,41 @@ truth, and lets the frontend code against a stable shape today:
   "hint": "That module is specified but not built yet."
 }
 ```
+
+## Streaming
+
+`POST /chat/stream` takes the same body as `/chat` and returns
+`text/event-stream`:
+
+```
+event: token
+data: {"text": "A mini"}
+
+event: token
+data: {"text": " PC is"}
+
+event: done
+data: {"model": "qwen3:14b", "provider": "ollama"}
+```
+
+**A failure after generation begins arrives as an `error` event, not an HTTP
+status** — the status line is already sent by then:
+
+```
+event: error
+data: {"error": "AdapterUnavailableError", "detail": "...",
+       "hint": "...", "status": 503}
+```
+
+Clients must treat `error` as a real failure rather than as content. Input
+validation still happens before streaming starts, so a malformed request is a
+plain 422.
+
+`X-Accel-Buffering: no` is set so a reverse proxy cannot buffer the response and
+deliver everything at the end, which would defeat the point.
+
+On a backend that cannot stream, the whole answer arrives as a single `token`
+frame — one client code path either way. `/status` reports `brain_streaming`.
 
 ## Errors have one shape
 
@@ -91,9 +127,6 @@ rather than merely claimed. See `tests/conftest.py`.
 
 ## Known gaps
 
-- **No streaming.** A chat UI wants tokens as they arrive. This needs a
-  `stream()` on the brain's adapter protocol first, so it is Module 1 work
-  before it is backend work. It is the single biggest gap for Module 3.
 - **No authentication** (above).
 - **No request IDs**, so logs cannot be correlated across a request.
 - **Starlette warns** that its `TestClient` prefers `httpx2` over `httpx`. Only

@@ -59,6 +59,7 @@ class StatusResponse(BaseModel):
     brain_provider: str
     brain_model: str
     brain_available: bool
+    brain_streaming: bool
     modules: list[ModuleStatus]
 
 
