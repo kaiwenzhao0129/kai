@@ -103,6 +103,12 @@ Infrastructure before features. Current priority:
 
 Do not jump to 9–11 while 2–8 are unbuilt.
 
+Feature work for item 11 is specified module-by-module in [`specs/`](specs/).
+Those specs sequence *features*; this list sequences *infrastructure*. Each spec
+carries a build-order gate naming the infrastructure it needs, so read the gate
+before starting a module. Module 0 (foundation) needs none and can start now;
+Module 5 (memory) must not start before a backup strategy exists.
+
 ## Verified host inventory
 
 Surveyed read-only from the dev VM over SSH, 2026-08-21. Re-verify rather than
@@ -156,6 +162,12 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   scoping it to `tailscale0` via ufw is the obvious hardening step.
 - The gaming PC's network/API architecture remains uninspected. Item 10 stays
   blocked, as does any remote model execution.
+- **The planning notes assume hardware this host does not have** — 64 GB RAM and
+  an MS-01 workstation. The host is a Minisforum "Venus Series" with 32 GB. The
+  `ms-01-proxmox` tailnet node exists but has been offline for weeks. Decide
+  whether Kai's long-term home is this box or the MS-01, and say so here.
+- Ollama is not installed. Containerised GPU inference is wired
+  (`nvidia-container-toolkit` + `nvidia` runtime) but never exercised.
 
 ### Resolved
 
