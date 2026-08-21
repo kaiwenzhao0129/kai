@@ -11,11 +11,22 @@ The goal is not the smartest model. The goal is: good conversation, consistent
 personality, long-term memory, tool calling, low latency, runs locally for years,
 and does not require constant maintenance.
 
-## Where Kai actually runs — read this first
+## Status: running
 
-**Kai's runtime target is the MS-01** (owner decision, 2026-08-21). The MS-01 has
-**never been inspected**: `ms-01-proxmox` (100.111.209.52) has been offline for
-weeks, so its CPU, RAM, storage and GPU situation are unknown.
+As of 2026-08-21 this is no longer a plan. Ollama runs on the host in Docker on
+the RTX 3080, with `qwen3:14b` pulled and serving at `127.0.0.1:11434` at
+**75.6 tok/s** warm. See the "Runtime environment" section of `CLAUDE.md` for the
+deployment details.
+
+The one number that shapes design: the eGPU is on **PCIe 4.0 x2**, so loading a
+9.5 GB model takes ~50 s. Keep the model resident; do not design anything that
+loads models on demand.
+
+## Where Kai actually runs — historical note
+
+Resolved: the main desktop is the runtime, and per the owner it *is* the MS-01
+with all resources allocated to it. The `ms-01-proxmox` tailnet node is a
+separate, long-offline identity and is not involved.
 
 Everything in the table below was measured on the **Minisforum "Venus Series"**
 box (`kaiwen-venus-series`, 100.68.170.10), which is *not* where Kai will run.
