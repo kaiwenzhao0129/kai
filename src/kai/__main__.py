@@ -16,10 +16,9 @@ from kai.logging import configure_logging, get_logger
 
 # Kept explicit rather than detected at import time: a module moving from
 # PENDING to IMPLEMENTED should be a visible line in a diff.
-IMPLEMENTED = ("brain", "backend")
+IMPLEMENTED = ("brain", "backend", "frontend")
 
 PENDING = (
-    "frontend",
     "speech",
     "memory",
     "tools",
@@ -39,9 +38,10 @@ def _report(config: Config) -> None:
     log.info("data dir:    %s", config.data_dir)
     log.info("brain:       %s via %s", config.brain.model, config.brain.provider)
     log.info("backend:     %s (start with: kai-backend)", config.backend.url)
+    log.info("desktop:     kai-desktop")
     log.info("implemented: %s", ", ".join(IMPLEMENTED))
     log.info("pending:     %s", ", ".join(PENDING))
-    log.info("Next: specs/03-frontend.md")
+    log.info("Next: specs/04-speech.md")
 
 
 def main(argv: list[str] | None = None) -> int:
