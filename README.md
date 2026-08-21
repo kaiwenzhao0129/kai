@@ -9,8 +9,25 @@ replaceable parts instead of one monolith.
 ## Status
 
 Early. Infrastructure is being established before any assistant functionality is
-built — see the build order in [CLAUDE.md](CLAUDE.md). There is no runnable
-application yet.
+built — see the build order in [CLAUDE.md](CLAUDE.md).
+
+Module 0 (foundation) is in place: configuration, logging, an error hierarchy,
+packaging, tests, and a stub package per module. There is no assistant
+functionality yet — `python -m kai` reports its configuration and exits.
+
+## Quick start
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
+.venv/bin/python -m kai
+```
+
+Then `.venv/bin/python -m pytest` to run the tests and `.venv/bin/ruff check .`
+to lint. Copy `.env.example` to `.env` to change any setting.
+
+Module specifications live in [`specs/`](specs/); the layout and the rules it
+enforces are described in [`docs/architecture.md`](docs/architecture.md).
 
 ## How it is put together
 

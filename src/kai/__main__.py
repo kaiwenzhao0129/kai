@@ -1,0 +1,57 @@
+"""Application entry point: `python -m kai`.
+
+This deliberately does nothing intelligent. It loads configuration, configures
+logging, reports what it found, and exits. Wiring real modules together is the
+backend's job (`specs/02-backend.md`), not the entry point's.
+"""
+
+from __future__ import annotations
+
+import sys
+
+from kai import __version__
+from kai.config import Config, load_config
+from kai.errors import KaiError
+from kai.logging import configure_logging, get_logger
+
+MODULES = (
+    "brain",
+    "backend",
+    "frontend",
+    "speech",
+    "memory",
+    "tools",
+    "planner",
+    "vision",
+)
+
+
+def _report(config: Config) -> None:
+    log = get_logger(__name__)
+    log.info("Kai %s starting", __version__)
+    log.info("environment: %s", config.env)
+    log.info("log level:   %s", config.log_level)
+    log.info("log file:    %s", config.log_file or "(stderr only)")
+    log.info("data dir:    %s", config.data_dir)
+    log.info("modules not yet implemented: %s", ", ".join(MODULES))
+    log.info("Foundation is in place. Next: specs/01-brain.md")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Return a process exit code. Never raises for expected failures."""
+    del argv  # no arguments yet; kept so the signature is stable
+
+    try:
+        config = load_config()
+    except KaiError as exc:
+        # Logging is not configured yet, so this must go straight to stderr.
+        print(f"kai: configuration error: {exc}", file=sys.stderr)
+        return 2
+
+    configure_logging(config)
+    _report(config)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
