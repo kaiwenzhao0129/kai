@@ -92,3 +92,20 @@ def test_send_adds_two_bubbles(qapp) -> None:
     assert roles == ["user", "assistant"]
     window.stop()
     window.close()
+
+
+def test_close_stops_the_poll_timer(qapp) -> None:
+    """A tick during teardown would start a worker that outlives its parent."""
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    assert window._status_timer.isActive()
+    window.close()
+    assert not window._status_timer.isActive()
+    assert window._closing is True
+
+
+def test_refresh_status_is_inert_after_close(qapp) -> None:
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window.close()
+    before = window._status_worker
+    window.refresh_status()
+    assert window._status_worker is before
