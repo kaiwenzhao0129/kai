@@ -26,6 +26,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# PySide6 is ~80 MB and needs a display. It is an extra rather than a base
+# dependency so the backend can be installed on a headless host without it:
+#   pip install -e ".[desktop]"
+desktop = [
+    # Essentials, not the full PySide6 - the extras are Qt3D, multimedia,
+    # charts and WebEngine, none of which this UI uses.
+    "PySide6-Essentials>=6.7",
+]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
@@ -37,6 +45,7 @@ dev = [
 [project.scripts]
 kai = "kai.__main__:main"
 kai-backend = "kai.backend.__main__:main"
+kai-desktop = "kai.frontend.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

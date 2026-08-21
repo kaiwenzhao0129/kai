@@ -1,0 +1,75 @@
+"""Background workers.
+
+Qt runs the UI on one thread and repaints only when that thread is idle. A
+network call on it freezes the window - which for a streaming response would
+mean the entire point of streaming is lost. Everything that touches the backend
+therefore runs on a QThread and reports back through signals.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from PySide6.QtCore import QThread, Signal
+
+from kai.frontend.client import BackendClient, BackendError, Turn
+
+
+class StreamWorker(QThread):
+    """Streams one answer, emitting a signal per fragment."""
+
+    fragment = Signal(str)
+    failed = Signal(str, str)  # detail, hint
+    finished_ok = Signal()
+
+    def __init__(
+        self,
+        client: BackendClient,
+        prompt: str,
+        history: Sequence[Turn] = (),
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._client = client
+        self._prompt = prompt
+        self._history = list(history)
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """Ask the worker to stop after the current fragment.
+
+        Cooperative rather than a hard kill: terminating a thread mid-read
+        leaves the socket in an undefined state.
+        """
+        self._cancelled = True
+
+    def run(self) -> None:  # noqa: D102 - QThread entry point
+        try:
+            for fragment in self._client.stream_chat(self._prompt, self._history):
+                if self._cancelled:
+                    break
+                self.fragment.emit(fragment)
+        except BackendError as exc:
+            self.failed.emit(str(exc), exc.hint or "")
+            return
+        except Exception as exc:  # pragma: no cover - defensive
+            self.failed.emit(f"unexpected error: {exc}", "")
+            return
+        self.finished_ok.emit()
+
+
+class StatusWorker(QThread):
+    """Polls the backend so the indicator reflects reality, not hope."""
+
+    ready = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, client: BackendClient, parent=None) -> None:
+        super().__init__(parent)
+        self._client = client
+
+    def run(self) -> None:  # noqa: D102
+        try:
+            self.ready.emit(self._client.status())
+        except BackendError as exc:
+            self.failed.emit(str(exc))
