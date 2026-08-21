@@ -3,7 +3,7 @@
 > Paste [the global prompt](README.md#global-prompt) first, then this file.
 > Implement **only** this module.
 
-**Build-order gate:** **Blocked on backups.** Memory is the first module producing irreplaceable state that git does not cover. Build-order item 1 must exist first.
+**Build-order gate:** Not blocked — backups are explicitly declined (owner decision, 2026-08-21). Be aware that memory is the only Kai state that cannot be regenerated from GitHub, so it is lost permanently if its disk is. Design accordingly: prefer a single, easily-copied SQLite file over sprawling state.
 
 ---
 

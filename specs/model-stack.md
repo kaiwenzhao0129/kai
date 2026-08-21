@@ -11,10 +11,24 @@ The goal is not the smartest model. The goal is: good conversation, consistent
 personality, long-term memory, tool calling, low latency, runs locally for years,
 and does not require constant maintenance.
 
-## Verified hardware — corrects the planning notes
+## Where Kai actually runs — read this first
+
+**Kai's runtime target is the MS-01** (owner decision, 2026-08-21). The MS-01 has
+**never been inspected**: `ms-01-proxmox` (100.111.209.52) has been offline for
+weeks, so its CPU, RAM, storage and GPU situation are unknown.
+
+Everything in the table below was measured on the **Minisforum "Venus Series"**
+box (`kaiwen-venus-series`, 100.68.170.10), which is *not* where Kai will run.
+Treat it as a lower bound and a reference point, not as the target spec. Whether
+the RTX 3080 eGPU follows Kai to the MS-01 is also undecided — and that single
+question determines whether any of the model sizing below applies at all.
+
+**Do not commit to a model or a runtime until the MS-01 has been surveyed.**
+
+## Reference hardware (the Venus box, not the target)
 
 The brainstorm assumed *"RTX 3080 10GB / possibly 3080 Ti 12GB, 64GB RAM,
-MS-01 workstation"*. Measured on the host, 2026-08-21:
+MS-01 workstation"*. Measured on the Venus box, 2026-08-21:
 
 | | Assumed | **Actual** |
 |---|---|---|
@@ -30,11 +44,10 @@ means far less headroom for CPU offload, for a second model held in memory, or
 for running the desktop, Docker and a model simultaneously. Treat "one model
 resident at a time" as a constraint, not a preference.
 
-**The MS-01 is a different machine.** `ms-01-proxmox` exists on the tailnet but
-has been offline for weeks. The machine Kai actually runs on is the Venus-series
-mini PC. If the intent was always to host Kai on the MS-01, that is an
-undocumented migration, and `CLAUDE.md`'s "Mini PC / home server" row should say
-which box it means.
+**The MS-01 is a different machine — and it is the real target.** Confirmed by
+the owner. So the RAM and GPU figures above describe the wrong computer. They are
+kept here only because they are the only measured numbers that exist; replace
+this entire section once the MS-01 is online and surveyed.
 
 ## Recommended first stack
 
@@ -110,7 +123,12 @@ than a rebuild.
 
 ## Storage note
 
-`/srv/ai/models` already exists on the 1.8 TB disk and is empty. Docker's data
-root is `/var/lib/docker` on the 930 GB NVMe. Ollama defaults to
-`~/.ollama/models`, also on the NVMe. Point model storage at `/srv/ai/models`
-deliberately, or the NVMe will fill with model weights.
+Storage planning is deferred until the MS-01 is surveyed — its disks are unknown.
+
+On the Venus box, `/srv/ai/models` exists and is empty on the 1.8 TB disk, while
+Docker's root and Ollama's default (`~/.ollama/models`) both live on the 930 GB
+NVMe. Whatever machine Kai lands on, point model storage somewhere deliberate or
+the system disk fills with weights.
+
+The 2.7 TB disk on the Venus box belongs to **Jellyfin**. It is out of scope for
+Kai — do not plan storage around it.
