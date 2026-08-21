@@ -31,6 +31,7 @@ class MainWindow(QMainWindow):
         self._stream: StreamWorker | None = None
         self._status_worker: StatusWorker | None = None
         self._current_bubble = None
+        self._closing = False
 
         self.setWindowTitle("Kai")
         self.resize(900, 720)
@@ -62,6 +63,8 @@ class MainWindow(QMainWindow):
     # -- status -----------------------------------------------------------
 
     def refresh_status(self) -> None:
+        if self._closing:
+            return
         if self._status_worker is not None and self._status_worker.isRunning():
             return
         worker = StatusWorker(self._client, self)
@@ -141,12 +144,26 @@ class MainWindow(QMainWindow):
     # -- lifecycle --------------------------------------------------------
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        """Stop workers before the window dies, or Qt warns about running threads."""
+        """Shut workers down before the window dies.
+
+        Order matters. The poll timer is stopped *first* and `_closing` set,
+        because otherwise a tick during teardown starts a fresh StatusWorker
+        that outlives its parent - which is what produced Qt's "QThread:
+        Destroyed while thread is still running" warning. A QThread destroyed
+        while running can take the process with it.
+        """
+        self._closing = True
+        self._status_timer.stop()
+
+        if self._stream is not None:
+            self._stream.cancel()
+
         for worker in (self._stream, self._status_worker):
-            if worker is not None and worker.isRunning():
-                if isinstance(worker, StreamWorker):
-                    worker.cancel()
-                worker.wait(2000)
+            # Generous wait: a status poll can be mid-request against a
+            # backend that is slow precisely because something is wrong.
+            if worker is not None and worker.isRunning() and not worker.wait(5000):
+                worker.requestInterruption()
+                worker.wait(1000)
         super().closeEvent(event)
 
     def clear_conversation(self) -> None:
