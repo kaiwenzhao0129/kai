@@ -1,0 +1,72 @@
+# Kai module specifications
+
+Each module has a specification prompt that acts like a mini engineering
+document. The workflow, per session:
+
+1. Open the relevant spec.
+2. Paste the global prompt below.
+3. Paste the module prompt.
+4. Ask the assistant to implement **only** that module.
+5. Test.
+6. Commit to git.
+7. Move to the next module.
+
+The point is to deny the assistant the freedom to invent architecture. "Build me
+an AI assistant" produces inconsistent structure, mixed responsibilities, and
+technical debt. One module at a time does not.
+
+## Global prompt
+
+```text
+You are acting as a senior software architect and engineer helping me build a
+local-first AI assistant called Kai.
+
+Kai is a modular personal AI assistant designed to run primarily on my own
+hardware. The architecture must remain independent from any specific AI model,
+cloud provider, or framework. Each module must have a clearly defined
+responsibility and communicate through clean interfaces.
+
+Follow software engineering best practices:
+
+- Write clean, maintainable Python code.
+- Avoid unnecessary complexity.
+- Do not combine unrelated modules.
+- Explain architectural decisions.
+- Add documentation.
+- Add error handling.
+- Add basic tests where appropriate.
+
+Do not rewrite unrelated parts of the project.
+Do not introduce dependencies without explaining why.
+Prioritize long-term maintainability over quick solutions.
+```
+
+## Modules
+
+| # | Spec | Depends on |
+|---|---|---|
+| 0 | [Project Foundation](00-foundation.md) | — |
+| 1 | [Brain System](01-brain.md) | 0 |
+| 2 | [Backend API](02-backend.md) | 0, 1 |
+| 3 | [Desktop Interface](03-frontend.md) | 2 |
+| 4 | [Speech System](04-speech.md) | 0 |
+| 5 | [Memory System](05-memory.md) | 0 |
+| 6 | [Tool System](06-tools.md) | 0 |
+| 7 | [Planner](07-planner.md) | 5, 6 |
+| 8 | [Vision System](08-vision.md) | 0 *(deferred)* |
+| 9 | [Personality System](09-personality.md) | 1, 5 |
+
+Model and runtime choices live in [model-stack.md](model-stack.md).
+
+## How these specs relate to the build order
+
+`CLAUDE.md` sequences **infrastructure**; these specs sequence **features**. They
+are not the same track, and the build order says plainly: *do not jump to 9-11
+while 2-8 are unbuilt.*
+
+Every module here is build-order item 11. So each spec carries a **build-order
+gate** stating what infrastructure it actually needs. Module 0 needs nothing and
+can start today. Module 5 must not start before a backup strategy exists, because
+it is the first module to create state that git does not protect.
+
+Read the gate before starting a module.

@@ -103,6 +103,12 @@ Infrastructure before features. Current priority:
 
 Do not jump to 9–11 while 2–8 are unbuilt.
 
+Feature work for item 11 is specified module-by-module in [`specs/`](specs/).
+Those specs sequence *features*; this list sequences *infrastructure*. Each spec
+carries a build-order gate naming the infrastructure it needs, so read the gate
+before starting a module. Module 0 (foundation) needs none and can start now;
+Module 5 (memory) must not start before a backup strategy exists.
+
 ## Verified host inventory
 
 Surveyed read-only from the dev VM over SSH, 2026-08-21. Re-verify rather than
@@ -139,23 +145,36 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
 
 ## Known open items
 
-- **`sdb` (2.7 TB) is unmounted and its contents are unknown.** It has an ext4
-  filesystem (UUID `33217e68-2378-48d4-a686-f3809ef530a3`) but no fstab entry.
-  Do not partition, format, or add it to fstab. Determining what is on it needs a
-  deliberate read-only mount, which is an infrastructure change — ask first.
+- **`sdb` (2.7 TB) belongs to Jellyfin, not to Kai.** It is out of scope for this
+  project. Do not mount it, write to it, format it, or plan storage around it.
+  (It was reformatted in error on 2026-08-21 during a disk cleanup; see the PR
+  discussion. Treat it as Jellyfin's disk from here on.)
 - **The host is on Wi-Fi, not ethernet.** For an always-on runtime intended to
   serve models to other machines, this is a reliability and throughput question
   that has not been considered.
 - **Docker data lives on `/`** (the 930 GB NVMe), not on either bulk disk. Model
   images are large; this will need a decision before step 9.
-- **No backup strategy exists.** Git covers code only. Models, databases, secrets
-  and runtime state are gitignored and unprotected. Build-order item 1 ("protect
-  existing data") is still unbuilt, and `/srv/ai` is currently empty — so this is
-  cheap to fix *now* and expensive later.
+- **Backups are explicitly declined** (owner decision, 2026-08-21). Git covers
+  code only; models, databases, secrets and runtime state are gitignored and
+  unprotected, and that is accepted. The consequence to be aware of: Kai's
+  long-term memory is the one thing that cannot be regenerated from GitHub, so
+  losing that disk means losing everything Kai has learned. Not a blocker — just
+  a known, chosen risk.
 - **Sunshine listens on all interfaces.** Given Tailscale is the access path,
   scoping it to `tailscale0` via ufw is the obvious hardening step.
 - The gaming PC's network/API architecture remains uninspected. Item 10 stays
   blocked, as does any remote model execution.
+- **Kai's runtime target is the MS-01, which has never been inspected.** Owner
+  decision, 2026-08-21. Everything surveyed so far describes the Minisforum
+  "Venus Series" box (`kaiwen-venus-series`, 100.68.170.10) — which is *not*
+  where Kai will run. The `ms-01-proxmox` node (100.111.209.52) has been offline
+  for weeks, so its CPU, RAM, storage, GPU and Proxmox layout are all unknown.
+  **Steps 6-8 are blocked again, on different grounds:** the runtime host is
+  unreachable. Bring the MS-01 online and survey it before any runtime work.
+- Whether the RTX 3080 (an eGPU) moves to the MS-01, stays on the Venus box, or
+  is shared, is undecided and materially affects the model stack.
+- Ollama is not installed. Containerised GPU inference is wired
+  (`nvidia-container-toolkit` + `nvidia` runtime) but never exercised.
 
 ### Resolved
 
