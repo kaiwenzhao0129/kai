@@ -19,6 +19,7 @@ from kai.config import load_config
 from kai.memory import Memory
 from kai.personality import Personality, Profile
 from kai.planner import Planner
+from kai.speech import NullTranscriber, Speech
 from kai.tools import build_manager
 
 
@@ -106,7 +107,18 @@ def planner():
 
 
 @pytest.fixture
-def client(config, adapter, memory, tools, personality, planner):
+def speech():
+    """Speech deliberately absent.
+
+    Injected rather than inherited: whether faster-whisper happens to be
+    installed on the machine running the tests must not change the result.
+    Tests that want a working backend supply their own.
+    """
+    return Speech(NullTranscriber())
+
+
+@pytest.fixture
+def client(config, adapter, memory, tools, personality, planner, speech):
     app = create_app(
         config=config,
         brain=Brain(adapter, system_prompt="SYS"),
@@ -114,6 +126,7 @@ def client(config, adapter, memory, tools, personality, planner):
         tools=tools,
         personality=personality,
         planner=planner,
+        speech=speech,
     )
     with TestClient(app) as test_client:
         yield test_client
