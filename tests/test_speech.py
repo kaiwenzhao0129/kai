@@ -11,13 +11,23 @@ from kai.errors import SpeechError, SpeechUnavailableError
 from kai.speech import NullTranscriber, Speech, Transcript
 
 
-def test_defaults_are_cpu_not_gpu() -> None:
-    """With qwen3:14b resident there is ~2.4 GB of VRAM free - not enough for
-    a large Whisper, and sharing the GPU would couple speech to whether the
-    language model happens to be loaded."""
+def test_defaults_prefer_the_gpu_with_fallback() -> None:
+    """Measured on the host with qwen3:14b resident: base on CUDA is 19x
+    realtime for +373 MB VRAM, versus 1.3x on 8 CPU threads. `auto` tries CUDA
+    and falls back, so a host without CUDA libraries still works."""
     speech = load_config(environ={}).speech
-    assert speech.device == "cpu"
-    assert speech.model == "base"
+    assert speech.device == "auto"
+    assert speech.model == "small"
+
+
+def test_cpu_threads_default_is_not_one() -> None:
+    """The library default is 1, which measured 0.6x realtime - slower than
+    the speech itself, and the reason this setting exists at all."""
+    assert load_config(environ={}).speech.cpu_threads == 8
+
+
+def test_device_can_be_forced() -> None:
+    assert load_config(environ={"KAI_SPEECH_DEVICE": "cpu"}).speech.device == "cpu"
 
 
 def test_language_defaults_to_detection() -> None:

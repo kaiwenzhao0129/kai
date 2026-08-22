@@ -75,6 +75,38 @@ class NullTranscriber:
         return False
 
 
+def _preload_cuda() -> bool:
+    """Make pip-installed CUDA libraries findable.
+
+    ctranslate2 dlopens libcublas and libcudnn by name, and pip puts them under
+    `site-packages/nvidia/*/lib` rather than anywhere the loader searches. The
+    documented fix is exporting LD_LIBRARY_PATH before starting the process,
+    which is a bad thing to require of whoever runs `kai-backend`. Loading them
+    explicitly here has the same effect and needs no environment.
+    """
+    import ctypes
+    import site
+    from pathlib import Path
+
+    roots = [Path(p) / "nvidia" for p in site.getsitepackages()]
+    libraries = []
+    for root in roots:
+        if root.is_dir():
+            libraries.extend(sorted(root.glob("*/lib/lib*.so*")))
+    if not libraries:
+        return False
+
+    loaded = 0
+    for library in libraries:
+        try:
+            ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
+            loaded += 1
+        except OSError:
+            continue  # a library this build does not need
+    log.debug("preloaded %d CUDA libraries", loaded)
+    return loaded > 0
+
+
 class WhisperTranscriber:
     """faster-whisper, loaded lazily.
 
@@ -87,23 +119,54 @@ class WhisperTranscriber:
     def __init__(self, config: SpeechConfig) -> None:
         self._config = config
         self._model = None
+        self._device: str | None = None
+
+    @property
+    def device(self) -> str | None:
+        """Which device was actually used. Only known after the first load."""
+        return self._device
+
+    def _build(self, device: str):
+        from faster_whisper import WhisperModel
+
+        compute = self._config.compute_type
+        if compute == "auto":
+            compute = "int8_float16" if device == "cuda" else "int8"
+        log.info("loading whisper %s on %s (%s)", self._config.model, device, compute)
+        return WhisperModel(
+            self._config.model,
+            device=device,
+            compute_type=compute,
+            cpu_threads=self._config.cpu_threads,
+        )
 
     def _load(self):
-        if self._model is None:
-            from faster_whisper import WhisperModel
+        if self._model is not None:
+            return self._model
 
-            log.info(
-                "loading whisper %s on %s (%s)",
-                self._config.model,
-                self._config.device,
-                self._config.compute_type,
-            )
-            self._model = WhisperModel(
-                self._config.model,
-                device=self._config.device,
-                compute_type=self._config.compute_type,
-            )
-        return self._model
+        wanted = self._config.device
+        attempts = ["cuda", "cpu"] if wanted == "auto" else [wanted]
+
+        for device in attempts:
+            if device == "cuda":
+                _preload_cuda()
+            try:
+                self._model = self._build(device)
+                self._device = device
+                return self._model
+            except Exception as exc:
+                if device == attempts[-1]:
+                    raise SpeechError(
+                        f"could not load whisper on {device}: {exc}"
+                    ) from exc
+                # Falling back is normal on a host without CUDA libraries.
+                log.warning(
+                    "whisper could not use %s (%s); falling back to %s",
+                    device,
+                    str(exc)[:120],
+                    attempts[attempts.index(device) + 1],
+                )
+        raise SpeechError("no usable device for whisper")  # pragma: no cover
 
     def transcribe(self, audio: bytes, language: str | None) -> Transcript:
         if not audio:
@@ -175,7 +238,12 @@ class Speech:
 
     @property
     def backend(self) -> str:
-        return self._transcriber.name
+        device = getattr(self._transcriber, "device", None)
+        return (
+            f"{self._transcriber.name} ({device})"
+            if device
+            else (self._transcriber.name)
+        )
 
     def available(self) -> bool:
         return self._transcriber.available()
