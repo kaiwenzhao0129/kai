@@ -38,7 +38,12 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("Kai")
-    window = MainWindow(BackendClient(base_url=config.backend.url))
+    window = MainWindow(
+        BackendClient(
+            base_url=config.backend.url,
+            auth_token=config.backend.auth_token,
+        )
+    )
     window.show()
     return app.exec()
 

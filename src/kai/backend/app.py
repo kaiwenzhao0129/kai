@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from kai import __version__
+from kai.backend.auth import install_auth
 from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import memory as memory_routes
@@ -80,6 +81,7 @@ def create_app(
         openapi_url="/openapi.json",
     )
 
+    install_auth(app, resolved_config.backend)
     install_handlers(app)
     app.include_router(system.router)
     app.include_router(chat.router)

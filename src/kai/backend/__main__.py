@@ -24,13 +24,13 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(config)
     log = get_logger(__name__)
 
-    if config.backend.host not in ("127.0.0.1", "localhost", "::1"):
-        log.warning(
-            "backend is bound to %s, which is reachable from the network. "
-            "It has no authentication - anything that can reach it can use "
-            "the model.",
-            config.backend.host,
-        )
+    # A routable bind without a token is refused in load_config(), so by the
+    # time we get here the dangerous combination cannot exist. What remains
+    # worth saying is what is actually on.
+    if not config.backend.is_loopback:
+        log.info("bound to %s with authentication", config.backend.host)
+    if config.tools.enabled:
+        log.warning("tools are ENABLED - this backend can act on the machine")
 
     log.info("docs at %s/docs", config.backend.url)
     uvicorn.run(

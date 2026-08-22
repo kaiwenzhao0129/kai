@@ -75,3 +75,7 @@ class ConfirmationRequiredError(ToolError):
 
 class ToolInputError(ToolError):
     """Arguments were missing, wrong, or refused."""
+
+
+class AuthenticationError(KaiError):
+    """The request did not carry a valid credential."""

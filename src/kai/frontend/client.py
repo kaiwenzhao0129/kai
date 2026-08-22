@@ -63,10 +63,12 @@ class BackendClient:
         base_url: str = "http://127.0.0.1:8765",
         timeout: float = DEFAULT_TIMEOUT,
         opener: Callable[..., Any] = urllib.request.urlopen,
+        auth_token: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self._opener = opener
+        self._auth_token = auth_token
 
     # -- plumbing ---------------------------------------------------------
 
@@ -74,13 +76,16 @@ class BackendClient:
         self, path: str, payload: dict | None = None, timeout: float | None = None
     ):
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if self._auth_token:
+            headers["Authorization"] = f"Bearer {self._auth_token}"
         request = urllib.request.Request(
             f"{self.base_url}{path}",
             data=data,
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
+            headers=headers,
             method="POST" if data else "GET",
         )
         return self._opener(request, timeout=timeout or self.timeout)
@@ -92,6 +97,12 @@ class BackendClient:
                 body = json.loads(exc.read().decode("utf-8"))
             except Exception:
                 body = {}
+            if exc.code == 401:
+                return BackendError(
+                    "the backend rejected these credentials",
+                    status=401,
+                    hint="Set KAI_AUTH_TOKEN to the same value the backend uses.",
+                )
             return BackendError(
                 body.get("detail") or f"backend returned HTTP {exc.code}",
                 status=exc.code,
