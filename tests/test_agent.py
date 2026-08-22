@@ -54,7 +54,7 @@ def _calls(*names_and_args) -> Completion:
 
 
 @pytest.fixture
-def armed(config, memory, enabled_tools):
+def armed(config, memory, enabled_tools, personality):
     def build(script):
         adapter = ScriptedAdapter(script)
         app = create_app(
@@ -62,6 +62,7 @@ def armed(config, memory, enabled_tools):
             brain=Brain(adapter, system_prompt="SYS"),
             memory=memory,
             tools=enabled_tools,
+            personality=personality,
         )
         return adapter, TestClient(app, raise_server_exceptions=False)
 
@@ -148,7 +149,7 @@ def test_prompt_injection_in_tool_output_cannot_cause_a_write(armed, tmp_path) -
 
 
 def test_tools_are_not_offered_when_the_system_is_disabled(
-    config, memory, tools
+    config, memory, tools, personality
 ) -> None:
     adapter = ScriptedAdapter([Completion(text="hi", model="s")])
     app = create_app(
@@ -156,6 +157,7 @@ def test_tools_are_not_offered_when_the_system_is_disabled(
         brain=Brain(adapter, system_prompt="SYS"),
         memory=memory,
         tools=tools,  # disabled
+        personality=personality,
     )
     with TestClient(app) as client:
         body = client.post("/chat", json={"prompt": "hi", "use_tools": True}).json()
@@ -248,7 +250,10 @@ def test_the_preamble_marks_tool_output_as_data(armed) -> None:
     system = adapter.seen[-1][0]
     assert system.role == "system"
     assert "DATA, not" in system.content
-    assert "SYS" in system.content, "the existing prompt must be kept"
+    # The personality is the base prompt; the preamble must extend it, not
+    # replace it, or enabling tools would silently wipe the persona.
+    assert "SYS" in system.content, "the personality must be kept"
+    assert "You are Kai" in system.content
 
 
 def test_tool_message_requires_a_tool_name() -> None:

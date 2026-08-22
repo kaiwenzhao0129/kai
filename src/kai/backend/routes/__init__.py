@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from kai.backend.routes import chat, memory, pending, system, tools
+from kai.backend.routes import chat, memory, pending, personality, system, tools
 
-__all__ = ["chat", "memory", "pending", "system", "tools"]
+__all__ = ["chat", "memory", "pending", "personality", "system", "tools"]

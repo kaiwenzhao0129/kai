@@ -10,7 +10,13 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from kai import __version__
-from kai.backend.deps import BrainDep, ConfigDep, MemoryDep, ToolsDep
+from kai.backend.deps import (
+    BrainDep,
+    ConfigDep,
+    MemoryDep,
+    PersonalityDep,
+    ToolsDep,
+)
 from kai.backend.schemas import HealthResponse, ModuleStatus, StatusResponse
 
 router = APIRouter(tags=["system"])
@@ -24,7 +30,11 @@ def health() -> HealthResponse:
 
 @router.get("/status", response_model=StatusResponse, summary="What is running")
 def status(
-    config: ConfigDep, brain: BrainDep, memory: MemoryDep, tools: ToolsDep
+    config: ConfigDep,
+    brain: BrainDep,
+    memory: MemoryDep,
+    tools: ToolsDep,
+    personality: PersonalityDep,
 ) -> StatusResponse:
     """Reports real state, including whether the model backend answers."""
     from kai.__main__ import IMPLEMENTED, PENDING
@@ -45,5 +55,6 @@ def status(
         brain_streaming=brain.supports_streaming(),
         memories=memory.count(),
         tools_enabled=tools.enabled,
+        personality=personality.profile.name,
         modules=modules,
     )

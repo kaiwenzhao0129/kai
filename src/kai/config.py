@@ -50,6 +50,10 @@ DEFAULT_BACKEND_PORT: Final[int] = 8765
 # deployment, which makes it more important that recovering by hand is trivial.
 DEFAULT_MEMORY_FILENAME: Final[str] = "memory.db"
 
+# TOML rather than JSON: this file is meant to be opened and edited by a person,
+# and it is the one file in Kai whose whole purpose is being changed by hand.
+DEFAULT_PERSONALITY_FILENAME: Final[str] = "personality.toml"
+
 # Tools are OFF by default, and that is not timidity. The backend has no
 # authentication, so an enabled tool system on a reachable port is an
 # unauthenticated path to the user's machine. Turning it on must be a
@@ -136,6 +140,13 @@ class MemoryConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class PersonalityConfig:
+    """Where the personality profile lives."""
+
+    path: Path
+
+
+@dataclass(frozen=True, slots=True)
 class ToolsConfig:
     """Settings for the tool system only."""
 
@@ -159,6 +170,7 @@ class Config:
     backend: BackendConfig
     memory: MemoryConfig
     tools: ToolsConfig
+    personality: PersonalityConfig
 
     @property
     def is_development(self) -> bool:
@@ -261,6 +273,15 @@ def load_config(
         )
     )
 
+    raw_personality = get("KAI_PERSONALITY_PATH", "")
+    personality = PersonalityConfig(
+        path=(
+            Path(raw_personality).expanduser()
+            if raw_personality
+            else data_dir / DEFAULT_PERSONALITY_FILENAME
+        )
+    )
+
     raw_enabled = get("KAI_TOOLS_ENABLED", DEFAULT_TOOLS_ENABLED).lower()
     if raw_enabled not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
         raise ConfigError(
@@ -303,4 +324,5 @@ def load_config(
         backend=backend,
         memory=memory,
         tools=tools,
+        personality=personality,
     )
