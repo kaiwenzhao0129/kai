@@ -19,7 +19,10 @@ class EchoAdapter:
     def __init__(self, model: str = "echo") -> None:
         self.model = model
 
-    def complete(self, messages: Sequence[Message]) -> Completion:
+    def complete(
+        self, messages: Sequence[Message], tools: Sequence[dict] = ()
+    ) -> Completion:
+        del tools  # the echo backend never asks for tools
         last_user = next(
             (m.content for m in reversed(messages) if m.role == "user"), ""
         )

@@ -14,7 +14,8 @@ from collections.abc import Iterator
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from kai.backend.deps import BrainDep, MemoryDep
+from kai.backend import agent
+from kai.backend.deps import BrainDep, MemoryDep, ToolsDep
 from kai.backend.errors import status_for
 from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain import Brain
@@ -98,7 +99,12 @@ router = APIRouter(prefix="/chat", tags=["chat"])
         504: {"description": "The model did not answer in time"},
     },
 )
-def chat(request: ChatRequest, brain: BrainDep, memory: MemoryDep) -> ChatResponse:
+def chat(
+    request: ChatRequest,
+    brain: BrainDep,
+    memory: MemoryDep,
+    tools: ToolsDep,
+) -> ChatResponse:
     """Single-turn completion.
 
     Pass `conversation_id` and the server owns the history: it is read from
@@ -107,8 +113,41 @@ def chat(request: ChatRequest, brain: BrainDep, memory: MemoryDep) -> ChatRespon
     conversation does.
     """
     messages, recalled = _prepare(request, brain, memory)
-    completion = brain.complete(messages)
-    _record(memory, request, completion.text)
+
+    used: list[dict] = []
+    pending = None
+    stopped = None
+    if request.use_tools and tools.enabled:
+        # The system prompt gains the rule that tool output is data. It is a
+        # hint, not a control - the control is that the loop only runs READ
+        # tools. See kai/backend/agent.py.
+        messages = (
+            [
+                Message(
+                    role="system",
+                    content=f"{messages[0].content}\n\n{agent.TOOL_PREAMBLE}",
+                ),
+                *messages[1:],
+            ]
+            if messages and messages[0].role == "system"
+            else [
+                Message(role="system", content=agent.TOOL_PREAMBLE),
+                *messages,
+            ]
+        )
+        outcome = agent.run(brain, tools, messages)
+        completion = outcome.completion
+        used = outcome.executed
+        pending = outcome.pending
+        stopped = outcome.stopped
+    else:
+        completion = brain.complete(messages)
+
+    # A turn that stopped for confirmation is not an answer, so it is not
+    # recorded as one.
+    if pending is None:
+        _record(memory, request, completion.text)
+
     return ChatResponse(
         text=completion.text,
         model=completion.model,
@@ -118,6 +157,9 @@ def chat(request: ChatRequest, brain: BrainDep, memory: MemoryDep) -> ChatRespon
         tokens_per_second=completion.tokens_per_second,
         conversation_id=request.conversation_id,
         recalled=recalled,
+        tools_used=used,
+        pending_tool=pending,
+        stopped=stopped,
     )
 
 

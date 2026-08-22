@@ -30,17 +30,24 @@ class FakeAdapter:
         self.reply = reply
         self.raises = raises
         self.seen: list[Sequence[Message]] = []
+        self.tools_offered: list[dict] = []
+        self.tool_calls: tuple = ()
         self.is_available = True
 
-    def complete(self, messages: Sequence[Message]) -> Completion:
+    def complete(
+        self, messages: Sequence[Message], tools: Sequence[dict] = ()
+    ) -> Completion:
         self.seen.append(list(messages))
+        self.tools_offered = list(tools)
         if self.raises is not None:
             raise self.raises
+        calls, self.tool_calls = self.tool_calls, ()
         return Completion(
-            text=self.reply,
+            text="" if calls else self.reply,
             model=self.model,
             tokens=7,
             duration_s=0.5,
+            tool_calls=calls,
             raw={},
         )
 

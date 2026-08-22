@@ -32,6 +32,7 @@ from typing import Any
 from kai.config import Config, ToolsConfig
 from kai.errors import (
     ConfirmationRequiredError,
+    ToolError,
     ToolInputError,
     ToolNotFoundError,
     ToolPermissionError,
@@ -147,7 +148,17 @@ class ToolManager:
             tool.permission.value,
             sorted(arguments),
         )
-        result = tool.run(arguments)
+        try:
+            result = tool.run(arguments)
+        except ToolError:
+            raise
+        except Exception as exc:
+            # A tool is arbitrary code. One that raises something unexpected
+            # must fail as a tool failure, not as an unhandled 500 that takes
+            # the request - or an agent loop - down with it.
+            log.exception("tool %s raised an unexpected error", tool.name)
+            raise ToolError(f"{tool.name!r} failed: {exc}") from exc
+
         log.info("tool %s finished ok=%s", tool.name, result.ok)
         return result
 
