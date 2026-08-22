@@ -54,6 +54,14 @@ DEFAULT_MEMORY_FILENAME: Final[str] = "memory.db"
 # and it is the one file in Kai whose whole purpose is being changed by hand.
 DEFAULT_PERSONALITY_FILENAME: Final[str] = "personality.toml"
 
+# CPU, not CUDA, and deliberately. With qwen3:14b resident there is ~2.4 GB of
+# VRAM free - not enough for a large Whisper - and putting them on the same GPU
+# couples speech to whether the language model happens to be loaded. The host
+# has 16 mostly-idle CPU threads; base runs several times realtime on those.
+DEFAULT_SPEECH_MODEL: Final[str] = "base"
+DEFAULT_SPEECH_DEVICE: Final[str] = "cpu"
+DEFAULT_SPEECH_COMPUTE: Final[str] = "int8"
+
 # Tools are OFF by default, and that is not timidity. The backend has no
 # authentication, so an enabled tool system on a reachable port is an
 # unauthenticated path to the user's machine. Turning it on must be a
@@ -140,6 +148,18 @@ class MemoryConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SpeechConfig:
+    """Speech-to-text settings. Text-to-speech runs on the client device."""
+
+    model: str
+    device: str
+    compute_type: str
+    language: str | None
+    """Force a language, or None to detect. Detection costs a little latency
+    and occasionally guesses wrong on short utterances."""
+
+
+@dataclass(frozen=True, slots=True)
 class PersonalityConfig:
     """Where the personality profile lives."""
 
@@ -171,6 +191,7 @@ class Config:
     memory: MemoryConfig
     tools: ToolsConfig
     personality: PersonalityConfig
+    speech: SpeechConfig
 
     @property
     def is_development(self) -> bool:
@@ -282,6 +303,13 @@ def load_config(
         )
     )
 
+    speech = SpeechConfig(
+        model=get("KAI_SPEECH_MODEL", DEFAULT_SPEECH_MODEL),
+        device=get("KAI_SPEECH_DEVICE", DEFAULT_SPEECH_DEVICE),
+        compute_type=get("KAI_SPEECH_COMPUTE", DEFAULT_SPEECH_COMPUTE),
+        language=get("KAI_SPEECH_LANGUAGE", "") or None,
+    )
+
     raw_enabled = get("KAI_TOOLS_ENABLED", DEFAULT_TOOLS_ENABLED).lower()
     if raw_enabled not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
         raise ConfigError(
@@ -325,4 +353,5 @@ def load_config(
         memory=memory,
         tools=tools,
         personality=personality,
+        speech=speech,
     )
