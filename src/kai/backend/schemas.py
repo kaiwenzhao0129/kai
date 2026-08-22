@@ -81,6 +81,7 @@ class StatusResponse(BaseModel):
     brain_streaming: bool
     memories: int
     tools_enabled: bool
+    personality: str
     modules: list[ModuleStatus]
 
 
@@ -164,6 +165,27 @@ class ToolResult(BaseModel):
     ok: bool
     output: str
     data: dict[str, object] = {}
+
+
+class PersonalityProfile(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=60)] = "Kai"
+    role: Annotated[str, Field(min_length=1, max_length=200)] = (
+        "a local-first personal assistant"
+    )
+    formality: Literal["casual", "neutral", "formal"] = "neutral"
+    humour: Literal["none", "dry", "playful"] = "dry"
+    verbosity: Literal["terse", "balanced", "detailed"] = "balanced"
+    traits: Annotated[list[str], Field(default_factory=list, max_length=12)]
+    languages: Annotated[list[str], Field(default_factory=list, max_length=6)]
+    custom_instructions: Annotated[str, Field(default="", max_length=4_000)]
+
+
+class PersonalityResponse(BaseModel):
+    profile: PersonalityProfile
+    system_prompt: str
+    """What the model actually receives. Shown so the effect of a change is
+    visible rather than guessed at."""
+    path: str | None = None
 
 
 class ErrorResponse(BaseModel):

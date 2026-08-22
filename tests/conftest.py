@@ -17,6 +17,7 @@ from kai.brain import Brain
 from kai.brain.messages import Completion, Message
 from kai.config import load_config
 from kai.memory import Memory
+from kai.personality import Personality, Profile
 from kai.tools import build_manager
 
 
@@ -91,12 +92,19 @@ def enabled_tools(config, tmp_path):
 
 
 @pytest.fixture
-def client(config, adapter, memory, tools):
+def personality():
+    """A fixed personality so prompt assertions are deterministic."""
+    return Personality(Profile(name="Kai", custom_instructions="SYS"))
+
+
+@pytest.fixture
+def client(config, adapter, memory, tools, personality):
     app = create_app(
         config=config,
         brain=Brain(adapter, system_prompt="SYS"),
         memory=memory,
         tools=tools,
+        personality=personality,
     )
     with TestClient(app) as test_client:
         yield test_client

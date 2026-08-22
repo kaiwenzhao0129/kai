@@ -15,7 +15,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from kai.backend import agent
-from kai.backend.deps import BrainDep, MemoryDep, ToolsDep
+from kai.backend.deps import BrainDep, MemoryDep, PersonalityDep, ToolsDep
 from kai.backend.errors import status_for
 from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain import Brain
@@ -23,6 +23,7 @@ from kai.brain.messages import Message
 from kai.errors import KaiError
 from kai.logging import get_logger
 from kai.memory import Memory
+from kai.personality import Personality
 
 log = get_logger(__name__)
 
@@ -41,7 +42,10 @@ MEMORY_PREAMBLE = (
 
 
 def _prepare(
-    request: ChatRequest, brain: Brain, memory: Memory
+    request: ChatRequest,
+    brain: Brain,
+    memory: Memory,
+    personality: Personality | None = None,
 ) -> tuple[list[Message], int]:
     """Assemble the messages for a request, and report memories recalled.
 
@@ -70,12 +74,24 @@ def _prepare(
         recalled = len(records)
         if records:
             remembered = "\n".join(f"- ({r.kind.value}) {r.content}" for r in records)
-            base = system if system is not None else brain.system_prompt
+            base = system if system is not None else _base_prompt(brain, personality)
             system = f"{base}\n\n{MEMORY_PREAMBLE}{remembered}"
+
+    if system is None:
+        system = _base_prompt(brain, personality)
 
     return brain.build_messages(
         request.prompt, system=system, history=history
     ), recalled
+
+
+def _base_prompt(brain: Brain, personality: Personality | None) -> str:
+    """The personality is the system prompt when one is configured.
+
+    Falling back to the brain's packaged default keeps the brain usable on its
+    own - it must not require a personality to function.
+    """
+    return personality.system_prompt() if personality else brain.system_prompt
 
 
 def _record(memory: Memory, request: ChatRequest, answer: str) -> None:
@@ -104,6 +120,7 @@ def chat(
     brain: BrainDep,
     memory: MemoryDep,
     tools: ToolsDep,
+    personality: PersonalityDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -112,7 +129,7 @@ def chat(
     `history` instead and the client owns it, which is what a caller with no
     conversation does.
     """
-    messages, recalled = _prepare(request, brain, memory)
+    messages, recalled = _prepare(request, brain, memory, personality)
 
     used: list[dict] = []
     pending = None
@@ -168,7 +185,12 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def _stream_events(brain: Brain, memory: Memory, request: ChatRequest) -> Iterator[str]:
+def _stream_events(
+    brain: Brain,
+    memory: Memory,
+    request: ChatRequest,
+    personality: Personality | None = None,
+) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
     Failures are reported as an `error` event rather than an HTTP status,
@@ -177,7 +199,7 @@ def _stream_events(brain: Brain, memory: Memory, request: ChatRequest) -> Iterat
     """
     collected: list[str] = []
     try:
-        messages, recalled = _prepare(request, brain, memory)
+        messages, recalled = _prepare(request, brain, memory, personality)
         yield _sse("start", {"recalled": recalled})
         for fragment in brain.complete_stream(messages):
             collected.append(fragment)
@@ -229,7 +251,10 @@ def _stream_events(brain: Brain, memory: Memory, request: ChatRequest) -> Iterat
     },
 )
 def chat_stream(
-    request: ChatRequest, brain: BrainDep, memory: MemoryDep
+    request: ChatRequest,
+    brain: BrainDep,
+    memory: MemoryDep,
+    personality: PersonalityDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -237,7 +262,7 @@ def chat_stream(
     frame, so clients need only one code path.
     """
     return StreamingResponse(
-        _stream_events(brain, memory, request),
+        _stream_events(brain, memory, request, personality),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

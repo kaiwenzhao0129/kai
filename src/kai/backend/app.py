@@ -12,11 +12,13 @@ from kai.backend.auth import install_auth
 from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import memory as memory_routes
+from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import tools as tool_routes
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.logging import get_logger
 from kai.memory import Memory
+from kai.personality import Personality
 from kai.tools import ToolManager, build_manager
 
 log = get_logger(__name__)
@@ -36,6 +38,7 @@ def create_app(
     brain: Brain | None = None,
     memory: Memory | None = None,
     tools: ToolManager | None = None,
+    personality: Personality | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -54,6 +57,11 @@ def create_app(
             memory if memory is not None else Memory.from_config(resolved_config)
         )
         app.state.tools = tools if tools is not None else build_manager(resolved_config)
+        app.state.personality = (
+            personality
+            if personality is not None
+            else Personality.from_config(resolved_config)
+        )
         if resolved_config.tools.enabled:
             log.warning(
                 "tools are ENABLED: %s can act on this machine within %s",
@@ -87,5 +95,6 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(memory_routes.router)
     app.include_router(tool_routes.router)
+    app.include_router(personality_routes.router)
     app.include_router(pending.router)
     return app

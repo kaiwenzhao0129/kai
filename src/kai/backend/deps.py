@@ -15,6 +15,7 @@ from fastapi import Depends, Request
 from kai.brain import Brain
 from kai.config import Config
 from kai.memory import Memory
+from kai.personality import Personality
 from kai.tools import ToolManager
 
 
@@ -34,7 +35,12 @@ def get_tools(request: Request) -> ToolManager:
     return request.app.state.tools
 
 
+def get_personality(request: Request) -> Personality:
+    return request.app.state.personality
+
+
 ConfigDep = Annotated[Config, Depends(get_config)]
+PersonalityDep = Annotated[Personality, Depends(get_personality)]
 ToolsDep = Annotated[ToolManager, Depends(get_tools)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
