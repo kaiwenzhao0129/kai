@@ -54,6 +54,20 @@ DEFAULT_MEMORY_FILENAME: Final[str] = "memory.db"
 # and it is the one file in Kai whose whole purpose is being changed by hand.
 DEFAULT_PERSONALITY_FILENAME: Final[str] = "personality.toml"
 
+# Measured on this host, 2.1s of speech, with qwen3:14b resident:
+#
+#   base  cuda   0.11s   19.0x realtime   +373 MB VRAM
+#   small cuda   0.14s   15.1x realtime   +597 MB VRAM
+#   base  cpu    1.64s    1.3x realtime   (8 threads; 0.6x with the default 1)
+#
+# The GPU is more than ten times better and small fits in the ~2.4 GB left
+# beside the language model, so "auto" prefers CUDA and falls back to CPU.
+# small over base because the accuracy is better for 200 MB more.
+DEFAULT_SPEECH_MODEL: Final[str] = "small"
+DEFAULT_SPEECH_DEVICE: Final[str] = "auto"
+DEFAULT_SPEECH_CPU_THREADS: Final[int] = 8
+DEFAULT_SPEECH_COMPUTE: Final[str] = "auto"
+
 # Tools are OFF by default, and that is not timidity. The backend has no
 # authentication, so an enabled tool system on a reachable port is an
 # unauthenticated path to the user's machine. Turning it on must be a
@@ -140,6 +154,23 @@ class MemoryConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SpeechConfig:
+    """Speech-to-text settings. Text-to-speech runs on the client device."""
+
+    model: str
+    device: str
+    """`auto` prefers CUDA and falls back to CPU. `cuda` or `cpu` force it."""
+    compute_type: str
+    """`auto` picks int8_float16 on CUDA and int8 on CPU."""
+    cpu_threads: int
+    """Only used on CPU. The library defaults to 1, which measured 0.6x
+    realtime here - slower than the speech itself."""
+    language: str | None
+    """Force a language, or None to detect. Detection costs a little latency
+    and occasionally guesses wrong on short utterances."""
+
+
+@dataclass(frozen=True, slots=True)
 class PersonalityConfig:
     """Where the personality profile lives."""
 
@@ -171,6 +202,7 @@ class Config:
     memory: MemoryConfig
     tools: ToolsConfig
     personality: PersonalityConfig
+    speech: SpeechConfig
 
     @property
     def is_development(self) -> bool:
@@ -282,6 +314,14 @@ def load_config(
         )
     )
 
+    speech = SpeechConfig(
+        model=get("KAI_SPEECH_MODEL", DEFAULT_SPEECH_MODEL),
+        device=get("KAI_SPEECH_DEVICE", DEFAULT_SPEECH_DEVICE),
+        compute_type=get("KAI_SPEECH_COMPUTE", DEFAULT_SPEECH_COMPUTE),
+        cpu_threads=int(get("KAI_SPEECH_CPU_THREADS", str(DEFAULT_SPEECH_CPU_THREADS))),
+        language=get("KAI_SPEECH_LANGUAGE", "") or None,
+    )
+
     raw_enabled = get("KAI_TOOLS_ENABLED", DEFAULT_TOOLS_ENABLED).lower()
     if raw_enabled not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
         raise ConfigError(
@@ -325,4 +365,5 @@ def load_config(
         memory=memory,
         tools=tools,
         personality=personality,
+        speech=speech,
     )

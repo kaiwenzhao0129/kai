@@ -8,6 +8,7 @@ from kai.backend.routes import (
     pending,
     personality,
     plans,
+    speech,
     system,
     tools,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "pending",
     "personality",
     "plans",
+    "speech",
     "system",
     "tools",
 ]

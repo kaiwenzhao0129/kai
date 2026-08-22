@@ -31,7 +31,8 @@ def test_status_reports_reality(client) -> None:
     assert names["memory"] is True
     assert names["tools"] is True
     assert names["planner"] is True
-    assert names["speech"] is False
+    assert names["speech"] is True
+    assert names["vision"] is False
 
 
 def test_chat_returns_the_completion(client) -> None:

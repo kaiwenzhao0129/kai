@@ -83,6 +83,8 @@ class StatusResponse(BaseModel):
     tools_enabled: bool
     personality: str
     active_plans: int
+    speech_backend: str
+    speech_available: bool
     modules: list[ModuleStatus]
 
 
@@ -226,6 +228,16 @@ class AddStepRequest(BaseModel):
 
 class UpdatePlanRequest(BaseModel):
     status: Literal["active", "done", "abandoned"]
+
+
+class TranscriptResponse(BaseModel):
+    text: str
+    language: str | None = None
+    duration_s: float | None = None
+    latency_s: float | None = None
+    speedup: float | None = None
+    """Times faster than realtime. Below 1.0 means transcription is slower
+    than the speech was, which will feel bad on a live device."""
 
 
 class ErrorResponse(BaseModel):

@@ -87,3 +87,11 @@ class PlannerError(KaiError):
 
 class PlanNotFoundError(PlannerError):
     """No such plan or step."""
+
+
+class SpeechError(KaiError):
+    """Audio could not be transcribed."""
+
+
+class SpeechUnavailableError(SpeechError):
+    """Speech support is not installed on this host."""
