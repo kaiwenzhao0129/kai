@@ -1,8 +1,8 @@
 """Shared dependencies.
 
-Config and Brain are built once at startup and stored on `app.state`, then
-handed to routes by FastAPI's dependency system. Two consequences worth naming:
-a request never pays construction cost, and a test can substitute a fake brain
+Every module is built once at startup and stored on `app.state`, then handed to
+routes by FastAPI's dependency system. Two consequences worth naming: a request
+never pays construction cost, and a test can substitute a fake for any of them
 without patching imports.
 """
 
@@ -17,6 +17,7 @@ from kai.config import Config
 from kai.memory import Memory
 from kai.personality import Personality
 from kai.planner import Planner
+from kai.speech import Speech
 from kai.tools import ToolManager
 
 
@@ -44,9 +45,14 @@ def get_planner(request: Request) -> Planner:
     return request.app.state.planner
 
 
+def get_speech(request: Request) -> Speech:
+    return request.app.state.speech
+
+
 ConfigDep = Annotated[Config, Depends(get_config)]
-PlannerDep = Annotated[Planner, Depends(get_planner)]
-PersonalityDep = Annotated[Personality, Depends(get_personality)]
-ToolsDep = Annotated[ToolManager, Depends(get_tools)]
-MemoryDep = Annotated[Memory, Depends(get_memory)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
+MemoryDep = Annotated[Memory, Depends(get_memory)]
+ToolsDep = Annotated[ToolManager, Depends(get_tools)]
+PersonalityDep = Annotated[Personality, Depends(get_personality)]
+PlannerDep = Annotated[Planner, Depends(get_planner)]
+SpeechDep = Annotated[Speech, Depends(get_speech)]

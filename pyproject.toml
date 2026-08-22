@@ -23,6 +23,10 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    # File uploads. FastAPI needs it for multipart forms, which is how audio
+    # reaches /speech/transcribe - a few seconds of speech is ~100 KB, and
+    # base64 in JSON would inflate that by a third for no benefit.
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +37,12 @@ desktop = [
     # Essentials, not the full PySide6 - the extras are Qt3D, multimedia,
     # charts and WebEngine, none of which this UI uses.
     "PySide6-Essentials>=6.7",
+]
+# Speech-to-text. An extra because faster-whisper pulls ctranslate2 and a model
+# download, and the backend must stay installable on a host that will never
+# transcribe anything.
+speech = [
+    "faster-whisper>=1.0",
 ]
 dev = [
     "pytest>=8",
@@ -60,3 +70,13 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's documented idiom is calling these in argument defaults. B008 exists
+# for mutable defaults; these are markers FastAPI reads, not shared state.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Query",
+]

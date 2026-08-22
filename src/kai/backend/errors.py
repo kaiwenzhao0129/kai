@@ -18,6 +18,8 @@ from kai.errors import (
     KaiError,
     ModelNotFoundError,
     ModuleNotReadyError,
+    SpeechError,
+    SpeechUnavailableError,
     ToolInputError,
     ToolNotFoundError,
     ToolPermissionError,
@@ -58,6 +60,12 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
         "Refused by the tool manager. A confirmation token is single-use and "
         "bound to the exact arguments it was issued for.",
     ),
+    (
+        SpeechUnavailableError,
+        501,
+        'Install the speech extra: pip install -e ".[speech]"',
+    ),
+    (SpeechError, 422, None),
     (ToolNotFoundError, 404, None),
     (ToolInputError, 422, None),
     (ModuleNotReadyError, 501, "That module is specified but not built yet."),
