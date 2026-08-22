@@ -38,3 +38,11 @@ class ModelNotFoundError(BrainError):
 
 class BrainTimeoutError(BrainError):
     """The backend accepted the request but did not answer in time."""
+
+
+class MemoryError(KaiError):
+    """Memory could not be read or written."""
+
+
+class MemoryNotFoundError(MemoryError):
+    """A requested memory or conversation does not exist."""

@@ -60,12 +60,62 @@ class StatusResponse(BaseModel):
     brain_model: str
     brain_available: bool
     brain_streaming: bool
+    memories: int
     modules: list[ModuleStatus]
 
 
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     version: str
+
+
+class MemoryRecord(BaseModel):
+    id: int
+    kind: str
+    content: str
+    subject: str | None = None
+    importance: int
+    source: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class StoreMemoryRequest(BaseModel):
+    content: Annotated[str, Field(min_length=3, max_length=10_000)]
+    kind: Literal["fact", "preference", "project", "decision", "summary"] = "fact"
+    subject: Annotated[str | None, Field(default=None, max_length=200)]
+    importance: Annotated[int, Field(default=1, ge=1, le=5)]
+
+
+class SearchMemoryRequest(BaseModel):
+    query: Annotated[str, Field(min_length=1, max_length=1_000)]
+    kind: Literal["fact", "preference", "project", "decision", "summary"] | None = None
+    limit: Annotated[int, Field(default=10, ge=1, le=100)]
+
+
+class ConversationResponse(BaseModel):
+    id: int
+    title: str | None = None
+    started_at: str
+    turn_count: int
+
+
+class AddTurnRequest(BaseModel):
+    role: Role
+    content: Annotated[str, Field(min_length=1, max_length=100_000)]
+
+
+class TurnResponse(BaseModel):
+    id: int
+    conversation_id: int
+    role: str
+    content: str
+    created_at: str
+
+
+class SummariseRequest(BaseModel):
+    conversation_id: int
+    subject: Annotated[str | None, Field(default=None, max_length=200)]
 
 
 class ErrorResponse(BaseModel):

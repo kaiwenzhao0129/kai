@@ -10,9 +10,11 @@ from fastapi import FastAPI
 from kai import __version__
 from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
+from kai.backend.routes import memory as memory_routes
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.logging import get_logger
+from kai.memory import Memory
 
 log = get_logger(__name__)
 
@@ -26,7 +28,11 @@ are not built yet return **501**, not 404, along with the spec that defines them
 """
 
 
-def create_app(config: Config | None = None, brain: Brain | None = None) -> FastAPI:
+def create_app(
+    config: Config | None = None,
+    brain: Brain | None = None,
+    memory: Memory | None = None,
+) -> FastAPI:
     """Build the application.
 
     Both dependencies are injectable so tests can supply a fake brain and never
@@ -40,6 +46,9 @@ def create_app(config: Config | None = None, brain: Brain | None = None) -> Fast
         app.state.brain = (
             brain if brain is not None else Brain.from_config(resolved_config)
         )
+        app.state.memory = (
+            memory if memory is not None else Memory.from_config(resolved_config)
+        )
         log.info(
             "backend ready on %s (brain: %s via %s)",
             resolved_config.backend.url,
@@ -48,6 +57,9 @@ def create_app(config: Config | None = None, brain: Brain | None = None) -> Fast
         )
         yield
         log.info("backend shutting down")
+        # Only close what we created; an injected memory belongs to the caller.
+        if memory is None:
+            app.state.memory.close()
 
     app = FastAPI(
         title="Kai",
@@ -61,5 +73,6 @@ def create_app(config: Config | None = None, brain: Brain | None = None) -> Fast
     install_handlers(app)
     app.include_router(system.router)
     app.include_router(chat.router)
+    app.include_router(memory_routes.router)
     app.include_router(pending.router)
     return app
