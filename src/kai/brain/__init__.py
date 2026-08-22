@@ -79,6 +79,11 @@ class Brain:
     def provider(self) -> str:
         return self._adapter.name
 
+    @property
+    def system_prompt(self) -> str:
+        """The default system prompt, so callers can extend rather than replace it."""
+        return self._system_prompt
+
     def ask(
         self,
         prompt: str,
@@ -112,7 +117,16 @@ class Brain:
         Falls back to a single fragment on a backend that cannot stream, so
         callers need one code path rather than two.
         """
-        messages = self.build_messages(prompt, system=system, history=history)
+        yield from self.complete_stream(
+            self.build_messages(prompt, system=system, history=history)
+        )
+
+    def complete_stream(self, messages: Sequence[Message]) -> Iterator[str]:
+        """Stream from an already-assembled message list.
+
+        The counterpart to `complete()`, for callers that build their own
+        messages - the backend does, because it splices in recalled memories.
+        """
         if not self.supports_streaming():
             log.debug("%s cannot stream; emitting one fragment", self.provider)
             yield self._adapter.complete(messages).text

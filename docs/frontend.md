@@ -70,12 +70,15 @@ The indicator polls `/status` every 15 seconds on a worker thread:
 Amber matters: "Ollama is down" and "the backend is down" are different problems
 with different fixes, and the UI should not blur them.
 
-## History lives here, for now
+## History lives in the backend
 
-`window.py` keeps the conversation in a list and sends it with each request,
-because the brain is stateless and memory does not exist yet. **When Module 5
-lands, history should come from the backend and this list should be deleted.**
-It is display state today only because there is nowhere better to put it.
+The window holds *display* state and nothing else. On launch it asks the backend
+for a `conversation_id` and passes it with each message; the server reads the
+history from memory, replays it to the model, and records both turns.
+
+If that request fails the window still works — it sends no conversation id, so
+Kai answers without remembering, and the indicator turns amber. A backend that
+is down should degrade the app, not prevent it opening.
 
 ## Testing
 
@@ -101,6 +104,7 @@ The spec asks that these fit later without rework:
   that writes `.env` is the obvious next step and the spec asks for one.
 - **No markdown or code rendering** — answers are plain text. A model that
   returns code will look poor.
-- **No conversation persistence.** Closing the window loses the transcript,
-  which is Module 5's job rather than a bug here.
+- **The transcript is not reloaded on launch.** The conversation persists
+  server-side, but the window starts a new one each time rather than showing
+  what was said before. The endpoint to fetch it exists.
 - **No retry** on a failed send; the user retypes.

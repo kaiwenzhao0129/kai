@@ -14,15 +14,76 @@ from collections.abc import Iterator
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from kai.backend.deps import BrainDep
+from kai.backend.deps import BrainDep, MemoryDep
 from kai.backend.errors import status_for
 from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain import Brain
 from kai.brain.messages import Message
 from kai.errors import KaiError
 from kai.logging import get_logger
+from kai.memory import Memory
 
 log = get_logger(__name__)
+
+HISTORY_TURNS = 20
+"""How much of a conversation is replayed to the model.
+
+A turn count rather than a token count, which is a known limitation: a
+conversation of twenty long turns can still exceed the context window."""
+
+RECALL_LIMIT = 5
+
+MEMORY_PREAMBLE = (
+    "Things you remember about this user. Use them when relevant; do not "
+    "mention this list.\n"
+)
+
+
+def _prepare(
+    request: ChatRequest, brain: Brain, memory: Memory
+) -> tuple[list[Message], int]:
+    """Assemble the messages for a request, and report memories recalled.
+
+    This is the backend earning its name: it joins memory and brain, neither of
+    which may import the other. All the composition lives here so `/chat` and
+    `/chat/stream` cannot drift apart.
+    """
+    if request.conversation_id is not None:
+        if request.history:
+            raise ValueError(
+                "send either conversation_id or history, not both - with a "
+                "conversation_id the server owns the history"
+            )
+        history = [
+            Message(role=turn.role, content=turn.content)  # type: ignore[arg-type]
+            for turn in memory.history(request.conversation_id, limit=HISTORY_TURNS)
+            if turn.role in ("user", "assistant", "system")
+        ]
+    else:
+        history = [Message(role=t.role, content=t.content) for t in request.history]
+
+    recalled = 0
+    system = request.system
+    if request.recall:
+        records = memory.context_for(request.prompt, limit=RECALL_LIMIT)
+        recalled = len(records)
+        if records:
+            remembered = "\n".join(f"- ({r.kind.value}) {r.content}" for r in records)
+            base = system if system is not None else brain.system_prompt
+            system = f"{base}\n\n{MEMORY_PREAMBLE}{remembered}"
+
+    return brain.build_messages(
+        request.prompt, system=system, history=history
+    ), recalled
+
+
+def _record(memory: Memory, request: ChatRequest, answer: str) -> None:
+    """Persist the exchange, if this belongs to a conversation."""
+    if request.conversation_id is None or not answer:
+        return
+    memory.add_turn(request.conversation_id, "user", request.prompt)
+    memory.add_turn(request.conversation_id, "assistant", answer)
+
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -37,18 +98,17 @@ router = APIRouter(prefix="/chat", tags=["chat"])
         504: {"description": "The model did not answer in time"},
     },
 )
-def chat(request: ChatRequest, brain: BrainDep) -> ChatResponse:
+def chat(request: ChatRequest, brain: BrainDep, memory: MemoryDep) -> ChatResponse:
     """Single-turn completion.
 
-    `history` is supplied by the caller because the brain is stateless. Once the
-    memory module exists it will populate this; until then the client owns its
-    own context.
+    Pass `conversation_id` and the server owns the history: it is read from
+    memory before the call and both turns are written back after. Pass
+    `history` instead and the client owns it, which is what a caller with no
+    conversation does.
     """
-    history = [Message(role=t.role, content=t.content) for t in request.history]
-    messages = brain.build_messages(
-        request.prompt, system=request.system, history=history
-    )
+    messages, recalled = _prepare(request, brain, memory)
     completion = brain.complete(messages)
+    _record(memory, request, completion.text)
     return ChatResponse(
         text=completion.text,
         model=completion.model,
@@ -56,6 +116,8 @@ def chat(request: ChatRequest, brain: BrainDep) -> ChatResponse:
         tokens=completion.tokens,
         duration_s=completion.duration_s,
         tokens_per_second=completion.tokens_per_second,
+        conversation_id=request.conversation_id,
+        recalled=recalled,
     )
 
 
@@ -64,18 +126,19 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def _stream_events(brain: Brain, request: ChatRequest) -> Iterator[str]:
+def _stream_events(brain: Brain, memory: Memory, request: ChatRequest) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
     Failures are reported as an `error` event rather than an HTTP status,
     because the status line is already sent by the time generation starts. A
     client must therefore treat `error` as a real failure, not a message.
     """
-    history = [Message(role=t.role, content=t.content) for t in request.history]
+    collected: list[str] = []
     try:
-        for fragment in brain.stream(
-            request.prompt, system=request.system, history=history
-        ):
+        messages, recalled = _prepare(request, brain, memory)
+        yield _sse("start", {"recalled": recalled})
+        for fragment in brain.complete_stream(messages):
+            collected.append(fragment)
             yield _sse("token", {"text": fragment})
     except KaiError as exc:
         status, hint = status_for(exc)
@@ -90,7 +153,22 @@ def _stream_events(brain: Brain, request: ChatRequest) -> Iterator[str]:
             },
         )
         return
-    yield _sse("done", {"model": brain.model, "provider": brain.provider})
+    except ValueError as exc:
+        log.warning("invalid stream request: %s", exc)
+        yield _sse("error", {"error": "ValueError", "detail": str(exc), "status": 422})
+        return
+
+    # Only record a completed exchange. A stream that failed or was abandoned
+    # should not leave a half-answer in memory presented as fact.
+    _record(memory, request, "".join(collected))
+    yield _sse(
+        "done",
+        {
+            "model": brain.model,
+            "provider": brain.provider,
+            "conversation_id": request.conversation_id,
+        },
+    )
 
 
 @router.post(
@@ -108,14 +186,16 @@ def _stream_events(brain: Brain, request: ChatRequest) -> Iterator[str]:
         }
     },
 )
-def chat_stream(request: ChatRequest, brain: BrainDep) -> StreamingResponse:
+def chat_stream(
+    request: ChatRequest, brain: BrainDep, memory: MemoryDep
+) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
     On a backend that cannot stream, the whole answer arrives as one `token`
     frame, so clients need only one code path.
     """
     return StreamingResponse(
-        _stream_events(brain, request),
+        _stream_events(brain, memory, request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

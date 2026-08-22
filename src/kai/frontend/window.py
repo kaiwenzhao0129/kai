@@ -1,8 +1,9 @@
-"""Main window: assembles the widgets and owns conversation state.
+"""Main window: assembles the widgets.
 
-State here is *display* state - what the user can see and scroll back through.
-It is not memory. When Module 5 exists, history will come from the backend
-instead of from this list, and this file will get smaller.
+It owns *display* state - what is on screen - and nothing else. Conversation
+history lives in the backend's memory module, keyed by `conversation_id`; the
+window sends that id and the server replays the history to the model. Closing
+the window no longer loses the conversation.
 """
 
 from __future__ import annotations
@@ -16,9 +17,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from kai.frontend.client import BackendClient, Turn
+from kai.frontend.client import BackendClient
 from kai.frontend.widgets import ChatView, InputBar, StatusIndicator
-from kai.frontend.workers import StatusWorker, StreamWorker
+from kai.frontend.workers import ConversationWorker, StatusWorker, StreamWorker
 
 STATUS_INTERVAL_MS = 15_000
 
@@ -27,7 +28,8 @@ class MainWindow(QMainWindow):
     def __init__(self, client: BackendClient, parent=None) -> None:
         super().__init__(parent)
         self._client = client
-        self._history: list[Turn] = []
+        self._conversation_id: int | None = None
+        self._conversation_worker: ConversationWorker | None = None
         self._stream: StreamWorker | None = None
         self._status_worker: StatusWorker | None = None
         self._current_bubble = None
@@ -55,10 +57,30 @@ class MainWindow(QMainWindow):
             QLabel("local-first · nothing leaves this machine")
         )
 
+        self._start_conversation()
+
         self._status_timer = QTimer(self)
         self._status_timer.timeout.connect(self.refresh_status)
         self._status_timer.start(STATUS_INTERVAL_MS)
         QTimer.singleShot(0, self.refresh_status)
+
+    # -- conversation -----------------------------------------------------
+
+    def _start_conversation(self) -> None:
+        """Ask the backend for a conversation id.
+
+        Failure is not fatal: without an id the window falls back to sending no
+        history, so Kai still answers - it just does not remember. A dead
+        backend should degrade, not prevent the app from opening.
+        """
+        worker = ConversationWorker(self._client, self)
+        worker.ready.connect(self._on_conversation)
+        worker.failed.connect(lambda detail: log_conversation_failure(self, detail))
+        self._conversation_worker = worker
+        worker.start()
+
+    def _on_conversation(self, conversation_id: int) -> None:
+        self._conversation_id = conversation_id
 
     # -- status -----------------------------------------------------------
 
@@ -98,7 +120,7 @@ class MainWindow(QMainWindow):
         self.input_bar.set_busy(True)
         self.status_indicator.set_state("busy", "thinking…")
 
-        worker = StreamWorker(self._client, prompt, list(self._history), self)
+        worker = StreamWorker(self._client, prompt, (), self._conversation_id, self)
         worker.fragment.connect(self._on_fragment)
         worker.failed.connect(self._on_failed)
         worker.finished_ok.connect(lambda: self._on_finished(prompt))
@@ -128,11 +150,8 @@ class MainWindow(QMainWindow):
         self.refresh_status()
 
     def _on_finished(self, prompt: str) -> None:
-        if self._current_bubble is not None:
-            self._history.append(Turn(role="user", content=prompt))
-            self._history.append(
-                Turn(role="assistant", content=self._current_bubble.text())
-            )
+        """Nothing to record here - the backend already stored both turns."""
+        del prompt
         self._finish()
 
     def _finish(self) -> None:
@@ -158,7 +177,11 @@ class MainWindow(QMainWindow):
         if self._stream is not None:
             self._stream.cancel()
 
-        for worker in (self._stream, self._status_worker):
+        for worker in (
+            self._stream,
+            self._status_worker,
+            self._conversation_worker,
+        ):
             # Generous wait: a status poll can be mid-request against a
             # backend that is slow precisely because something is wrong.
             if worker is not None and worker.isRunning() and not worker.wait(5000):
@@ -167,8 +190,15 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
     def clear_conversation(self) -> None:
+        """Clear the view and begin a fresh server-side conversation."""
         self.chat_view.clear()
-        self._history.clear()
+        self._conversation_id = None
+        self._start_conversation()
+
+
+def log_conversation_failure(window: MainWindow, detail: str) -> None:
+    """Degrade rather than fail: no id means no memory, but Kai still answers."""
+    window.status_indicator.set_state("degraded", f"memory unavailable: {detail}")
 
 
 def confirm_quit(parent) -> bool:  # pragma: no cover - trivial dialog

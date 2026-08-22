@@ -27,12 +27,14 @@ class StreamWorker(QThread):
         client: BackendClient,
         prompt: str,
         history: Sequence[Turn] = (),
+        conversation_id: int | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._client = client
         self._prompt = prompt
         self._history = list(history)
+        self._conversation_id = conversation_id
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -45,7 +47,11 @@ class StreamWorker(QThread):
 
     def run(self) -> None:  # noqa: D102 - QThread entry point
         try:
-            for fragment in self._client.stream_chat(self._prompt, self._history):
+            for fragment in self._client.stream_chat(
+                self._prompt,
+                self._history,
+                conversation_id=self._conversation_id,
+            ):
                 if self._cancelled:
                     break
                 self.fragment.emit(fragment)
@@ -56,6 +62,23 @@ class StreamWorker(QThread):
             self.failed.emit(f"unexpected error: {exc}", "")
             return
         self.finished_ok.emit()
+
+
+class ConversationWorker(QThread):
+    """Creates the server-side conversation, off the UI thread."""
+
+    ready = Signal(int)
+    failed = Signal(str)
+
+    def __init__(self, client: BackendClient, parent=None) -> None:
+        super().__init__(parent)
+        self._client = client
+
+    def run(self) -> None:  # noqa: D102
+        try:
+            self.ready.emit(self._client.start_conversation("Desktop"))
+        except BackendError as exc:
+            self.failed.emit(str(exc))
 
 
 class StatusWorker(QThread):
