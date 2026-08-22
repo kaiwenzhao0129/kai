@@ -1,6 +1,6 @@
 import pytest
 
-from kai.brain import Brain, prompts
+from kai.brain import Brain, Budget, prompts
 from kai.brain.adapters import EchoAdapter, build_adapter
 from kai.brain.messages import Message
 from kai.config import BrainConfig, load_config
@@ -101,3 +101,108 @@ def test_invalid_think_is_rejected() -> None:
 
     with pytest.raises(ConfigError, match="KAI_BRAIN_THINK"):
         load_config(environ={"KAI_BRAIN_THINK": "maybe"})
+
+
+# --- context budget ----------------------------------------------------------
+
+
+def _budgeted(adapter, context: int = 100, reserve: int = 20) -> Brain:
+    return Brain(
+        adapter,
+        system_prompt="S" * 35,
+        budget=Budget(context_tokens=context, reserve_tokens=reserve),
+    )
+
+
+def test_a_brain_without_a_budget_sends_everything(adapter) -> None:
+    """Budgeting is opt-in; a hand-built Brain behaves exactly as before."""
+    brain = Brain(adapter, system_prompt="S")
+    messages = [Message(role="user", content="x" * 5000)]
+    brain.complete(messages)
+    assert adapter.seen[-1] == messages
+
+
+def test_an_over_long_conversation_is_trimmed_before_sending(adapter) -> None:
+    brain = _budgeted(adapter)
+    history = [
+        Message(role="user" if i % 2 == 0 else "assistant", content=f"{i}" * 35)
+        for i in range(8)
+    ]
+    brain.complete(brain.build_messages("Q" * 35, history=history))
+    sent = adapter.seen[-1]
+    assert len(sent) < len(history) + 2
+    assert sent[0].role == "system"
+    assert sent[-1].content.startswith("Q")
+
+
+def test_trimming_also_covers_conversations_the_brain_did_not_assemble(
+    adapter,
+) -> None:
+    """The agent loop builds its own message list and appends up to 4000
+    characters of tool output per iteration — the largest single source of
+    overflow in the codebase. A check in `build_messages()` would miss it."""
+    brain = _budgeted(adapter)
+    conversation = [
+        Message(role="system", content="S" * 35),
+        Message(role="user", content="Q" * 35),
+        *[
+            Message(role="tool", content="t" * 4000, tool_name="read_file")
+            for _ in range(3)
+        ],
+    ]
+    brain.complete(conversation)
+    assert len(adapter.seen[-1]) < len(conversation)
+
+
+def test_streaming_is_budgeted_too(adapter) -> None:
+    """Otherwise the streaming path is the one that overflows."""
+    brain = _budgeted(adapter)
+    history = [
+        Message(role="user" if i % 2 == 0 else "assistant", content=f"{i}" * 35)
+        for i in range(8)
+    ]
+    list(brain.complete_stream(brain.build_messages("Q" * 35, history=history)))
+    assert len(adapter.seen[-1]) < len(history) + 2
+
+
+def test_the_budget_is_visible_to_callers(adapter) -> None:
+    assert _budgeted(adapter).budget.prompt_limit == 80
+
+
+def test_a_low_estimate_is_reported(adapter, caplog) -> None:
+    """The budget runs on an estimate. An estimate nobody checks drifts."""
+    adapter.prompt_tokens = 5000
+    brain = Brain(adapter, system_prompt="S")
+    with caplog.at_level("WARNING"):
+        brain.complete([Message(role="user", content="hi")])
+    assert "prompt estimate was low" in caplog.text
+
+
+def test_an_accurate_estimate_is_not_reported(adapter, caplog) -> None:
+    adapter.prompt_tokens = 5
+    brain = Brain(adapter, system_prompt="S")
+    with caplog.at_level("WARNING"):
+        brain.complete([Message(role="user", content="hi")])
+    assert "prompt estimate was low" not in caplog.text
+
+
+# --- preloading --------------------------------------------------------------
+
+
+def test_warm_reports_false_when_there_is_nothing_to_preload(adapter) -> None:
+    """An echo backend has no weights to load. Not a failure."""
+    assert Brain(adapter, system_prompt="S").warm() is False
+
+
+def test_warm_delegates_to_a_backend_that_can_preload(adapter) -> None:
+    calls: list[int] = []
+    adapter.warm = lambda: (calls.append(1), True)[1]
+    assert Brain(adapter, system_prompt="S").warm() is True
+    assert len(calls) == 1
+
+
+def test_from_config_gives_the_brain_a_budget() -> None:
+    brain = Brain.from_config(
+        load_config(environ={"KAI_BRAIN_PROVIDER": "echo", "KAI_BRAIN_CONTEXT": "4096"})
+    )
+    assert brain.budget.context_tokens == 4096

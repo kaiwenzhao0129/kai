@@ -30,8 +30,11 @@ log = get_logger(__name__)
 HISTORY_TURNS = 20
 """How much of a conversation is replayed to the model.
 
-A turn count rather than a token count, which is a known limitation: a
-conversation of twenty long turns can still exceed the context window."""
+A turn count, which is a cheap first bound and not the real one: twenty long
+turns can still exceed the context window. The window itself is enforced by the
+brain, which measures the assembled prompt and drops the oldest turns if it does
+not fit (`kai/brain/budget.py`). This number decides how much history is worth
+*reading from the database*; the brain decides how much of it fits."""
 
 RECALL_LIMIT = 5
 

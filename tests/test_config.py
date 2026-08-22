@@ -81,3 +81,94 @@ def test_parse_env_file_missing_returns_empty(tmp_path: Path) -> None:
 
 def test_config_type() -> None:
     assert Config.__dataclass_fields__.keys() >= {"env", "log_level", "data_dir"}
+
+
+# --- generation settings -----------------------------------------------------
+
+
+def _generation(**environ):
+    return load_config(environ=environ, env_file=Path("/nonexistent")).brain.generation
+
+
+def test_the_context_window_has_a_deliberate_default() -> None:
+    """Not Ollama's, which is small enough to silently drop the system prompt
+    once memory and history are spliced in."""
+    assert _generation().context_tokens == 8192
+
+
+def test_residency_is_requested_by_default() -> None:
+    """Reloading 9.5 GB across PCIe x2 costs about 50 s."""
+    assert _generation().keep_alive == "1h"
+
+
+def test_sampling_is_left_to_the_model_by_default() -> None:
+    """Qwen ships sensible settings; overriding them by accident is a quiet
+    way to make the model worse."""
+    generation = _generation()
+    assert generation.temperature is None
+    assert generation.top_p is None
+    assert generation.repeat_penalty is None
+    assert generation.seed is None
+    assert generation.max_output_tokens is None
+
+
+def test_the_context_window_is_configurable() -> None:
+    assert _generation(KAI_BRAIN_CONTEXT="16384").context_tokens == 16384
+
+
+def test_sampling_settings_are_configurable() -> None:
+    generation = _generation(
+        KAI_BRAIN_TEMPERATURE="0.4",
+        KAI_BRAIN_TOP_P="0.9",
+        KAI_BRAIN_MAX_TOKENS="512",
+        KAI_BRAIN_SEED="7",
+    )
+    assert generation.temperature == 0.4
+    assert generation.top_p == 0.9
+    assert generation.max_output_tokens == 512
+    assert generation.seed == 7
+
+
+def test_keep_alive_can_be_left_to_the_server() -> None:
+    assert _generation(KAI_BRAIN_KEEP_ALIVE="unset").keep_alive is None
+
+
+def test_preload_can_be_turned_off() -> None:
+    assert _generation(KAI_BRAIN_PRELOAD="false").preload is False
+
+
+def test_the_prompt_budget_is_the_window_less_the_reserve() -> None:
+    generation = _generation(KAI_BRAIN_CONTEXT="4096", KAI_BRAIN_RESERVE="1024")
+    assert generation.prompt_budget == 3072
+
+
+def test_a_reserve_larger_than_the_window_is_refused() -> None:
+    """It comes out of the window; it is not added to it."""
+    with pytest.raises(ConfigError, match="must be smaller than"):
+        _generation(KAI_BRAIN_CONTEXT="1024", KAI_BRAIN_RESERVE="2048")
+
+
+def test_an_absurdly_small_window_is_refused() -> None:
+    """Catches a typo before it becomes a mystifying quality regression."""
+    with pytest.raises(ConfigError, match="at least 512"):
+        _generation(KAI_BRAIN_CONTEXT="64")
+
+
+def test_a_non_numeric_window_is_refused() -> None:
+    with pytest.raises(ConfigError, match="must be an integer"):
+        _generation(KAI_BRAIN_CONTEXT="lots")
+
+
+def test_an_out_of_range_temperature_is_refused() -> None:
+    with pytest.raises(ConfigError, match="between"):
+        _generation(KAI_BRAIN_TEMPERATURE="11")
+
+
+def test_a_non_numeric_temperature_is_refused() -> None:
+    with pytest.raises(ConfigError, match="must be a number"):
+        _generation(KAI_BRAIN_TEMPERATURE="hot")
+
+
+def test_a_non_boolean_preload_is_refused() -> None:
+    with pytest.raises(ConfigError, match="must be true or false"):
+        _generation(KAI_BRAIN_PRELOAD="maybe")

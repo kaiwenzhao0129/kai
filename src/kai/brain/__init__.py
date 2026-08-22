@@ -20,13 +20,15 @@ from collections.abc import Iterator, Sequence
 
 from kai.brain import prompts
 from kai.brain.adapters import Adapter, build_adapter
-from kai.brain.adapters.base import supports_streaming
+from kai.brain.adapters.base import supports_streaming, supports_warm
+from kai.brain.budget import Budget, estimate_messages
 from kai.brain.messages import Completion, Message, Role, ToolCall
 from kai.config import BrainConfig, Config
 from kai.logging import get_logger
 
 __all__ = [
     "Brain",
+    "Budget",
     "Completion",
     "Message",
     "Role",
@@ -50,11 +52,13 @@ class Brain:
         self,
         adapter: Adapter,
         system_prompt: str | None = None,
+        budget: Budget | None = None,
     ) -> None:
         self._adapter = adapter
         self._system_prompt = (
             system_prompt if system_prompt is not None else prompts.load()
         )
+        self._budget = budget
 
     @classmethod
     def from_config(cls, config: Config | BrainConfig) -> Brain:
@@ -65,12 +69,20 @@ class Brain:
         """
         brain_config = config.brain if isinstance(config, Config) else config
         adapter = build_adapter(brain_config)
+        generation = brain_config.generation
         log.info(
-            "brain using provider=%s model=%s",
+            "brain using provider=%s model=%s context=%d tokens",
             brain_config.provider,
             brain_config.model,
+            generation.context_tokens,
         )
-        return cls(adapter)
+        return cls(
+            adapter,
+            budget=Budget(
+                context_tokens=generation.context_tokens,
+                reserve_tokens=generation.reserve_tokens,
+            ),
+        )
 
     @property
     def model(self) -> str:
@@ -128,6 +140,7 @@ class Brain:
         The counterpart to `complete()`, for callers that build their own
         messages - the backend does, because it splices in recalled memories.
         """
+        messages = self._fit(messages)
         if not self.supports_streaming():
             log.debug("%s cannot stream; emitting one fragment", self.provider)
             yield self._adapter.complete(messages).text
@@ -142,6 +155,8 @@ class Brain:
         `tools` are *descriptions*, never callables. The model can name one;
         it cannot reach one.
         """
+        messages = self._fit(messages)
+        estimated = estimate_messages(messages)
         completion = self._adapter.complete(messages, tools)
         speed = completion.tokens_per_second
         log.info(
@@ -150,7 +165,42 @@ class Brain:
             completion.tokens,
             f" ({speed:.1f} tok/s)" if speed else "",
         )
+        self._check_estimate(estimated, completion.prompt_tokens)
         return completion
+
+    def _fit(self, messages: Sequence[Message]) -> Sequence[Message]:
+        """Trim a conversation to the context window, if there is one.
+
+        Done here rather than in `build_messages()` because this is the only
+        place every request passes through. The agent loop assembles its own
+        conversation and appends up to four thousand characters of tool output
+        per iteration (`kai/backend/agent.py`), so a check that lived in
+        message assembly would miss the largest single source of overflow in
+        the codebase.
+        """
+        if self._budget is None:
+            return messages
+        return self._budget.fit(messages)
+
+    def _check_estimate(self, estimated: int, actual: int | None) -> None:
+        """Compare the guess against what the backend actually counted.
+
+        The budget is enforced against an estimate (`kai.brain.budget`), and an
+        estimate nobody checks is a number that drifts until it is wrong. This
+        does not correct anything - it makes the drift visible, and only
+        complains when it is large enough to matter.
+        """
+        if not actual or not estimated:
+            return
+        if actual > estimated * 1.25:
+            log.warning(
+                "prompt estimate was low: guessed ~%d tokens, backend counted "
+                "%d. Trimming is running against an optimistic number.",
+                estimated,
+                actual,
+            )
+        else:
+            log.debug("prompt estimate ~%d, actual %d", estimated, actual)
 
     def build_messages(
         self,
@@ -167,6 +217,22 @@ class Brain:
         messages.extend(history)
         messages.append(Message(role="user", content=prompt))
         return messages
+
+    def warm(self) -> bool:
+        """Get the model loaded and resident before anyone asks it anything.
+
+        Returns False when the backend has nothing to preload, which is not a
+        failure - `EchoAdapter` has no weights to load. Never raises.
+        """
+        if not supports_warm(self._adapter):
+            log.debug("%s has nothing to preload", self.provider)
+            return False
+        return self._adapter.warm()
+
+    @property
+    def budget(self) -> Budget | None:
+        """The context window this brain is working within, if it has one."""
+        return self._budget
 
     def available(self) -> bool:
         """Whether the backend is reachable. Never raises."""

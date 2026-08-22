@@ -37,6 +37,89 @@ KAI_BRAIN_PROVIDER=echo      # no network, no GPU, deterministic
 | `KAI_BRAIN_BASE_URL` | `http://127.0.0.1:11434` | where the backend listens |
 | `KAI_BRAIN_TIMEOUT` | `120` | seconds before giving up |
 | `KAI_BRAIN_THINK` | `false` | `true`, `false`, or `unset` — see below |
+| `KAI_BRAIN_CONTEXT` | `8192` | context window in tokens — see below |
+| `KAI_BRAIN_RESERVE` | `1024` | of that window, held back for the answer |
+| `KAI_BRAIN_KEEP_ALIVE` | `1h` | how long the model stays in VRAM; `unset` to defer to the server |
+| `KAI_BRAIN_PRELOAD` | `true` | load the model at startup rather than on the first question |
+| `KAI_BRAIN_MAX_TOKENS` | unset | cap on answer length |
+| `KAI_BRAIN_TEMPERATURE` | unset | 0–2 |
+| `KAI_BRAIN_TOP_P` | unset | 0–1 |
+| `KAI_BRAIN_REPEAT_PENALTY` | unset | 0–2 |
+| `KAI_BRAIN_SEED` | unset | fixes output, for benchmarking |
+
+The sampling four are unset on purpose. Qwen ships tuned values in its
+Modelfile, and a default here would silently override them — so `None` means
+"send no field", exactly as with `KAI_BRAIN_THINK`. The two settings that *do*
+have defaults are the two where the backend's own default is wrong for Kai: the
+context window and residency.
+
+## The context window
+
+Ollama's default window is small — 4096 tokens in current versions, 2048 in
+older ones — and an over-long prompt is not rejected. It is **truncated from the
+front**, and the front is where the system prompt lives. So the failure mode is
+not an error: it is Kai quietly losing its personality and every recalled memory
+partway through a long conversation, in exactly the conversations where they
+matter most.
+
+A personality prompt, five recalled memories, twenty turns of history and a
+couple of tool results pass 4096 easily. `KAI_BRAIN_CONTEXT` is therefore always
+sent, and Kai measures its own prompt against it before sending.
+
+**The window is not free.** The KV cache for `qwen3:14b` — 40 layers, 8 KV
+heads, head dimension 128, fp16 — costs roughly 160 KB per token:
+
+| Window | KV cache | With the 9.5 GB model | Verdict |
+|---|---|---|---|
+| 4096 | ~0.7 GB | 10.2 GB | fits, but truncates real conversations |
+| **8192** | **~1.3 GB** | **10.8 GB** | **default.** Fits 11.6 GB with headroom |
+| 16384 | ~2.6 GB | 12.1 GB | exceeds VRAM; spills and crawls |
+
+That is calculated from the architecture, not measured — check `nvidia-smi` on
+the host before raising it. To buy a larger window without the VRAM, run the
+server with `OLLAMA_KV_CACHE_TYPE=q8_0`, which quantizes the cache and roughly
+halves these numbers.
+
+## Trimming, and why it is estimated
+
+`kai.brain.budget` measures a conversation before it is sent and, if it does not
+fit, drops the **oldest** turns. The system prompt and the question being asked
+are pinned; what survives between them is contiguous, because a conversation
+with holes in it reads to the model as a run of non-sequiturs.
+
+It runs on an *estimate*, not a count. Counting exactly means shipping the
+model's tokenizer, and the brain is standard-library only by design. So the
+estimate is tuned to err high — under-estimating costs the system prompt,
+over-estimating costs a turn that would have fitted, and those are not
+symmetric. CJK characters are counted at roughly one token each rather than the
+alphabetic ~3.5 characters per token, since a Chinese conversation measured the
+English way comes out about four times too small.
+
+The estimate is checked rather than trusted: Ollama returns `prompt_eval_count`,
+the real number, and the brain logs a warning when the guess was more than 25%
+low.
+
+Trimming happens in `complete()` and `complete_stream()` rather than in
+`build_messages()`, because those are the only places every request passes
+through. The agent loop assembles its own conversation and appends up to 4000
+characters of tool output per iteration — the largest single source of overflow
+in the codebase, and one that message assembly never sees.
+
+## Preloading
+
+Ollama loads a model on demand. Here that is about 50 seconds (see below), and
+somebody pays it: either the backend at startup, or the person who asks the
+first question.
+
+`Brain.warm()` loads the model without generating anything, and the backend
+calls it on a daemon thread at startup. A background thread rather than the
+lifespan itself, because a 50-second lifespan would hold `/health` down long
+enough for a supervisor to conclude the service had failed to boot.
+
+`warm()` never raises. A failed preload is a slow first answer, not a backend
+that refuses to start — which also means an Ollama version that declines the
+empty-messages preload form degrades to the old behaviour instead of crashing.
+Set `KAI_BRAIN_PRELOAD=false` to leave the GPU alone until Kai is actually used.
 
 ## Thinking mode is off by default
 
@@ -98,7 +181,11 @@ about 50 seconds.
 
 Consequences, which are design constraints rather than tuning notes:
 
-- **Keep models resident.** The server runs with `OLLAMA_KEEP_ALIVE=1h`.
+- **Keep models resident.** The server runs with `OLLAMA_KEEP_ALIVE=1h`, *and*
+  every request sends `keep_alive` itself — so the guarantee survives someone
+  restarting the container without that environment variable.
+- **Pay the load cost at startup**, not in the user's first question. See
+  Preloading above.
 - **Do not build a router that swaps models per request.** The `model-stack.md`
   Version 2 design would pay ~50 s per switch on this link.
 - **`KAI_BRAIN_TIMEOUT` defaults to 120 s** so a cold first request succeeds
@@ -135,6 +222,14 @@ remembers nothing between calls. Conversation state belongs to the memory module
 
 ## Known gaps
 
-- No token counting before sending, so an over-long history fails at the server
+- Prompt size is estimated, not counted. The estimate errs high and is checked
+  against `prompt_eval_count` on every response, but a conversation in a script
+  it was not tuned for could still be measured wrong. The log says when.
+- A `Brain` built by hand — `Brain(adapter)` rather than `Brain.from_config()` —
+  has no budget and sends whatever it is given. Every caller in `src/` uses
+  `from_config`; this is a footgun for future ones.
+- The 8192-token window and its VRAM cost are calculated from the model
+  architecture, not measured on the host. Nothing here has been run against the
+  real GPU yet.
 - `raw` on `Completion` leaks provider shape by design, for debugging only —
   do not read it from callers

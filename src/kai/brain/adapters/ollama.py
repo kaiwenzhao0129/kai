@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from kai.brain.messages import Completion, Message, ToolCall
+from kai.config import GenerationConfig
 from kai.errors import (
     AdapterUnavailableError,
     BrainError,
@@ -67,6 +68,39 @@ def _http_json(url: str, payload: dict[str, Any] | None, timeout: float) -> dict
         return json.loads(response.read().decode("utf-8"))
 
 
+# Kai's provider-neutral names on the left, Ollama's on the right. This table
+# is the whole reason `GenerationConfig` does not say `num_ctx`: the next
+# backend gets its own table rather than a rename across the codebase.
+OPTION_NAMES: dict[str, str] = {
+    "context_tokens": "num_ctx",
+    "max_output_tokens": "num_predict",
+    "temperature": "temperature",
+    "top_p": "top_p",
+    "repeat_penalty": "repeat_penalty",
+    "seed": "seed",
+}
+
+
+def build_options(generation: GenerationConfig | None) -> dict[str, Any]:
+    """Translate generation settings into Ollama's `options` object.
+
+    `None` fields are omitted rather than sent as null, which is what makes
+    them mean "leave the model's own default alone" - Ollama would read an
+    explicit null as a value and complain.
+
+    `reserve_tokens` is absent on purpose: it divides the window between prompt
+    and answer, which is Kai's bookkeeping and not something the server needs
+    to know.
+    """
+    if generation is None:
+        return {}
+    return {
+        remote: value
+        for local, remote in OPTION_NAMES.items()
+        if (value := getattr(generation, local)) is not None
+    }
+
+
 class OllamaAdapter:
     """Talks to an Ollama server.
 
@@ -84,6 +118,7 @@ class OllamaAdapter:
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 120.0,
         think: bool | None = False,
+        generation: GenerationConfig | None = None,
         transport: Transport = _http_json,
         stream_transport: StreamTransport = _http_json_stream,
     ) -> None:
@@ -91,11 +126,43 @@ class OllamaAdapter:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.think = think
+        self.generation = generation
+        self.options = build_options(generation)
+        self.keep_alive = generation.keep_alive if generation else None
         self._transport = transport
         self._stream_transport = stream_transport
         # Flipped permanently if the server rejects the field, so the retry
         # below happens at most once per adapter rather than every call.
         self._think_supported = True
+
+    def _payload(
+        self,
+        messages: Sequence[Message],
+        *,
+        stream: bool,
+        tools: Sequence[dict[str, Any]] = (),
+    ) -> dict[str, Any]:
+        """The request body, built one way for both call styles.
+
+        Streaming and unary requests differ in exactly one field, so building
+        them separately is how the two quietly drift into being configured
+        differently - which is the kind of bug that shows up as "it behaves
+        oddly when streaming" months later.
+        """
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [m.as_dict() for m in messages],
+            "stream": stream,
+        }
+        if tools:
+            payload["tools"] = list(tools)
+        if self.options:
+            payload["options"] = dict(self.options)
+        if self.keep_alive is not None:
+            payload["keep_alive"] = self.keep_alive
+        if self.think is not None and self._think_supported:
+            payload["think"] = self.think
+        return payload
 
     def complete(
         self,
@@ -105,15 +172,7 @@ class OllamaAdapter:
         if not messages:
             raise BrainError("cannot complete an empty message list")
 
-        payload: dict[str, Any] = {
-            "model": self.model,
-            "messages": [m.as_dict() for m in messages],
-            "stream": False,
-        }
-        if tools:
-            payload["tools"] = list(tools)
-        if self.think is not None and self._think_supported:
-            payload["think"] = self.think
+        payload = self._payload(messages, stream=False, tools=tools)
         started = time.monotonic()
 
         try:
@@ -157,6 +216,7 @@ class OllamaAdapter:
             model=body.get("model", self.model),
             tokens=tokens,
             duration_s=duration,
+            prompt_tokens=body.get("prompt_eval_count"),
             tool_calls=_parse_tool_calls(body),
             raw=body,
         )
@@ -172,13 +232,7 @@ class OllamaAdapter:
         if not messages:
             raise BrainError("cannot stream an empty message list")
 
-        payload: dict[str, Any] = {
-            "model": self.model,
-            "messages": [m.as_dict() for m in messages],
-            "stream": True,
-        }
-        if self.think is not None and self._think_supported:
-            payload["think"] = self.think
+        payload = self._payload(messages, stream=True)
 
         try:
             for chunk in self._stream_transport(
@@ -188,6 +242,12 @@ class OllamaAdapter:
                 if fragment:
                     yield fragment
                 if chunk.get("done"):
+                    # The final chunk carries the same counters as a unary
+                    # response. `stream()` yields strings, so there is nowhere
+                    # to return them - but dropping them entirely would leave
+                    # streamed requests as the one path with no performance
+                    # record at all, which is the path a user waits on.
+                    _log_stream_stats(self.model, chunk)
                     break
         except TimeoutError as exc:
             raise BrainTimeoutError(
@@ -229,6 +289,43 @@ class OllamaAdapter:
             payload.pop("think", None)
             return self._transport(f"{self.base_url}/api/chat", payload, self.timeout)
 
+    def warm(self) -> bool:
+        """Load the model into VRAM without generating anything.
+
+        Ollama loads on demand, so the first question after a restart pays the
+        full load cost - about 50 s here, across a PCIe x2 link. This is the
+        documented way to pay it deliberately: `/api/chat` with no messages
+        loads the model and returns.
+
+        Never raises. A failed preload is a slow first answer, not a broken
+        Kai, and it must not be able to stop the backend from starting. It also
+        means an Ollama version that declines the empty-messages form degrades
+        to the old behaviour rather than crashing at boot.
+        """
+        payload: dict[str, Any] = {"model": self.model, "messages": []}
+        if self.keep_alive is not None:
+            payload["keep_alive"] = self.keep_alive
+        if self.options:
+            # Load with the window Kai will actually use. Ollama reloads the
+            # model when num_ctx changes, so preloading at a different size
+            # would pay the 50 s twice and leave the second one in the user's
+            # first request anyway.
+            payload["options"] = dict(self.options)
+
+        started = time.monotonic()
+        try:
+            self._transport(f"{self.base_url}/api/chat", payload, self.timeout)
+        except Exception as exc:
+            log.warning("could not preload %s: %s", self.model, exc)
+            return False
+        log.info(
+            "preloaded %s in %.1fs; resident for %s",
+            self.model,
+            time.monotonic() - started,
+            self.keep_alive or "the server's default",
+        )
+        return True
+
     def available(self) -> bool:
         try:
             self._transport(f"{self.base_url}/api/version", None, 5.0)
@@ -244,6 +341,22 @@ class OllamaAdapter:
                 f"cannot list models at {self.base_url}: {exc}"
             ) from exc
         return [m["name"] for m in body.get("models", [])]
+
+
+def _log_stream_stats(model: str, chunk: dict[str, Any]) -> None:
+    """Record generation speed from a stream's final chunk."""
+    tokens = chunk.get("eval_count")
+    eval_ns = chunk.get("eval_duration")
+    if not tokens or not eval_ns:
+        return
+    duration = eval_ns / 1e9
+    log.info(
+        "ollama stream: model=%s tokens=%s prompt_tokens=%s (%.1f tok/s)",
+        model,
+        tokens,
+        chunk.get("prompt_eval_count"),
+        tokens / duration,
+    )
 
 
 def _parse_tool_calls(body: dict[str, Any]) -> tuple[ToolCall, ...]:
