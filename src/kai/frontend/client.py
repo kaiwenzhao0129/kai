@@ -1,0 +1,169 @@
+"""The only place the frontend talks to the backend.
+
+Every network call lives here. Widgets receive plain Python objects and never
+see HTTP, which is what keeps the "frontend contains no AI logic" boundary real
+rather than aspirational.
+
+Uses `urllib` rather than an HTTP library, matching the brain's reasoning: the
+surface is a couple of JSON calls plus an event stream, which does not justify
+another dependency.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+DEFAULT_TIMEOUT = 180.0
+
+
+class BackendError(Exception):
+    """The backend could not be reached, or refused the request.
+
+    Deliberately not a `KaiError`: the frontend is a separate process that may
+    be talking to a backend on another machine. It should not pretend to share
+    the server's exception hierarchy.
+    """
+
+    def __init__(
+        self, message: str, *, status: int | None = None, hint: str | None = None
+    ):
+        super().__init__(message)
+        self.status = status
+        self.hint = hint
+
+
+@dataclass(frozen=True, slots=True)
+class Turn:
+    role: str
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
+class Status:
+    version: str
+    environment: str
+    provider: str
+    model: str
+    available: bool
+    streaming: bool
+    modules: list[dict[str, Any]] = field(default_factory=list)
+
+
+class BackendClient:
+    """Synchronous client. Callers run it off the UI thread."""
+
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:8765",
+        timeout: float = DEFAULT_TIMEOUT,
+        opener: Callable[..., Any] = urllib.request.urlopen,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self._opener = opener
+
+    # -- plumbing ---------------------------------------------------------
+
+    def _request(
+        self, path: str, payload: dict | None = None, timeout: float | None = None
+    ):
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request = urllib.request.Request(
+            f"{self.base_url}{path}",
+            data=data,
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST" if data else "GET",
+        )
+        return self._opener(request, timeout=timeout or self.timeout)
+
+    @staticmethod
+    def _fail(exc: Exception) -> BackendError:
+        if isinstance(exc, urllib.error.HTTPError):
+            try:
+                body = json.loads(exc.read().decode("utf-8"))
+            except Exception:
+                body = {}
+            return BackendError(
+                body.get("detail") or f"backend returned HTTP {exc.code}",
+                status=exc.code,
+                hint=body.get("hint"),
+            )
+        if isinstance(exc, urllib.error.URLError):
+            return BackendError(
+                f"cannot reach the backend: {exc.reason}. Is `kai-backend` running?"
+            )
+        return BackendError(str(exc))
+
+    # -- api --------------------------------------------------------------
+
+    def health(self) -> bool:
+        """Cheap liveness check. Never raises."""
+        try:
+            with self._request("/health", timeout=5.0) as response:
+                return json.loads(response.read())["status"] == "ok"
+        except Exception:
+            return False
+
+    def status(self) -> Status:
+        try:
+            with self._request("/status", timeout=30.0) as response:
+                body = json.loads(response.read())
+        except Exception as exc:
+            raise self._fail(exc) from exc
+        return Status(
+            version=body["version"],
+            environment=body["environment"],
+            provider=body["brain_provider"],
+            model=body["brain_model"],
+            available=body["brain_available"],
+            streaming=body.get("brain_streaming", False),
+            modules=body.get("modules", []),
+        )
+
+    def stream_chat(
+        self,
+        prompt: str,
+        history: Sequence[Turn] = (),
+        system: str | None = None,
+    ) -> Iterator[str]:
+        """Yield answer fragments.
+
+        An `error` event is raised as `BackendError` rather than yielded, so a
+        failed generation cannot be mistaken for content by the caller.
+        """
+        payload = {
+            "prompt": prompt,
+            "history": [{"role": t.role, "content": t.content} for t in history],
+        }
+        if system:
+            payload["system"] = system
+
+        try:
+            response = self._request("/chat/stream", payload)
+        except Exception as exc:
+            raise self._fail(exc) from exc
+
+        with response:
+            event = None
+            for raw_line in response:
+                line = raw_line.decode("utf-8").rstrip("\n")
+                if line.startswith("event: "):
+                    event = line[7:]
+                elif line.startswith("data: "):
+                    data = json.loads(line[6:])
+                    if event == "token":
+                        yield data.get("text", "")
+                    elif event == "error":
+                        raise BackendError(
+                            data.get("detail", "generation failed"),
+                            status=data.get("status"),
+                            hint=data.get("hint"),
+                        )
