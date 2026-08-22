@@ -60,6 +60,13 @@ class Completion:
     model: str
     tokens: int | None = None
     duration_s: float | None = None
+    prompt_tokens: int | None = None
+    """How many tokens the prompt actually took, as counted by the backend.
+
+    The brain estimates prompt size before sending, because counting exactly
+    would mean shipping a tokenizer (see `kai.brain.budget`). This is the
+    ground truth coming back, which is what makes the estimate auditable
+    instead of merely plausible."""
     tool_calls: tuple[ToolCall, ...] = ()
     """Tools the model asked for. Empty for an ordinary answer."""
     raw: Mapping[str, Any] = field(default_factory=dict)

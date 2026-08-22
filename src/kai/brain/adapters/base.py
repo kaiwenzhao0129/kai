@@ -48,6 +48,18 @@ class Adapter(Protocol):
         """
         ...
 
+    def warm(self) -> bool:
+        """Get the model ready to answer, and report whether it worked.
+
+        Optional, and meaningful only for a backend where readiness costs
+        something — loading weights across a slow link, typically. An adapter
+        with nothing to prepare should not define it.
+
+        Must never raise: a backend that cannot be warmed is a slower first
+        answer, not a failure worth stopping a startup for.
+        """
+        ...
+
 
 def supports_streaming(adapter: object) -> bool:
     """Whether an adapter implements real streaming.
@@ -57,3 +69,8 @@ def supports_streaming(adapter: object) -> bool:
     streamable.
     """
     return callable(getattr(adapter, "stream", None))
+
+
+def supports_warm(adapter: object) -> bool:
+    """Whether an adapter has anything to preload. Same check, same reason."""
+    return callable(getattr(adapter, "warm", None))

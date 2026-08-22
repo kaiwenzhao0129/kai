@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -35,6 +36,22 @@ This service contains **no AI logic**. It validates requests, routes them to the
 module that owns the work, and normalises the result. Endpoints for modules that
 are not built yet return **501**, not 404, along with the spec that defines them.
 """
+
+
+def _preload(brain: Brain) -> None:
+    """Start loading the model, without making startup wait for it.
+
+    On this host that load is about 50 seconds of PCIe x2 transfer, and there
+    is no version of paying it that is fast. There is only a choice about who
+    waits: a background thread here, or the person who asks Kai the first
+    question. Doing it in the lifespan directly would also hold the health
+    endpoint down for the whole minute, which would make a supervisor think
+    the service had failed to start.
+
+    Daemon, so a shutdown during a load does not hang on the join. `warm()`
+    never raises, so nothing here can take the backend down with it.
+    """
+    threading.Thread(target=brain.warm, name="kai-preload", daemon=True).start()
 
 
 def create_app(
@@ -86,6 +103,10 @@ def create_app(
             resolved_config.brain.model,
             resolved_config.brain.provider,
         )
+        # Only preload a brain we built. An injected one belongs to the
+        # caller - and in tests that caller is a fake with no model to load.
+        if brain is None and resolved_config.brain.generation.preload:
+            _preload(app.state.brain)
         yield
         log.info("backend shutting down")
         # Only close what we created; an injected memory belongs to the caller.

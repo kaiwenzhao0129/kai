@@ -40,6 +40,46 @@ DEFAULT_BRAIN_TIMEOUT: Final[float] = 120.0
 # KAI_BRAIN_THINK=true for reasoning-heavy work.
 DEFAULT_BRAIN_THINK: Final[str] = "false"
 
+# The context window Kai asks for, in tokens.
+#
+# Set explicitly because the default is not neutral. Ollama falls back to a
+# small window (4096 in current versions, 2048 in older ones) and silently
+# discards whatever does not fit, front first - which is where the system
+# prompt and recalled memories live. A personality prompt, five memories,
+# twenty turns of history and a few tool results clear 4096 easily, so the
+# default quietly costs Kai its personality in exactly the long conversations
+# where personality matters most.
+#
+# It is not free. The KV cache for qwen3:14b (40 layers, 8 KV heads, head
+# dimension 128, fp16) costs about 160 KB per token, so 8192 tokens is roughly
+# 1.3 GB of VRAM on top of the model's 9.5 GB - which fits the RTX 3080's
+# 11.6 GB, and not much more would. Calculated from the architecture, not
+# measured: verify with `nvidia-smi` on the host before raising it.
+#
+# Halve that cost instead of shortening the window by running the server with
+# OLLAMA_KV_CACHE_TYPE=q8_0, which quantizes the cache rather than the
+# conversation.
+DEFAULT_BRAIN_CONTEXT: Final[int] = 8192
+
+# Held back from the window for the answer. The window holds the prompt and the
+# completion together, so a prompt allowed to fill it leaves no room to reply.
+DEFAULT_BRAIN_RESERVE: Final[int] = 1024
+
+# How long the backend keeps the model in VRAM after a request.
+#
+# The single most expensive fact about this machine: the eGPU is on a PCIe 4.0
+# x2 link, so loading 9.5 GB of weights takes about 50 seconds, while
+# generation once loaded is unaffected at 75.6 tok/s. Residency is therefore
+# worth more than every sampling knob in this file combined. The server is
+# already started with OLLAMA_KEEP_ALIVE=1h; sending it per request as well
+# means the guarantee survives someone restarting the container without it.
+DEFAULT_BRAIN_KEEP_ALIVE: Final[str] = "1h"
+
+# Load the model at startup rather than on the first question. The 50 seconds
+# is paid either way - this decides whether Kai waits through it or the user
+# does.
+DEFAULT_BRAIN_PRELOAD: Final[str] = "true"
+
 # Loopback by default. The backend has no authentication, so binding it to a
 # routable address would expose an unauthenticated path to the model and, later,
 # to the tool system. Changing this is a deliberate act.
@@ -106,6 +146,89 @@ def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     return values
 
 
+def _int(key: str, raw: str, *, minimum: int) -> int:
+    """Parse an integer setting, or explain what was wrong with it."""
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{key} must be an integer, got {raw!r}") from exc
+    if value < minimum:
+        raise ConfigError(f"{key} must be at least {minimum}, got {value}")
+    return value
+
+
+def _optional_int(key: str, raw: str, *, minimum: int) -> int | None:
+    """Same, but an empty or `unset` value means "send nothing"."""
+    if not raw or raw.lower() in ("unset", "none", "default"):
+        return None
+    return _int(key, raw, minimum=minimum)
+
+
+def _optional_float(key: str, raw: str, *, low: float, high: float) -> float | None:
+    """A float within a range, or None to leave the model's own default."""
+    if not raw or raw.lower() in ("unset", "none", "default"):
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{key} must be a number, got {raw!r}") from exc
+    if not low <= value <= high:
+        raise ConfigError(f"{key} must be between {low} and {high}, got {value}")
+    return value
+
+
+def _bool(key: str, raw: str) -> bool:
+    lowered = raw.lower()
+    if lowered in ("1", "true", "yes", "on"):
+        return True
+    if lowered in ("0", "false", "no", "off"):
+        return False
+    raise ConfigError(f"{key} must be true or false, got {raw!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationConfig:
+    """How the model is asked to generate, and how much room it is given.
+
+    Names here are deliberately provider-neutral: `context_tokens`, not
+    `num_ctx`. Ollama's spelling belongs to Ollama's adapter, and a config
+    object that knew it would make the next backend a rename instead of a new
+    file.
+
+    Every sampling field is tri-state, `None` meaning "send nothing and leave
+    the model's own default alone". Qwen ships sensible sampling settings in
+    its Modelfile, and overriding them by accident - which is what a
+    non-None default here would do - is a quiet way to make a model worse.
+    The two fields that are not None are the two where the backend's default
+    is actively wrong for Kai: the context window and residency.
+    """
+
+    context_tokens: int = DEFAULT_BRAIN_CONTEXT
+    reserve_tokens: int = DEFAULT_BRAIN_RESERVE
+    """Part of `context_tokens`, held back for the answer rather than the
+    prompt. Not sent to the backend - the brain enforces it when trimming."""
+
+    keep_alive: str | None = DEFAULT_BRAIN_KEEP_ALIVE
+    """Ollama duration string, `0` to unload immediately, None to say nothing
+    and inherit the server's OLLAMA_KEEP_ALIVE."""
+
+    preload: bool = True
+    """Load the model at startup instead of on the first question."""
+
+    max_output_tokens: int | None = None
+    temperature: float | None = None
+    top_p: float | None = None
+    repeat_penalty: float | None = None
+    seed: int | None = None
+    """Fix for reproducible output. Only useful for testing and benchmarking -
+    a companion that answers identically every time is a worse companion."""
+
+    @property
+    def prompt_budget(self) -> int:
+        """Tokens available to the prompt once the answer is provided for."""
+        return max(1, self.context_tokens - self.reserve_tokens)
+
+
 @dataclass(frozen=True, slots=True)
 class BrainConfig:
     """Settings for the brain module only.
@@ -121,6 +244,10 @@ class BrainConfig:
     think: bool | None = False
     """Tri-state. None means "do not send the field", leaving the model's
     default alone — the safe choice for backends that reject it."""
+
+    generation: GenerationConfig = GenerationConfig()
+    """Context window, residency and sampling. A frozen dataclass, so sharing
+    one instance as the default is safe."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,12 +391,61 @@ def load_config(
             f"KAI_BRAIN_THINK must be true, false, or unset; got {raw_think!r}"
         )
 
+    context_tokens = _int(
+        "KAI_BRAIN_CONTEXT",
+        get("KAI_BRAIN_CONTEXT", str(DEFAULT_BRAIN_CONTEXT)),
+        minimum=512,
+    )
+    reserve_tokens = _int(
+        "KAI_BRAIN_RESERVE",
+        get("KAI_BRAIN_RESERVE", str(DEFAULT_BRAIN_RESERVE)),
+        minimum=1,
+    )
+    if reserve_tokens >= context_tokens:
+        raise ConfigError(
+            f"KAI_BRAIN_RESERVE ({reserve_tokens}) must be smaller than "
+            f"KAI_BRAIN_CONTEXT ({context_tokens}); the reserve comes out of "
+            "the window, it is not added to it"
+        )
+
+    raw_keep_alive = get("KAI_BRAIN_KEEP_ALIVE", DEFAULT_BRAIN_KEEP_ALIVE)
+    keep_alive = None if raw_keep_alive.lower() in ("unset", "none") else raw_keep_alive
+
+    generation = GenerationConfig(
+        context_tokens=context_tokens,
+        reserve_tokens=reserve_tokens,
+        keep_alive=keep_alive,
+        preload=_bool(
+            "KAI_BRAIN_PRELOAD", get("KAI_BRAIN_PRELOAD", DEFAULT_BRAIN_PRELOAD)
+        ),
+        max_output_tokens=_optional_int(
+            "KAI_BRAIN_MAX_TOKENS", get("KAI_BRAIN_MAX_TOKENS", ""), minimum=1
+        ),
+        temperature=_optional_float(
+            "KAI_BRAIN_TEMPERATURE",
+            get("KAI_BRAIN_TEMPERATURE", ""),
+            low=0.0,
+            high=2.0,
+        ),
+        top_p=_optional_float(
+            "KAI_BRAIN_TOP_P", get("KAI_BRAIN_TOP_P", ""), low=0.0, high=1.0
+        ),
+        repeat_penalty=_optional_float(
+            "KAI_BRAIN_REPEAT_PENALTY",
+            get("KAI_BRAIN_REPEAT_PENALTY", ""),
+            low=0.0,
+            high=2.0,
+        ),
+        seed=_optional_int("KAI_BRAIN_SEED", get("KAI_BRAIN_SEED", ""), minimum=0),
+    )
+
     brain = BrainConfig(
         provider=get("KAI_BRAIN_PROVIDER", DEFAULT_BRAIN_PROVIDER).lower(),
         model=get("KAI_BRAIN_MODEL", DEFAULT_BRAIN_MODEL),
         base_url=get("KAI_BRAIN_BASE_URL", DEFAULT_BRAIN_BASE_URL).rstrip("/"),
         timeout=timeout,
         think=think,
+        generation=generation,
     )
 
     raw_port = get("KAI_BACKEND_PORT", str(DEFAULT_BACKEND_PORT))
@@ -322,11 +498,9 @@ def load_config(
         language=get("KAI_SPEECH_LANGUAGE", "") or None,
     )
 
-    raw_enabled = get("KAI_TOOLS_ENABLED", DEFAULT_TOOLS_ENABLED).lower()
-    if raw_enabled not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
-        raise ConfigError(
-            f"KAI_TOOLS_ENABLED must be true or false, got {raw_enabled!r}"
-        )
+    tools_enabled = _bool(
+        "KAI_TOOLS_ENABLED", get("KAI_TOOLS_ENABLED", DEFAULT_TOOLS_ENABLED)
+    )
 
     raw_paths = get("KAI_TOOLS_ALLOWED_PATHS", str(data_dir))
     allowed_paths = tuple(
@@ -336,7 +510,7 @@ def load_config(
     )
 
     tools = ToolsConfig(
-        enabled=raw_enabled in ("true", "1", "yes", "on"),
+        enabled=tools_enabled,
         allowed_paths=allowed_paths,
     )
 

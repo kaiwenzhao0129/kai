@@ -36,6 +36,9 @@ class FakeAdapter:
         self.tools_offered: list[dict] = []
         self.tool_calls: tuple = ()
         self.is_available = True
+        self.prompt_tokens: int | None = None
+        """What the backend claims the prompt cost, for tests that check the
+        brain's estimate against it."""
 
     def complete(
         self, messages: Sequence[Message], tools: Sequence[dict] = ()
@@ -50,6 +53,7 @@ class FakeAdapter:
             model=self.model,
             tokens=7,
             duration_s=0.5,
+            prompt_tokens=self.prompt_tokens,
             tool_calls=calls,
             raw={},
         )

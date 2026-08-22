@@ -10,6 +10,7 @@ import pytest
 
 from kai.brain.adapters.ollama import OllamaAdapter
 from kai.brain.messages import Message
+from kai.config import GenerationConfig
 from kai.errors import (
     AdapterUnavailableError,
     BrainError,
@@ -181,3 +182,215 @@ def test_unrelated_400_is_not_swallowed() -> None:
     adapter = OllamaAdapter(model="m", think=False, transport=transport)
     with pytest.raises(BrainError, match="HTTP 400"):
         adapter.complete([Message(role="user", content="hi")])
+
+
+# --- generation options ------------------------------------------------------
+
+
+def _seen_payload(adapter: OllamaAdapter, seen: dict) -> dict:
+    adapter.complete([Message(role="user", content="hi")])
+    return seen["payload"]
+
+
+def _recording():
+    seen: dict = {}
+
+    def transport(url, payload, timeout):
+        seen["url"] = url
+        seen["payload"] = dict(payload)
+        return CHAT_RESPONSE
+
+    return seen, transport
+
+
+def test_generation_settings_are_translated_to_ollama_names() -> None:
+    """Kai's config says `context_tokens`; only this file says `num_ctx`."""
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m",
+        generation=GenerationConfig(context_tokens=8192, max_output_tokens=256),
+        transport=transport,
+    )
+    options = _seen_payload(adapter, seen)["options"]
+    assert options["num_ctx"] == 8192
+    assert options["num_predict"] == 256
+
+
+def test_the_context_window_is_always_sent() -> None:
+    """The whole point: Ollama's default window is small, and silently drops
+    the front of an over-long prompt — which is the system prompt."""
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m", generation=GenerationConfig(), transport=transport
+    )
+    assert "num_ctx" in _seen_payload(adapter, seen)["options"]
+
+
+def test_unset_sampling_options_are_omitted_not_nulled() -> None:
+    """None means "leave the model's own default alone". Sending null would
+    override Qwen's Modelfile with nothing."""
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m", generation=GenerationConfig(), transport=transport
+    )
+    options = _seen_payload(adapter, seen)["options"]
+    for absent in ("temperature", "top_p", "repeat_penalty", "seed", "num_predict"):
+        assert absent not in options
+
+
+def test_sampling_options_are_sent_when_set() -> None:
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m",
+        generation=GenerationConfig(temperature=0.4, top_p=0.9, seed=7),
+        transport=transport,
+    )
+    options = _seen_payload(adapter, seen)["options"]
+    assert options == {"num_ctx": 8192, "temperature": 0.4, "top_p": 0.9, "seed": 7}
+
+
+def test_reserve_tokens_are_not_sent_to_the_backend() -> None:
+    """The split between prompt and answer is Kai's bookkeeping."""
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m",
+        generation=GenerationConfig(reserve_tokens=999),
+        transport=transport,
+    )
+    assert "999" not in str(_seen_payload(adapter, seen))
+
+
+def test_no_generation_config_sends_no_options() -> None:
+    """An adapter built without settings must behave exactly as before."""
+    seen, transport = _recording()
+    adapter = OllamaAdapter(model="m", transport=transport)
+    payload = _seen_payload(adapter, seen)
+    assert "options" not in payload
+    assert "keep_alive" not in payload
+
+
+# --- residency ---------------------------------------------------------------
+
+
+def test_keep_alive_is_sent_with_every_request() -> None:
+    """Residency is worth more than every sampling knob combined: reloading
+    9.5 GB across PCIe x2 costs about 50 s."""
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m",
+        generation=GenerationConfig(keep_alive="1h"),
+        transport=transport,
+    )
+    assert _seen_payload(adapter, seen)["keep_alive"] == "1h"
+
+
+def test_keep_alive_can_be_left_to_the_server() -> None:
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m", generation=GenerationConfig(keep_alive=None), transport=transport
+    )
+    assert "keep_alive" not in _seen_payload(adapter, seen)
+
+
+def test_streaming_sends_the_same_options_as_a_unary_call() -> None:
+    """Streaming and unary requests must not drift into different settings."""
+    seen: dict = {}
+
+    def stream_transport(url, payload, timeout):
+        seen["payload"] = dict(payload)
+        yield {"message": {"content": "hi"}, "done": True}
+
+    adapter = OllamaAdapter(
+        model="m",
+        generation=GenerationConfig(temperature=0.4, keep_alive="1h"),
+        stream_transport=stream_transport,
+    )
+    list(adapter.stream([Message(role="user", content="hi")]))
+    assert seen["payload"]["options"]["temperature"] == 0.4
+    assert seen["payload"]["keep_alive"] == "1h"
+    assert seen["payload"]["stream"] is True
+
+
+# --- preloading --------------------------------------------------------------
+
+
+def test_warm_loads_the_model_without_generating() -> None:
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m", generation=GenerationConfig(), transport=transport
+    )
+    assert adapter.warm() is True
+    assert seen["url"].endswith("/api/chat")
+    assert seen["payload"]["messages"] == []
+    assert seen["payload"]["keep_alive"] == "1h"
+
+
+def test_warm_loads_at_the_window_it_will_use() -> None:
+    """Ollama reloads when num_ctx changes, so preloading at a different size
+    would pay the load cost twice."""
+    seen, transport = _recording()
+    adapter = OllamaAdapter(
+        model="m",
+        generation=GenerationConfig(context_tokens=4096),
+        transport=transport,
+    )
+    adapter.warm()
+    assert seen["payload"]["options"]["num_ctx"] == 4096
+
+
+def test_warm_never_raises_and_reports_failure() -> None:
+    """A failed preload is a slow first answer, not a backend that will not
+    start."""
+    adapter = OllamaAdapter(
+        model="m",
+        generation=GenerationConfig(),
+        transport=_raises(urllib.error.URLError("refused")),
+    )
+    assert adapter.warm() is False
+
+
+def test_warm_survives_a_backend_that_rejects_empty_messages() -> None:
+    """An Ollama version that declines the preload form must degrade to the
+    old behaviour, not crash at startup."""
+    error = urllib.error.HTTPError("u", 400, "messages required", {}, None)  # type: ignore[arg-type]
+    adapter = OllamaAdapter(
+        model="m", generation=GenerationConfig(), transport=_raises(error)
+    )
+    assert adapter.warm() is False
+
+
+# --- measurement -------------------------------------------------------------
+
+
+def test_prompt_token_count_is_carried_back() -> None:
+    """Ground truth for the brain's estimate — without it, the budget is a
+    number nobody ever checks."""
+    adapter = _adapter(
+        lambda url, payload, timeout: {**CHAT_RESPONSE, "prompt_eval_count": 812}
+    )
+    completion = adapter.complete([Message(role="user", content="hi")])
+    assert completion.prompt_tokens == 812
+
+
+def test_missing_prompt_token_count_is_not_an_error() -> None:
+    adapter = _adapter(lambda url, payload, timeout: CHAT_RESPONSE)
+    assert adapter.complete([Message(role="user", content="hi")]).prompt_tokens is None
+
+
+def test_stream_reports_generation_speed(caplog) -> None:
+    """Streaming is the path a user waits on; it must not be the one path with
+    no performance record."""
+
+    def stream_transport(url, payload, timeout):
+        yield {"message": {"content": "hi"}}
+        yield {
+            "done": True,
+            "eval_count": 150,
+            "eval_duration": 2_000_000_000,
+            "prompt_eval_count": 40,
+        }
+
+    adapter = OllamaAdapter(model="m", stream_transport=stream_transport)
+    with caplog.at_level("INFO"):
+        list(adapter.stream([Message(role="user", content="hi")]))
+    assert "75.0 tok/s" in caplog.text
