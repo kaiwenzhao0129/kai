@@ -29,7 +29,8 @@ def test_status_reports_reality(client) -> None:
     assert names["brain"] is True
     assert names["backend"] is True
     assert names["memory"] is True
-    assert names["tools"] is False
+    assert names["tools"] is True
+    assert names["planner"] is False
 
 
 def test_chat_returns_the_completion(client) -> None:
@@ -129,8 +130,6 @@ def test_timeout_error_carries_a_hint(config, adapter, memory) -> None:
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("post", "/tools/execute"),
-        ("get", "/tools"),
         ("post", "/plan"),
     ],
 )

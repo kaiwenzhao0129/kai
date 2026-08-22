@@ -14,14 +14,12 @@ from kai.errors import ModuleNotReadyError
 router = APIRouter(tags=["pending"])
 
 _PENDING = {
-    "/tools/execute": ("tools", "specs/06-tools.md"),
-    "/tools": ("tools", "specs/06-tools.md"),
     "/plan": ("planner", "specs/07-planner.md"),
 }
 
 
 def _register(path: str, module: str, spec: str) -> None:
-    method = router.get if path == "/tools" else router.post
+    method = router.post
 
     @method(  # type: ignore[misc]
         path,

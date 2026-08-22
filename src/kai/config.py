@@ -50,6 +50,12 @@ DEFAULT_BACKEND_PORT: Final[int] = 8765
 # deployment, which makes it more important that recovering by hand is trivial.
 DEFAULT_MEMORY_FILENAME: Final[str] = "memory.db"
 
+# Tools are OFF by default, and that is not timidity. The backend has no
+# authentication, so an enabled tool system on a reachable port is an
+# unauthenticated path to the user's machine. Turning it on must be a
+# deliberate act by a human who has read what it does.
+DEFAULT_TOOLS_ENABLED: Final[str] = "false"
+
 
 def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
@@ -113,6 +119,18 @@ class MemoryConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolsConfig:
+    """Settings for the tool system only."""
+
+    enabled: bool
+    """Master switch. Off by default; see the note above."""
+
+    allowed_paths: tuple[Path, ...]
+    """Roots that file-reading tools may look inside. Everything else is
+    refused, including via symlink or `..`."""
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """Resolved settings. Immutable — load once, pass it down."""
 
@@ -123,6 +141,7 @@ class Config:
     brain: BrainConfig
     backend: BackendConfig
     memory: MemoryConfig
+    tools: ToolsConfig
 
     @property
     def is_development(self) -> bool:
@@ -216,6 +235,24 @@ def load_config(
         )
     )
 
+    raw_enabled = get("KAI_TOOLS_ENABLED", DEFAULT_TOOLS_ENABLED).lower()
+    if raw_enabled not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
+        raise ConfigError(
+            f"KAI_TOOLS_ENABLED must be true or false, got {raw_enabled!r}"
+        )
+
+    raw_paths = get("KAI_TOOLS_ALLOWED_PATHS", str(data_dir))
+    allowed_paths = tuple(
+        Path(part).expanduser().resolve()
+        for part in raw_paths.split(":")
+        if part.strip()
+    )
+
+    tools = ToolsConfig(
+        enabled=raw_enabled in ("true", "1", "yes", "on"),
+        allowed_paths=allowed_paths,
+    )
+
     return Config(
         env=env,
         log_level=log_level,
@@ -224,4 +261,5 @@ def load_config(
         brain=brain,
         backend=backend,
         memory=memory,
+        tools=tools,
     )

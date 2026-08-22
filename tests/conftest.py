@@ -17,6 +17,7 @@ from kai.brain import Brain
 from kai.brain.messages import Completion, Message
 from kai.config import load_config
 from kai.memory import Memory
+from kai.tools import build_manager
 
 
 class FakeAdapter:
@@ -69,11 +70,26 @@ def memory():
 
 
 @pytest.fixture
-def client(config, adapter, memory):
+def tools(config):
+    """Tools disabled, matching the production default."""
+    return build_manager(config)
+
+
+@pytest.fixture
+def enabled_tools(config, tmp_path):
+    """Tools on, confined to a temporary directory."""
+    from dataclasses import replace
+
+    return build_manager(replace(config.tools, enabled=True, allowed_paths=(tmp_path,)))
+
+
+@pytest.fixture
+def client(config, adapter, memory, tools):
     app = create_app(
         config=config,
         brain=Brain(adapter, system_prompt="SYS"),
         memory=memory,
+        tools=tools,
     )
     with TestClient(app) as test_client:
         yield test_client

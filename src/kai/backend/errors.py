@@ -18,6 +18,10 @@ from kai.errors import (
     KaiError,
     ModelNotFoundError,
     ModuleNotReadyError,
+    ToolInputError,
+    ToolNotFoundError,
+    ToolPermissionError,
+    ToolsDisabledError,
 )
 from kai.logging import get_logger
 
@@ -42,6 +46,20 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
         503,
         "The model backend is unreachable. Is the Ollama container running?",
     ),
+    (
+        ToolsDisabledError,
+        501,
+        "Tools are off by default because the backend has no authentication. "
+        "See docs/tools.md before enabling them.",
+    ),
+    (
+        ToolPermissionError,
+        403,
+        "Refused by the tool manager. A confirmation token is single-use and "
+        "bound to the exact arguments it was issued for.",
+    ),
+    (ToolNotFoundError, 404, None),
+    (ToolInputError, 422, None),
     (ModuleNotReadyError, 501, "That module is specified but not built yet."),
     (ConfigError, 500, "Kai is misconfigured. Check the server's environment."),
     (BrainError, 502, None),

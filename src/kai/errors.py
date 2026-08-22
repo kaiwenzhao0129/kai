@@ -46,3 +46,32 @@ class MemoryError(KaiError):
 
 class MemoryNotFoundError(MemoryError):
     """A requested memory or conversation does not exist."""
+
+
+class ToolError(KaiError):
+    """A tool could not be run."""
+
+
+class ToolNotFoundError(ToolError):
+    """No tool by that name is registered."""
+
+
+class ToolsDisabledError(ToolError):
+    """The tool system is switched off."""
+
+
+class ToolPermissionError(ToolError):
+    """The tool exists but running it is not permitted here."""
+
+
+class ConfirmationRequiredError(ToolError):
+    """The tool changes something, and no valid confirmation was supplied."""
+
+    def __init__(self, message: str, token: str, summary: str) -> None:
+        super().__init__(message)
+        self.token = token
+        self.summary = summary
+
+
+class ToolInputError(ToolError):
+    """Arguments were missing, wrong, or refused."""
