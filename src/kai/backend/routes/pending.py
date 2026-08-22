@@ -13,8 +13,8 @@ from kai.errors import ModuleNotReadyError
 
 router = APIRouter(tags=["pending"])
 
-_PENDING = {
-    "/plan": ("planner", "specs/07-planner.md"),
+_PENDING: dict[str, tuple[str, str]] = {
+    # Every specified module is built. Endpoints for future modules go here.
 }
 
 

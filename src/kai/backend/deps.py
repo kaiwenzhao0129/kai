@@ -16,6 +16,7 @@ from kai.brain import Brain
 from kai.config import Config
 from kai.memory import Memory
 from kai.personality import Personality
+from kai.planner import Planner
 from kai.tools import ToolManager
 
 
@@ -39,7 +40,12 @@ def get_personality(request: Request) -> Personality:
     return request.app.state.personality
 
 
+def get_planner(request: Request) -> Planner:
+    return request.app.state.planner
+
+
 ConfigDep = Annotated[Config, Depends(get_config)]
+PlannerDep = Annotated[Planner, Depends(get_planner)]
 PersonalityDep = Annotated[Personality, Depends(get_personality)]
 ToolsDep = Annotated[ToolManager, Depends(get_tools)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]

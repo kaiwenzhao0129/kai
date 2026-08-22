@@ -30,7 +30,8 @@ def test_status_reports_reality(client) -> None:
     assert names["backend"] is True
     assert names["memory"] is True
     assert names["tools"] is True
-    assert names["planner"] is False
+    assert names["planner"] is True
+    assert names["speech"] is False
 
 
 def test_chat_returns_the_completion(client) -> None:
@@ -127,18 +128,11 @@ def test_timeout_error_carries_a_hint(config, adapter, memory) -> None:
     assert "model-load" in body["hint"]
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("post", "/plan"),
-    ],
-)
-def test_unbuilt_modules_return_501_not_404(client, method, path) -> None:
-    """501 says 'specified, not built'. 404 would say 'no such thing'."""
-    call = getattr(client, method)
-    response = call(path) if method == "get" else call(path, json={})
-    assert response.status_code == 501
-    assert "specs/" in response.json()["detail"]
+def test_no_endpoints_are_pending_now() -> None:
+    """Every specified module is built. Kept so a future stub is deliberate."""
+    from kai.backend.routes.pending import _PENDING
+
+    assert _PENDING == {}
 
 
 def test_openapi_document_is_generated(client) -> None:

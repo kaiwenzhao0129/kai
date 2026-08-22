@@ -82,6 +82,7 @@ class StatusResponse(BaseModel):
     memories: int
     tools_enabled: bool
     personality: str
+    active_plans: int
     modules: list[ModuleStatus]
 
 
@@ -186,6 +187,45 @@ class PersonalityResponse(BaseModel):
     """What the model actually receives. Shown so the effect of a change is
     visible rather than guessed at."""
     path: str | None = None
+
+
+class PlanStep(BaseModel):
+    id: int
+    position: int
+    description: str
+    status: Literal["pending", "done", "skipped", "blocked"]
+    notes: str | None = None
+
+
+class PlanResponse(BaseModel):
+    id: int
+    goal: str
+    status: Literal["active", "done", "abandoned"]
+    steps: list[PlanStep]
+    done: int
+    total: int
+    next_step: str | None = None
+    summary: str
+
+
+class CreatePlanRequest(BaseModel):
+    goal: Annotated[str, Field(min_length=5, max_length=2_000)]
+    steps: Annotated[list[str], Field(default_factory=list, max_length=20)]
+    """Supply steps to create a plan directly. Leave empty and the model
+    drafts them."""
+
+
+class UpdateStepRequest(BaseModel):
+    status: Literal["pending", "done", "skipped", "blocked"]
+    notes: Annotated[str | None, Field(default=None, max_length=2_000)]
+
+
+class AddStepRequest(BaseModel):
+    description: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class UpdatePlanRequest(BaseModel):
+    status: Literal["active", "done", "abandoned"]
 
 
 class ErrorResponse(BaseModel):
