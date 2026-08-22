@@ -187,14 +187,20 @@ class ToolManager:
                 summary=summary,
             )
 
-        pending = self._pending.pop(confirmation, None)
+        pending = self._pending.get(confirmation)
         if pending is None:
             raise ToolPermissionError(
                 "confirmation token is unknown, already used, or expired"
             )
         if pending.tool != tool.name or pending.fingerprint != fingerprint:
-            # The token was real but issued for something else.
+            # The token was real but issued for something else. Do NOT consume
+            # it: a mismatched attempt must not invalidate a confirmation the
+            # user legitimately granted, or one wrong call - accidental or
+            # hostile - becomes a denial of service against the real one.
             raise ToolPermissionError("confirmation token does not match this call")
+        # Consumed only on success. That is what makes it single-use without
+        # making it fragile.
+        del self._pending[confirmation]
 
     def _expire(self) -> None:
         cutoff = self._now() - CONFIRMATION_TTL_SECONDS

@@ -170,6 +170,27 @@ def test_token_cannot_be_replayed_for_different_arguments(
         )
 
 
+def test_a_mismatched_attempt_does_not_burn_the_token(
+    manager: ToolManager, allowed: Path
+) -> None:
+    """Otherwise one wrong call denies service against a real confirmation."""
+    arguments = {"path": str(allowed / "wanted.txt"), "content": "x"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    token = caught.value.token
+
+    with pytest.raises(ToolPermissionError, match="does not match"):
+        manager.execute(
+            "write_file",
+            {"path": str(allowed / "other.txt"), "content": "x"},
+            confirmation=token,
+        )
+
+    # The legitimate call must still go through.
+    manager.execute("write_file", arguments, confirmation=token)
+    assert (allowed / "wanted.txt").read_text() == "x"
+
+
 def test_invented_token_is_refused(manager: ToolManager, allowed: Path) -> None:
     """A caller cannot talk its way past the gate by guessing."""
     with pytest.raises(ToolPermissionError, match="unknown"):
