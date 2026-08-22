@@ -56,6 +56,13 @@ DEFAULT_MEMORY_FILENAME: Final[str] = "memory.db"
 # deliberate act by a human who has read what it does.
 DEFAULT_TOOLS_ENABLED: Final[str] = "false"
 
+LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset(
+    {"127.0.0.1", "localhost", "::1", "0:0:0:0:0:0:0:1"}
+)
+
+MIN_TOKEN_LENGTH: Final[int] = 16
+"""Short enough to type, long enough that guessing is not a strategy."""
+
 
 def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
@@ -104,10 +111,20 @@ class BackendConfig:
 
     host: str
     port: int
+    auth_token: str | None = None
+    """Shared secret. When set, every endpoint except /health requires it."""
 
     @property
     def url(self) -> str:
         return f"http://{self.host}:{self.port}"
+
+    @property
+    def is_loopback(self) -> bool:
+        return self.host in LOOPBACK_HOSTS
+
+    @property
+    def requires_auth(self) -> bool:
+        return self.auth_token is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,9 +238,18 @@ def load_config(
     if not 1 <= port <= 65535:
         raise ConfigError(f"KAI_BACKEND_PORT out of range: {port}")
 
+    auth_token = get("KAI_AUTH_TOKEN", "") or None
+    if auth_token is not None and len(auth_token) < MIN_TOKEN_LENGTH:
+        raise ConfigError(
+            f"KAI_AUTH_TOKEN must be at least {MIN_TOKEN_LENGTH} characters; "
+            f"generate one with: python -c "
+            f"'import secrets; print(secrets.token_urlsafe(32))'"
+        )
+
     backend = BackendConfig(
         host=get("KAI_BACKEND_HOST", DEFAULT_BACKEND_HOST),
         port=port,
+        auth_token=auth_token,
     )
 
     raw_memory = get("KAI_MEMORY_PATH", "")
@@ -252,6 +278,21 @@ def load_config(
         enabled=raw_enabled in ("true", "1", "yes", "on"),
         allowed_paths=allowed_paths,
     )
+
+    # Fail closed. These combinations are not "unusual" - they are an
+    # unauthenticated service on a routable address, and warning about it is
+    # not enough because nobody reads warnings in a log they never open.
+    if not backend.is_loopback and not backend.requires_auth:
+        raise ConfigError(
+            f"refusing to start: KAI_BACKEND_HOST={backend.host} is reachable "
+            "from the network but KAI_AUTH_TOKEN is not set. Either bind to "
+            "127.0.0.1 and reach it over Tailscale, or set a token."
+        )
+    if tools.enabled and not backend.is_loopback and not backend.requires_auth:
+        raise ConfigError(
+            "refusing to start: tools are enabled on a non-loopback address "
+            "without KAI_AUTH_TOKEN"
+        )
 
     return Config(
         env=env,

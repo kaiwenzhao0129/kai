@@ -120,17 +120,18 @@ calendar. None of those are here yet. Each is a decision, not an increment.
 ## Before you enable this
 
 1. **Keep the backend on loopback.** Reach it over Tailscale, never a routable
-   bind.
-2. **Set `KAI_TOOLS_ALLOWED_PATHS` narrowly.** The default is the data
+   bind. Enabling tools on a routable bind without `KAI_AUTH_TOKEN` now refuses
+   to start rather than warning.
+2. **Set `KAI_AUTH_TOKEN`.** See `docs/backend.md`.
+3. **Set `KAI_TOOLS_ALLOWED_PATHS` narrowly.** The default is the data
    directory; it should not be `/`.
-3. **Add authentication before anything else.** This is the module that turns
-   "no auth" from untidy into serious.
 4. **Leave the dangerous allow-list empty** unless you have a specific need.
 
 ## Known gaps
 
-- **No authentication.** The single most important one. Confirmation proves a
-  *second* request was made, not that a *human* made it.
+- **Confirmation proves a *second* request was made, not that a *human* made
+  it.** Authentication now proves the caller holds the secret, which is a
+  different and weaker claim than "a person looked at this summary".
 - **No audit trail.** Executions are logged, but to the process log, not to
   durable storage. Memory would be the obvious home.
 - **No rate limiting or timeouts.** A tool that hangs hangs its worker.

@@ -139,20 +139,48 @@ parsing prose. 5xx logs at error level, everything else at warning.
 
 ## Security
 
-**The backend has no authentication.** It binds to `127.0.0.1` by default, and
-anything that can reach it can use the model — and later, the tool system, which
-is far more dangerous. `kai-backend` logs a warning if bound to a routable
-address.
+### Authentication
 
-Before exposing it anywhere, in rough order of value:
+Set `KAI_AUTH_TOKEN` and every endpoint except `/health` requires it:
 
-1. **Do not.** Reach it over Tailscale, or an SSH tunnel, and keep it loopback.
-2. **Add authentication** — a shared token in a header is enough for one user.
-3. **Rate limit** — a model endpoint is expensive to call.
-4. **Add CORS** deliberately if a browser frontend ever needs it. None is
-   configured, so browsers currently cannot call it cross-origin. That is the
-   safe default, not an oversight.
-5. **Never enable the tool endpoints on a routable bind** without 1-3 first.
+```bash
+python -c 'import secrets; print(secrets.token_urlsafe(32))'
+export KAI_AUTH_TOKEN=<that value>
+```
+
+```
+Authorization: Bearer <KAI_AUTH_TOKEN>
+```
+
+A shared token, compared with `secrets.compare_digest` so a wrong guess cannot
+be narrowed down by timing. No sessions, no users, no expiry — none of which
+this deployment needs, and each of which is a thing to get wrong.
+
+It is enforced by **middleware, not a per-route dependency**. A dependency has
+to be remembered on every new endpoint, and the one someone forgets is the one
+that matters.
+
+`/health` stays open so a supervisor can poll liveness without holding the
+secret. It reveals a version string and nothing else.
+
+### Fail closed
+
+The server **refuses to start** in these combinations, rather than warning:
+
+- `KAI_BACKEND_HOST` is not loopback and `KAI_AUTH_TOKEN` is unset
+- tools are enabled on a non-loopback bind without a token
+
+Warning was the old behaviour and it was not enough — nobody reads a log they
+never open. A misconfiguration that exposes an unauthenticated model, and now an
+unauthenticated *tool system*, should stop the process.
+
+### Still worth doing
+
+1. **Prefer loopback anyway.** Reach it over Tailscale; a token is a second
+   line, not a replacement for not being reachable.
+2. **Rate limiting** — a model endpoint is expensive to call.
+3. **CORS** is unconfigured, so browsers cannot call it cross-origin. That is
+   the safe default, not an oversight.
 
 ## Testing
 

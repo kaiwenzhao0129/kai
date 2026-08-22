@@ -13,7 +13,11 @@ def test_backend_defaults_to_loopback() -> None:
 
 def test_backend_can_be_overridden() -> None:
     backend = load_config(
-        environ={"KAI_BACKEND_HOST": "0.0.0.0", "KAI_BACKEND_PORT": "9000"}
+        environ={
+            "KAI_BACKEND_HOST": "0.0.0.0",
+            "KAI_BACKEND_PORT": "9000",
+            "KAI_AUTH_TOKEN": "x" * 32,
+        }
     ).backend
     assert backend.host == "0.0.0.0"
     assert backend.port == 9000
