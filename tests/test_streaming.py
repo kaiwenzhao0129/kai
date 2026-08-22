@@ -159,7 +159,13 @@ def test_sse_emits_tokens_then_done() -> None:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     events = _parse_sse(response.text)
-    assert [name for name, _ in events] == ["token", "token", "token", "done"]
+    assert [name for name, _ in events] == [
+        "start",
+        "token",
+        "token",
+        "token",
+        "done",
+    ]
     assert "".join(data["text"] for name, data in events if name == "token") == (
         "echo: a b"
     )
@@ -189,8 +195,8 @@ def test_sse_reports_failure_as_an_error_event() -> None:
         response = client.post("/chat/stream", json={"prompt": "hi"})
     assert response.status_code == 200
     events = _parse_sse(response.text)
-    assert [name for name, _ in events] == ["error"]
-    payload = events[0][1]
+    assert [name for name, _ in events] == ["start", "error"]
+    payload = events[-1][1]
     assert payload["error"] == "AdapterUnavailableError"
     assert payload["status"] == 503
     assert "Ollama" in payload["hint"]
@@ -204,8 +210,8 @@ def test_sse_validates_input_before_streaming() -> None:
 def test_non_streaming_backend_sends_one_token_frame() -> None:
     with _client(NonStreamingAdapter()) as client:
         events = _parse_sse(client.post("/chat/stream", json={"prompt": "hi"}).text)
-    assert [name for name, _ in events] == ["token", "done"]
-    assert events[0][1]["text"] == "whole answer"
+    assert [name for name, _ in events] == ["start", "token", "done"]
+    assert events[1][1]["text"] == "whole answer"
 
 
 def test_status_reports_streaming_capability() -> None:

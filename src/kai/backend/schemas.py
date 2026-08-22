@@ -31,6 +31,13 @@ class ChatRequest(BaseModel):
     system: Annotated[str | None, Field(default=None, max_length=100_000)]
     history: Annotated[list[Turn], Field(default_factory=list, max_length=200)]
 
+    conversation_id: int | None = None
+    """When set, history comes from memory and both turns are recorded there.
+    The client then holds no conversation state at all."""
+
+    recall: bool = True
+    """Whether to put relevant long-term memories in front of the model."""
+
     model_config = {
         "json_schema_extra": {
             "examples": [{"prompt": "what is a mini PC?", "history": []}]
@@ -42,6 +49,9 @@ class ChatResponse(BaseModel):
     text: str
     model: str
     provider: str
+    conversation_id: int | None = None
+    recalled: int = 0
+    """How many long-term memories were supplied as context."""
     tokens: int | None = None
     duration_s: float | None = None
     tokens_per_second: float | None = None

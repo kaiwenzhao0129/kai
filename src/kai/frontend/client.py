@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -128,21 +129,37 @@ class BackendClient:
             modules=body.get("modules", []),
         )
 
+    def start_conversation(self, title: str | None = None) -> int:
+        """Create a server-side conversation and return its id."""
+        path = "/memory/conversations"
+        if title:
+            path += f"?title={urllib.parse.quote(title)}"
+        try:
+            with self._request(path, payload={}, timeout=30.0) as response:
+                return int(json.loads(response.read())["id"])
+        except Exception as exc:
+            raise self._fail(exc) from exc
+
     def stream_chat(
         self,
         prompt: str,
         history: Sequence[Turn] = (),
         system: str | None = None,
+        conversation_id: int | None = None,
     ) -> Iterator[str]:
         """Yield answer fragments.
 
         An `error` event is raised as `BackendError` rather than yielded, so a
         failed generation cannot be mistaken for content by the caller.
         """
-        payload = {
-            "prompt": prompt,
-            "history": [{"role": t.role, "content": t.content} for t in history],
-        }
+        payload: dict = {"prompt": prompt}
+        if conversation_id is not None:
+            # The server owns the history; sending both is rejected.
+            payload["conversation_id"] = conversation_id
+        else:
+            payload["history"] = [
+                {"role": t.role, "content": t.content} for t in history
+            ]
         if system:
             payload["system"] = system
 

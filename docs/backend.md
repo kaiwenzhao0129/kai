@@ -49,12 +49,47 @@ truth, and lets the frontend code against a stable shape today:
 }
 ```
 
+## Conversations and recall
+
+`POST /chat` takes an optional `conversation_id`. With it, **the server owns the
+history**:
+
+```json
+{"prompt": "and how much VRAM?", "conversation_id": 3}
+```
+
+The backend reads the last 20 turns from memory, calls the brain, and writes
+both new turns back. The client sends nothing but a prompt. Sending
+`conversation_id` *and* `history` is a 422 — ambiguity about who owns history is
+worse than an error.
+
+Without a `conversation_id`, the caller supplies `history` as before.
+
+`recall` (default `true`) puts relevant long-term memories in front of the model
+as an extension of the system prompt, never a replacement. The response reports
+how many were used:
+
+```json
+{"text": "...", "conversation_id": 3, "recalled": 2}
+```
+
+This is the backend earning its name. Memory may not import the brain and the
+brain may not import memory; joining them is this layer's job, and the
+composition lives in one helper so `/chat` and `/chat/stream` cannot drift.
+
+A streamed exchange is recorded **only if it completes**. A failed or abandoned
+stream leaves nothing in memory, so a half-answer is never replayed later as
+fact.
+
 ## Streaming
 
 `POST /chat/stream` takes the same body as `/chat` and returns
 `text/event-stream`:
 
 ```
+event: start
+data: {"recalled": 2}
+
 event: token
 data: {"text": "A mini"}
 

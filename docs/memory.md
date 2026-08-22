@@ -63,7 +63,7 @@ It also has a real limitation, and it is worth stating plainly:
 
 ```python
 memory.store("The host has an RTX 3080")
-memory.search("GPU")        # -> []   no shared keyword
+memory.search("GPU")  # -> []   no shared keyword
 ```
 
 There is a test asserting exactly this, so nobody discovers it by surprise.
