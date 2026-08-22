@@ -56,6 +56,21 @@ def status_for(exc: KaiError) -> tuple[int, str | None]:
 
 
 def install_handlers(app: FastAPI) -> None:
+    @app.exception_handler(ValueError)
+    async def _handle_value_error(request: Request, exc: ValueError) -> JSONResponse:
+        """Invalid input that FastAPI's schema could not catch.
+
+        Modules raise plain ValueError for arguments that are well-typed but
+        meaningless - summarising a conversation with no turns, storing content
+        too short to be worth keeping. That is the client's fault, not the
+        server's, so it is a 422 rather than an unhandled 500 with a traceback.
+        """
+        log.warning("invalid request on %s: %s", request.url.path, exc)
+        return JSONResponse(
+            status_code=422,
+            content={"error": "ValueError", "detail": str(exc)},
+        )
+
     @app.exception_handler(KaiError)
     async def _handle_kai_error(request: Request, exc: KaiError) -> JSONResponse:
         status, hint = status_for(exc)

@@ -1,0 +1,159 @@
+"""Memory endpoints.
+
+Traffic control again: these translate HTTP into memory's vocabulary. The one
+place the backend does real composition is `/memory/summarise`, where it hands
+the brain to memory as a summariser - which is the backend's job precisely
+because neither module is allowed to import the other.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from kai.backend.deps import BrainDep, MemoryDep
+from kai.backend.schemas import (
+    AddTurnRequest,
+    ConversationResponse,
+    MemoryRecord,
+    SearchMemoryRequest,
+    StoreMemoryRequest,
+    SummariseRequest,
+    TurnResponse,
+)
+from kai.memory import Kind, Record
+
+router = APIRouter(prefix="/memory", tags=["memory"])
+
+SUMMARY_PROMPT = (
+    "Summarise this conversation in two or three sentences. Keep decisions, "
+    "preferences and facts worth remembering; drop pleasantries.\n\n"
+)
+
+
+def _to_schema(record: Record) -> MemoryRecord:
+    return MemoryRecord(
+        id=record.id,
+        kind=record.kind.value,
+        content=record.content,
+        subject=record.subject,
+        importance=record.importance,
+        source=record.source,
+        created_at=record.created_at.isoformat(),
+        updated_at=record.updated_at.isoformat(),
+    )
+
+
+@router.post("/store", response_model=MemoryRecord, summary="Remember something")
+def store(request: StoreMemoryRequest, memory: MemoryDep) -> MemoryRecord:
+    """Idempotent: storing identical content returns the existing memory."""
+    return _to_schema(
+        memory.store(
+            request.content,
+            kind=Kind(request.kind),
+            subject=request.subject,
+            importance=request.importance,
+            source="api",
+        )
+    )
+
+
+@router.post("/search", response_model=list[MemoryRecord], summary="Search memories")
+def search(request: SearchMemoryRequest, memory: MemoryDep) -> list[MemoryRecord]:
+    """Keyword search, best match first. Not semantic — see docs/memory.md."""
+    records = memory.search(
+        request.query,
+        kind=Kind(request.kind) if request.kind else None,
+        limit=request.limit,
+    )
+    return [_to_schema(record) for record in records]
+
+
+@router.get(
+    "/recall", response_model=list[MemoryRecord], summary="Most important memories"
+)
+def recall(memory: MemoryDep, limit: int = 10) -> list[MemoryRecord]:
+    return [_to_schema(record) for record in memory.recall(limit=limit)]
+
+
+@router.delete("/{memory_id}", status_code=204, summary="Forget permanently")
+def forget(memory_id: int, memory: MemoryDep) -> None:
+    """Anything that remembers must be able to be told to stop."""
+    memory.forget(memory_id)
+
+
+# -- conversations ------------------------------------------------------------
+
+
+@router.post(
+    "/conversations",
+    response_model=ConversationResponse,
+    summary="Start a conversation",
+)
+def start_conversation(memory: MemoryDep, title: str | None = None):
+    conversation = memory.start_conversation(title)
+    return ConversationResponse(
+        id=conversation.id,
+        title=conversation.title,
+        started_at=conversation.started_at.isoformat(),
+        turn_count=conversation.turn_count,
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/turns",
+    response_model=TurnResponse,
+    summary="Record a turn",
+)
+def add_turn(
+    conversation_id: int, request: AddTurnRequest, memory: MemoryDep
+) -> TurnResponse:
+    turn = memory.add_turn(conversation_id, request.role, request.content)
+    return TurnResponse(
+        id=turn.id,
+        conversation_id=turn.conversation_id,
+        role=turn.role,
+        content=turn.content,
+        created_at=turn.created_at.isoformat(),
+    )
+
+
+@router.get(
+    "/conversations/{conversation_id}/turns",
+    response_model=list[TurnResponse],
+    summary="Conversation history",
+)
+def history(
+    conversation_id: int, memory: MemoryDep, limit: int | None = None
+) -> list[TurnResponse]:
+    return [
+        TurnResponse(
+            id=turn.id,
+            conversation_id=turn.conversation_id,
+            role=turn.role,
+            content=turn.content,
+            created_at=turn.created_at.isoformat(),
+        )
+        for turn in memory.history(conversation_id, limit=limit)
+    ]
+
+
+@router.post(
+    "/summarise",
+    response_model=MemoryRecord,
+    summary="Compress a conversation into a long-term memory",
+)
+def summarise(
+    request: SummariseRequest, memory: MemoryDep, brain: BrainDep
+) -> MemoryRecord:
+    """The backend composes brain and memory here.
+
+    Memory cannot import the brain (it would gain AI logic) and the brain
+    cannot import memory (it would stop being stateless). Joining them is
+    exactly what this layer is for.
+    """
+    record = memory.summarize(
+        request.conversation_id,
+        lambda transcript: brain.ask(SUMMARY_PROMPT + transcript),
+        subject=request.subject,
+    )
+    return _to_schema(record)

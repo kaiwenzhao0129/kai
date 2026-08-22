@@ -14,8 +14,6 @@ from kai.errors import ModuleNotReadyError
 router = APIRouter(tags=["pending"])
 
 _PENDING = {
-    "/memory/search": ("memory", "specs/05-memory.md"),
-    "/memory/store": ("memory", "specs/05-memory.md"),
     "/tools/execute": ("tools", "specs/06-tools.md"),
     "/tools": ("tools", "specs/06-tools.md"),
     "/plan": ("planner", "specs/07-planner.md"),

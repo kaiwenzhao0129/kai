@@ -46,6 +46,10 @@ DEFAULT_BRAIN_THINK: Final[str] = "false"
 DEFAULT_BACKEND_HOST: Final[str] = "127.0.0.1"
 DEFAULT_BACKEND_PORT: Final[int] = 8765
 
+# One file, so "back it up" is a single cp. Backups are declined for this
+# deployment, which makes it more important that recovering by hand is trivial.
+DEFAULT_MEMORY_FILENAME: Final[str] = "memory.db"
+
 
 def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
@@ -101,6 +105,14 @@ class BackendConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class MemoryConfig:
+    """Settings for the memory module only."""
+
+    path: Path
+    """SQLite file. Everything Kai remembers lives here and nowhere else."""
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """Resolved settings. Immutable — load once, pass it down."""
 
@@ -110,6 +122,7 @@ class Config:
     data_dir: Path
     brain: BrainConfig
     backend: BackendConfig
+    memory: MemoryConfig
 
     @property
     def is_development(self) -> bool:
@@ -194,6 +207,15 @@ def load_config(
         port=port,
     )
 
+    raw_memory = get("KAI_MEMORY_PATH", "")
+    memory = MemoryConfig(
+        path=(
+            Path(raw_memory).expanduser()
+            if raw_memory
+            else data_dir / DEFAULT_MEMORY_FILENAME
+        )
+    )
+
     return Config(
         env=env,
         log_level=log_level,
@@ -201,4 +223,5 @@ def load_config(
         data_dir=data_dir,
         brain=brain,
         backend=backend,
+        memory=memory,
     )

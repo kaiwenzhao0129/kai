@@ -16,6 +16,7 @@ from kai.backend import create_app
 from kai.brain import Brain
 from kai.brain.messages import Completion, Message
 from kai.config import load_config
+from kai.memory import Memory
 
 
 class FakeAdapter:
@@ -60,7 +61,19 @@ def config():
 
 
 @pytest.fixture
-def client(config, adapter):
-    app = create_app(config=config, brain=Brain(adapter, system_prompt="SYS"))
+def memory():
+    """Ephemeral memory: no file, no leakage between tests."""
+    store = Memory.in_memory()
+    yield store
+    store.close()
+
+
+@pytest.fixture
+def client(config, adapter, memory):
+    app = create_app(
+        config=config,
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+    )
     with TestClient(app) as test_client:
         yield test_client

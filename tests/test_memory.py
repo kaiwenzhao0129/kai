@@ -1,0 +1,240 @@
+"""Memory: storage, search, conversations, and the summariser boundary."""
+
+from __future__ import annotations
+
+import pytest
+
+from kai.config import load_config
+from kai.errors import MemoryNotFoundError
+from kai.memory import Kind, Memory
+
+
+@pytest.fixture
+def memory():
+    m = Memory.in_memory()
+    yield m
+    m.close()
+
+
+# -- long-term ----------------------------------------------------------------
+
+
+def test_store_and_get(memory) -> None:
+    record = memory.store("The host has an RTX 3080", kind=Kind.FACT)
+    assert memory.get(record.id).content == "The host has an RTX 3080"
+    assert record.kind is Kind.FACT
+
+
+def test_storing_the_same_thing_twice_does_not_duplicate(memory) -> None:
+    """The main way a memory system becomes noise."""
+    first = memory.store("Prefers concise answers", kind=Kind.PREFERENCE)
+    second = memory.store("Prefers concise answers", kind=Kind.PREFERENCE)
+    assert first.id == second.id
+    assert memory.count() == 1
+
+
+def test_reinserting_raises_importance_but_never_lowers_it(memory) -> None:
+    memory.store("A fact", importance=4)
+    again = memory.store("A fact", importance=1)
+    assert again.importance == 4
+
+
+def test_same_content_different_kind_is_a_different_memory(memory) -> None:
+    memory.store("Uses Ubuntu", kind=Kind.FACT)
+    memory.store("Uses Ubuntu", kind=Kind.PREFERENCE)
+    assert memory.count() == 2
+
+
+@pytest.mark.parametrize("content", ["", "  ", "ab"])
+def test_trivial_content_is_refused(memory, content) -> None:
+    with pytest.raises(ValueError, match="too short"):
+        memory.store(content)
+
+
+def test_importance_is_clamped(memory) -> None:
+    assert memory.store("high", importance=99).importance == 5
+    assert memory.store("low", importance=-5).importance == 1
+
+
+def test_forget_deletes_permanently(memory) -> None:
+    record = memory.store("Temporary thing")
+    memory.forget(record.id)
+    assert memory.count() == 0
+    with pytest.raises(MemoryNotFoundError):
+        memory.get(record.id)
+
+
+def test_forgetting_twice_raises(memory) -> None:
+    record = memory.store("Temporary thing")
+    memory.forget(record.id)
+    with pytest.raises(MemoryNotFoundError):
+        memory.forget(record.id)
+
+
+# -- search -------------------------------------------------------------------
+
+
+def test_search_finds_by_keyword(memory) -> None:
+    memory.store("The host has an RTX 3080 with 12GB VRAM", kind=Kind.FACT)
+    memory.store("Prefers concise answers", kind=Kind.PREFERENCE)
+    assert [r.content for r in memory.search("3080")] == [
+        "The host has an RTX 3080 with 12GB VRAM"
+    ]
+
+
+def test_search_can_filter_by_kind(memory) -> None:
+    memory.store("Kai runs locally", kind=Kind.FACT)
+    memory.store("Kai should be concise", kind=Kind.PREFERENCE)
+    results = memory.search("Kai", kind=Kind.PREFERENCE)
+    assert [r.kind for r in results] == [Kind.PREFERENCE]
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["what's my GPU?", "a AND b", 'say "hello"', "*", "NEAR(x)", "col:value", "-"],
+)
+def test_search_never_breaks_on_fts_syntax(memory, query) -> None:
+    """Raw user text reaches MATCH; FTS5 syntax must not error or misfire."""
+    memory.store("The host has an RTX 3080", kind=Kind.FACT)
+    memory.search(query)  # must not raise
+
+
+def test_search_is_keyword_not_semantic(memory) -> None:
+    """Documents a real limitation: 'GPU' does not match 'RTX 3080'.
+
+    This is the gap embeddings would close, and the reason context_for()
+    also returns important memories that did not match.
+    """
+    memory.store("The host has an RTX 3080", kind=Kind.FACT)
+    assert memory.search("GPU") == []
+
+
+def test_empty_query_returns_nothing(memory) -> None:
+    memory.store("something", kind=Kind.FACT)
+    assert memory.search("   ") == []
+
+
+def test_recall_orders_by_importance(memory) -> None:
+    memory.store("minor detail", importance=1)
+    memory.store("crucial preference", kind=Kind.PREFERENCE, importance=5)
+    assert memory.recall(limit=1)[0].content == "crucial preference"
+
+
+def test_context_includes_important_memories_that_did_not_match(memory) -> None:
+    """A stated preference should apply to a question that never mentions it."""
+    memory.store("Prefers concise answers", kind=Kind.PREFERENCE, importance=5)
+    memory.store("The host has an RTX 3080", kind=Kind.FACT, importance=3)
+    contents = [r.content for r in memory.context_for("tell me about the 3080")]
+    assert "The host has an RTX 3080" in contents
+    assert "Prefers concise answers" in contents
+
+
+def test_context_does_not_repeat_a_memory(memory) -> None:
+    memory.store("Prefers concise answers", kind=Kind.PREFERENCE, importance=5)
+    results = memory.context_for("concise")
+    assert len({r.id for r in results}) == len(results)
+
+
+# -- short-term ---------------------------------------------------------------
+
+
+def test_conversation_turns_round_trip(memory) -> None:
+    conversation = memory.start_conversation("test")
+    memory.add_turn(conversation.id, "user", "hello")
+    memory.add_turn(conversation.id, "assistant", "hi")
+    assert [(t.role, t.content) for t in memory.history(conversation.id)] == [
+        ("user", "hello"),
+        ("assistant", "hi"),
+    ]
+    assert memory.conversation(conversation.id).turn_count == 2
+
+
+def test_history_limit_keeps_newest_in_chronological_order(memory) -> None:
+    """A model given a conversation backwards produces nonsense."""
+    conversation = memory.start_conversation()
+    for index in range(6):
+        memory.add_turn(conversation.id, "user", f"message {index}")
+    recent = memory.history(conversation.id, limit=3)
+    assert [t.content for t in recent] == ["message 3", "message 4", "message 5"]
+
+
+def test_turn_on_missing_conversation_raises(memory) -> None:
+    with pytest.raises(MemoryNotFoundError):
+        memory.add_turn(999, "user", "hi")
+
+
+def test_deleting_a_conversation_removes_its_turns(memory) -> None:
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "hi")
+    memory.delete_conversation(conversation.id)
+    with pytest.raises(MemoryNotFoundError):
+        memory.history(conversation.id)
+
+
+# -- summarise ----------------------------------------------------------------
+
+
+def test_summarize_uses_the_injected_summariser(memory) -> None:
+    """Memory decides what to summarise; it never decides what it meant."""
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "how much VRAM?")
+    memory.add_turn(conversation.id, "assistant", "12 GB")
+
+    seen: list[str] = []
+
+    def summariser(transcript: str) -> str:
+        seen.append(transcript)
+        return "Discussed VRAM: 12 GB."
+
+    record = memory.summarize(conversation.id, summariser)
+    assert record.kind is Kind.SUMMARY
+    assert record.content == "Discussed VRAM: 12 GB."
+    assert record.source == f"conversation:{conversation.id}"
+    assert "user: how much VRAM?" in seen[0]
+    assert "assistant: 12 GB" in seen[0]
+
+
+def test_summarize_needs_no_model(memory) -> None:
+    """The whole point of injecting the summariser."""
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "hi")
+    assert memory.summarize(conversation.id, lambda text: "a summary").content == (
+        "a summary"
+    )
+
+
+def test_summarize_rejects_empty_conversation(memory) -> None:
+    conversation = memory.start_conversation()
+    with pytest.raises(ValueError, match="no turns"):
+        memory.summarize(conversation.id, lambda text: "x")
+
+
+def test_summarize_rejects_empty_summary(memory) -> None:
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "hi")
+    with pytest.raises(ValueError, match="returned nothing"):
+        memory.summarize(conversation.id, lambda text: "   ")
+
+
+# -- persistence --------------------------------------------------------------
+
+
+def test_memory_survives_reopening(tmp_path) -> None:
+    path = tmp_path / "memory.db"
+    first = Memory.from_config(load_config(environ={"KAI_MEMORY_PATH": str(path)}))
+    first.store("Persistent fact", kind=Kind.FACT)
+    first.close()
+
+    second = Memory.from_config(load_config(environ={"KAI_MEMORY_PATH": str(path)}))
+    assert [r.content for r in second.recall()] == ["Persistent fact"]
+    second.close()
+
+
+def test_database_is_one_file_and_not_world_readable(tmp_path) -> None:
+    """One file so backup is a cp; 0600 because memory is personal."""
+    path = tmp_path / "memory.db"
+    memory = Memory.from_config(load_config(environ={"KAI_MEMORY_PATH": str(path)}))
+    memory.store("A fact")
+    memory.close()
+    assert path.is_file()
+    assert path.stat().st_mode & 0o077 == 0

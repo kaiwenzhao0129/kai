@@ -28,7 +28,8 @@ def test_status_reports_reality(client) -> None:
     names = {m["name"]: m["implemented"] for m in body["modules"]}
     assert names["brain"] is True
     assert names["backend"] is True
-    assert names["memory"] is False
+    assert names["memory"] is True
+    assert names["tools"] is False
 
 
 def test_chat_returns_the_completion(client) -> None:
@@ -91,7 +92,7 @@ def test_validation_happens_before_the_brain_is_called(client, adapter) -> None:
     ],
 )
 def test_domain_errors_map_to_http_status(
-    config, adapter, error, expected_status
+    config, adapter, memory, error, expected_status
 ) -> None:
     from fastapi.testclient import TestClient
 
@@ -99,7 +100,9 @@ def test_domain_errors_map_to_http_status(
     from kai.brain import Brain
 
     adapter.raises = error
-    app = create_app(config=config, brain=Brain(adapter, system_prompt=""))
+    app = create_app(
+        config=config, brain=Brain(adapter, system_prompt=""), memory=memory
+    )
     with TestClient(app, raise_server_exceptions=False) as test_client:
         response = test_client.post("/chat", json={"prompt": "hi"})
     assert response.status_code == expected_status
@@ -108,14 +111,16 @@ def test_domain_errors_map_to_http_status(
     assert body["detail"]
 
 
-def test_timeout_error_carries_a_hint(config, adapter) -> None:
+def test_timeout_error_carries_a_hint(config, adapter, memory) -> None:
     from fastapi.testclient import TestClient
 
     from kai.backend import create_app
     from kai.brain import Brain
 
     adapter.raises = BrainTimeoutError("slow")
-    app = create_app(config=config, brain=Brain(adapter, system_prompt=""))
+    app = create_app(
+        config=config, brain=Brain(adapter, system_prompt=""), memory=memory
+    )
     with TestClient(app, raise_server_exceptions=False) as test_client:
         body = test_client.post("/chat", json={"prompt": "hi"}).json()
     assert "model-load" in body["hint"]
@@ -124,8 +129,6 @@ def test_timeout_error_carries_a_hint(config, adapter) -> None:
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("post", "/memory/search"),
-        ("post", "/memory/store"),
         ("post", "/tools/execute"),
         ("get", "/tools"),
         ("post", "/plan"),

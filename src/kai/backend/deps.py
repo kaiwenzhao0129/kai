@@ -14,6 +14,7 @@ from fastapi import Depends, Request
 
 from kai.brain import Brain
 from kai.config import Config
+from kai.memory import Memory
 
 
 def get_config(request: Request) -> Config:
@@ -24,5 +25,10 @@ def get_brain(request: Request) -> Brain:
     return request.app.state.brain
 
 
+def get_memory(request: Request) -> Memory:
+    return request.app.state.memory
+
+
 ConfigDep = Annotated[Config, Depends(get_config)]
+MemoryDep = Annotated[Memory, Depends(get_memory)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
