@@ -79,3 +79,11 @@ class ToolInputError(ToolError):
 
 class AuthenticationError(KaiError):
     """The request did not carry a valid credential."""
+
+
+class PlannerError(KaiError):
+    """A plan could not be read or written."""
+
+
+class PlanNotFoundError(PlannerError):
+    """No such plan or step."""

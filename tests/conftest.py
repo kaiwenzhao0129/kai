@@ -18,6 +18,7 @@ from kai.brain.messages import Completion, Message
 from kai.config import load_config
 from kai.memory import Memory
 from kai.personality import Personality, Profile
+from kai.planner import Planner
 from kai.tools import build_manager
 
 
@@ -98,13 +99,21 @@ def personality():
 
 
 @pytest.fixture
-def client(config, adapter, memory, tools, personality):
+def planner():
+    store = Planner.in_memory()
+    yield store
+    store.close()
+
+
+@pytest.fixture
+def client(config, adapter, memory, tools, personality, planner):
     app = create_app(
         config=config,
         brain=Brain(adapter, system_prompt="SYS"),
         memory=memory,
         tools=tools,
         personality=personality,
+        planner=planner,
     )
     with TestClient(app) as test_client:
         yield test_client

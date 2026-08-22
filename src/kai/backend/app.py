@@ -13,12 +13,14 @@ from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import personality as personality_routes
+from kai.backend.routes import plans as plan_routes
 from kai.backend.routes import tools as tool_routes
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
+from kai.planner import Planner
 from kai.tools import ToolManager, build_manager
 
 log = get_logger(__name__)
@@ -39,6 +41,7 @@ def create_app(
     memory: Memory | None = None,
     tools: ToolManager | None = None,
     personality: Personality | None = None,
+    planner: Planner | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -62,6 +65,9 @@ def create_app(
             if personality is not None
             else Personality.from_config(resolved_config)
         )
+        app.state.planner = (
+            planner if planner is not None else Planner.from_config(resolved_config)
+        )
         if resolved_config.tools.enabled:
             log.warning(
                 "tools are ENABLED: %s can act on this machine within %s",
@@ -79,6 +85,8 @@ def create_app(
         # Only close what we created; an injected memory belongs to the caller.
         if memory is None:
             app.state.memory.close()
+        if planner is None:
+            app.state.planner.close()
 
     app = FastAPI(
         title="Kai",
@@ -96,5 +104,6 @@ def create_app(
     app.include_router(memory_routes.router)
     app.include_router(tool_routes.router)
     app.include_router(personality_routes.router)
+    app.include_router(plan_routes.router)
     app.include_router(pending.router)
     return app
