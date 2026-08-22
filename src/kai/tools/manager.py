@@ -1,0 +1,226 @@
+"""The gate between a request to act and anything actually happening.
+
+The spec is unambiguous: the AI model must never directly control the computer.
+So nothing in Kai hands a model a callable. A model can, at most, produce the
+*name* of a tool and some arguments; this manager decides whether that runs.
+
+Enforcement order, all of which must pass:
+
+1. the tool system is enabled at all
+2. the tool exists
+3. a DANGEROUS tool is additionally allow-listed by name
+4. anything above READ carries a valid, unexpired, single-use confirmation
+5. arguments validate
+
+Confirmation is a token rather than a boolean flag. A boolean can be set by
+whoever is making the call - including a model that learned that
+`{"confirm": true}` makes the refusal go away. A token has to be issued by the
+manager first, in response to a specific tool and specific arguments, which
+means a human saw a summary of what was about to happen.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from kai.config import Config, ToolsConfig
+from kai.errors import (
+    ConfirmationRequiredError,
+    ToolInputError,
+    ToolNotFoundError,
+    ToolPermissionError,
+    ToolsDisabledError,
+)
+from kai.logging import get_logger
+from kai.tools.base import Permission, Result, Tool, describe
+
+log = get_logger(__name__)
+
+CONFIRMATION_TTL_SECONDS = 300
+
+
+@dataclass(frozen=True, slots=True)
+class _Pending:
+    token: str
+    tool: str
+    fingerprint: str
+    issued_at: float
+
+
+def _fingerprint(tool: str, arguments: Mapping[str, Any]) -> str:
+    """Bind a confirmation to exactly these arguments.
+
+    Without this, a token issued for "delete the scratch file" could be
+    replayed to delete something else.
+    """
+    payload = json.dumps(
+        {"tool": tool, "arguments": arguments}, sort_keys=True, default=str
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+class ToolManager:
+    """Owns the registry and the permission decisions."""
+
+    def __init__(
+        self,
+        config: ToolsConfig,
+        tools: tuple[Tool, ...] = (),
+        dangerous_allowlist: frozenset[str] = frozenset(),
+        time_source=time.monotonic,
+    ) -> None:
+        self._config = config
+        self._tools: dict[str, Tool] = {}
+        self._dangerous_allowlist = dangerous_allowlist
+        self._pending: dict[str, _Pending] = {}
+        self._now = time_source
+        for tool in tools:
+            self.register(tool)
+
+    # -- registry ---------------------------------------------------------
+
+    def register(self, tool: Tool) -> None:
+        if tool.name in self._tools:
+            raise ValueError(f"a tool named {tool.name!r} is already registered")
+        self._tools[tool.name] = tool
+        log.debug("registered tool %s (%s)", tool.name, tool.permission.value)
+
+    @property
+    def enabled(self) -> bool:
+        return self._config.enabled
+
+    def list(self) -> list[dict[str, Any]]:
+        """Public descriptions. Safe to show a model."""
+        return [
+            describe(tool)
+            for tool in sorted(self._tools.values(), key=lambda t: t.name)
+        ]
+
+    def get(self, name: str) -> Tool:
+        try:
+            return self._tools[name]
+        except KeyError:
+            raise ToolNotFoundError(f"no tool named {name!r}") from None
+
+    # -- execution --------------------------------------------------------
+
+    def execute(
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None = None,
+        *,
+        confirmation: str | None = None,
+    ) -> Result:
+        arguments = dict(arguments or {})
+
+        if not self._config.enabled:
+            raise ToolsDisabledError(
+                "the tool system is disabled. Set KAI_TOOLS_ENABLED=true to "
+                "turn it on, and read docs/tools.md first."
+            )
+
+        tool = self.get(name)
+
+        if (
+            tool.permission is Permission.DANGEROUS
+            and tool.name not in self._dangerous_allowlist
+        ):
+            raise ToolPermissionError(
+                f"{name!r} is marked dangerous and is not allow-listed. "
+                "Add it to KAI_TOOLS_DANGEROUS to permit it."
+            )
+
+        if tool.permission is not Permission.READ:
+            self._require_confirmation(tool, arguments, confirmation)
+
+        self._validate(tool, arguments)
+
+        log.info(
+            "running tool %s (%s) args=%s",
+            tool.name,
+            tool.permission.value,
+            sorted(arguments),
+        )
+        result = tool.run(arguments)
+        log.info("tool %s finished ok=%s", tool.name, result.ok)
+        return result
+
+    def _validate(self, tool: Tool, arguments: Mapping[str, Any]) -> None:
+        known = {parameter.name for parameter in tool.parameters}
+        for parameter in tool.parameters:
+            if parameter.required and parameter.name not in arguments:
+                raise ToolInputError(f"{tool.name!r} requires {parameter.name!r}")
+        # Unknown arguments are refused rather than ignored: a silently dropped
+        # argument is how a caller ends up believing it constrained something
+        # it did not.
+        if unexpected := set(arguments) - known:
+            raise ToolInputError(
+                f"{tool.name!r} got unexpected arguments: "
+                f"{', '.join(sorted(unexpected))}"
+            )
+
+    def _require_confirmation(
+        self, tool: Tool, arguments: Mapping[str, Any], confirmation: str | None
+    ) -> None:
+        fingerprint = _fingerprint(tool.name, arguments)
+        self._expire()
+
+        if confirmation is None:
+            token = secrets.token_urlsafe(24)
+            self._pending[token] = _Pending(
+                token=token,
+                tool=tool.name,
+                fingerprint=fingerprint,
+                issued_at=self._now(),
+            )
+            summary = self.summarise(tool, arguments)
+            log.warning("confirmation required for %s: %s", tool.name, summary)
+            raise ConfirmationRequiredError(
+                f"{tool.name!r} needs confirmation before it runs",
+                token=token,
+                summary=summary,
+            )
+
+        pending = self._pending.pop(confirmation, None)
+        if pending is None:
+            raise ToolPermissionError(
+                "confirmation token is unknown, already used, or expired"
+            )
+        if pending.tool != tool.name or pending.fingerprint != fingerprint:
+            # The token was real but issued for something else.
+            raise ToolPermissionError("confirmation token does not match this call")
+
+    def _expire(self) -> None:
+        cutoff = self._now() - CONFIRMATION_TTL_SECONDS
+        for token, pending in list(self._pending.items()):
+            if pending.issued_at < cutoff:
+                del self._pending[token]
+
+    @staticmethod
+    def summarise(tool: Tool, arguments: Mapping[str, Any]) -> str:
+        """A human-readable description of what is about to happen.
+
+        Shown before confirmation, so the person approving is approving a
+        specific action rather than a category of action.
+        """
+        if not arguments:
+            return f"Run {tool.name}: {tool.description}"
+        rendered = ", ".join(
+            f"{key}={value!r}" for key, value in sorted(arguments.items())
+        )
+        return f"Run {tool.name} with {rendered}. {tool.description}"
+
+
+def build_manager(config: Config | ToolsConfig, tools=None) -> ToolManager:
+    section = config.tools if isinstance(config, Config) else config
+    if tools is None:
+        from kai.tools.builtin import builtin_tools
+
+        tools = builtin_tools(section)
+    return ToolManager(section, tuple(tools))

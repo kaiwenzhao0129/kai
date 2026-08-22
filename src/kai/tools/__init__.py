@@ -1,28 +1,34 @@
-"""Tools — the only path from Kai to real-world actions.
+"""Tools - the only path from Kai to real-world actions.
 
-Not built yet — this package exists so the foundation has a place for it and so
-the boundary is written down where an implementer will actually read it.
+**The AI model never directly controls the computer.** Nothing here hands a
+model a callable. A model can at most produce a tool *name* and arguments; the
+`ToolManager` decides whether that runs, and a human confirms anything that
+changes something.
 
-**This module must not contain** direct model access to the computer; every action goes
-through an approved, permissioned function.
+    AI  ->  ToolManager  ->  approved functions
 
-**It will provide** a tool manager that gates dangerous actions behind confirmation.
+Off by default (`KAI_TOOLS_ENABLED`), because the backend has no
+authentication.
 
 Specification: `specs/06-tools.md`
 """
 
 from __future__ import annotations
 
-from kai.errors import ModuleNotReadyError
+from kai.tools.base import Parameter, Permission, Result, Tool, describe
+from kai.tools.manager import ToolManager, build_manager
 
-__all__ = ["NAME", "SPEC", "not_ready"]
+__all__ = [
+    "Tool",
+    "ToolManager",
+    "Permission",
+    "Parameter",
+    "Result",
+    "build_manager",
+    "describe",
+    "NAME",
+    "SPEC",
+]
 
 NAME = "tools"
 SPEC = "specs/06-tools.md"
-
-
-def not_ready() -> ModuleNotReadyError:
-    """Return the error to raise from any entry point in this module."""
-    return ModuleNotReadyError(
-        f"The {NAME!r} module is not implemented yet. See {SPEC}."
-    )

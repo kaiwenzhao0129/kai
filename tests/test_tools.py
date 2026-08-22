@@ -1,0 +1,277 @@
+"""Tool system: permissions, confinement, and the confirmation gate.
+
+These are security tests. They are written to assert that things are *refused*,
+because for this module the interesting behaviour is what does not happen.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from kai.config import ToolsConfig, load_config
+from kai.errors import (
+    ConfirmationRequiredError,
+    ToolInputError,
+    ToolNotFoundError,
+    ToolPermissionError,
+    ToolsDisabledError,
+)
+from kai.tools import Parameter, Permission, Result, ToolManager, build_manager
+from kai.tools.paths import resolve_within
+
+
+class Dangerous:
+    name = "self_destruct"
+    description = "Pretend to do something irreversible."
+    permission = Permission.DANGEROUS
+    parameters: tuple[Parameter, ...] = ()
+
+    def __init__(self) -> None:
+        self.ran = 0
+
+    def run(self, arguments: Mapping[str, Any]) -> Result:
+        del arguments
+        self.ran += 1
+        return Result(tool=self.name, ok=True, output="boom")
+
+
+@pytest.fixture
+def allowed(tmp_path: Path) -> Path:
+    (tmp_path / "notes.txt").write_text("hello from inside", encoding="utf-8")
+    (tmp_path / "sub").mkdir()
+    return tmp_path
+
+
+@pytest.fixture
+def manager(allowed: Path) -> ToolManager:
+    return build_manager(ToolsConfig(enabled=True, allowed_paths=(allowed,)))
+
+
+# -- the master switch --------------------------------------------------------
+
+
+def test_tools_are_disabled_by_default() -> None:
+    """An unauthenticated backend must not expose actions by accident."""
+    assert load_config(environ={}).tools.enabled is False
+
+
+def test_disabled_manager_refuses_even_read_tools(allowed: Path) -> None:
+    manager = build_manager(ToolsConfig(enabled=False, allowed_paths=(allowed,)))
+    with pytest.raises(ToolsDisabledError, match="KAI_TOOLS_ENABLED"):
+        manager.execute("system_status")
+
+
+def test_unknown_tool_is_refused(manager: ToolManager) -> None:
+    with pytest.raises(ToolNotFoundError):
+        manager.execute("rm_minus_rf")
+
+
+# -- read tools ---------------------------------------------------------------
+
+
+def test_read_tool_needs_no_confirmation(manager: ToolManager) -> None:
+    assert manager.execute("system_status").ok
+
+
+def test_read_file_inside_allowed_path(manager: ToolManager, allowed: Path) -> None:
+    result = manager.execute("read_file", {"path": str(allowed / "notes.txt")})
+    assert result.output == "hello from inside"
+
+
+def test_list_directory(manager: ToolManager, allowed: Path) -> None:
+    result = manager.execute("list_directory", {"path": str(allowed)})
+    names = {entry["name"] for entry in result.data["entries"]}
+    assert {"notes.txt", "sub"} <= names
+
+
+# -- confinement --------------------------------------------------------------
+
+
+def test_reading_outside_allowed_paths_is_refused(manager: ToolManager) -> None:
+    with pytest.raises(ToolInputError, match="outside the allowed"):
+        manager.execute("read_file", {"path": "/etc/passwd"})
+
+
+def test_traversal_is_refused(manager: ToolManager, allowed: Path) -> None:
+    with pytest.raises(ToolInputError, match="outside the allowed"):
+        manager.execute(
+            "read_file", {"path": str(allowed / ".." / ".." / "etc" / "passwd")}
+        )
+
+
+def test_symlink_escape_is_refused(manager: ToolManager, allowed: Path) -> None:
+    """The check must be about where a link points, not what it is called."""
+    escape = allowed / "escape.txt"
+    escape.symlink_to("/etc/passwd")
+    with pytest.raises(ToolInputError, match="outside the allowed"):
+        manager.execute("read_file", {"path": str(escape)})
+
+
+def test_resolve_within_requires_configured_roots() -> None:
+    with pytest.raises(ToolInputError, match="no allowed paths"):
+        resolve_within("/tmp/x", ())
+
+
+def test_allowed_root_itself_is_allowed(allowed: Path) -> None:
+    assert resolve_within(str(allowed), (allowed,)) == allowed
+
+
+# -- confirmation -------------------------------------------------------------
+
+
+def test_write_requires_confirmation(manager: ToolManager, allowed: Path) -> None:
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute(
+            "write_file", {"path": str(allowed / "new.txt"), "content": "x"}
+        )
+    assert caught.value.token
+    assert "write_file" in caught.value.summary
+    assert not (allowed / "new.txt").exists(), "must not write before confirming"
+
+
+def test_confirmation_token_lets_it_through(
+    manager: ToolManager, allowed: Path
+) -> None:
+    arguments = {"path": str(allowed / "new.txt"), "content": "written"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    manager.execute("write_file", arguments, confirmation=caught.value.token)
+    assert (allowed / "new.txt").read_text() == "written"
+
+
+def test_token_is_single_use(manager: ToolManager, allowed: Path) -> None:
+    arguments = {"path": str(allowed / "a.txt"), "content": "x"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    token = caught.value.token
+    manager.execute("write_file", arguments, confirmation=token)
+    with pytest.raises(ToolPermissionError, match="already used"):
+        manager.execute("write_file", arguments, confirmation=token)
+
+
+def test_token_cannot_be_replayed_for_different_arguments(
+    manager: ToolManager, allowed: Path
+) -> None:
+    """A token approves a specific action, not a category of action."""
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute(
+            "write_file", {"path": str(allowed / "safe.txt"), "content": "x"}
+        )
+    token = caught.value.token
+    with pytest.raises(ToolPermissionError, match="does not match"):
+        manager.execute(
+            "write_file",
+            {"path": str(allowed / "different.txt"), "content": "x"},
+            confirmation=token,
+        )
+
+
+def test_invented_token_is_refused(manager: ToolManager, allowed: Path) -> None:
+    """A caller cannot talk its way past the gate by guessing."""
+    with pytest.raises(ToolPermissionError, match="unknown"):
+        manager.execute(
+            "write_file",
+            {"path": str(allowed / "x.txt"), "content": "x"},
+            confirmation="pretty-please",
+        )
+
+
+def test_confirmation_expires(allowed: Path) -> None:
+    clock = {"t": 1000.0}
+    manager = build_manager(ToolsConfig(enabled=True, allowed_paths=(allowed,)))
+    manager._now = lambda: clock["t"]  # noqa: SLF001
+    arguments = {"path": str(allowed / "x.txt"), "content": "x"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    clock["t"] += 3600
+    with pytest.raises(ToolPermissionError):
+        manager.execute("write_file", arguments, confirmation=caught.value.token)
+
+
+# -- dangerous ----------------------------------------------------------------
+
+
+def test_dangerous_tool_is_refused_unless_allowlisted(allowed: Path) -> None:
+    tool = Dangerous()
+    manager = ToolManager(ToolsConfig(enabled=True, allowed_paths=(allowed,)), (tool,))
+    with pytest.raises(ToolPermissionError, match="not allow-listed"):
+        manager.execute("self_destruct")
+    assert tool.ran == 0
+
+
+def test_allowlisted_dangerous_tool_still_needs_confirmation(
+    allowed: Path,
+) -> None:
+    tool = Dangerous()
+    manager = ToolManager(
+        ToolsConfig(enabled=True, allowed_paths=(allowed,)),
+        (tool,),
+        dangerous_allowlist=frozenset({"self_destruct"}),
+    )
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("self_destruct")
+    assert tool.ran == 0
+    manager.execute("self_destruct", confirmation=caught.value.token)
+    assert tool.ran == 1
+
+
+# -- arguments ----------------------------------------------------------------
+
+
+def test_missing_required_argument(manager: ToolManager) -> None:
+    with pytest.raises(ToolInputError, match="requires"):
+        manager.execute("read_file", {})
+
+
+def test_unexpected_argument_is_refused_not_ignored(
+    manager: ToolManager, allowed: Path
+) -> None:
+    """A silently dropped argument is how a caller believes it constrained
+    something it did not."""
+    with pytest.raises(ToolInputError, match="unexpected"):
+        manager.execute(
+            "read_file",
+            {"path": str(allowed / "notes.txt"), "sudo": True},
+        )
+
+
+def test_write_refuses_silent_overwrite(manager: ToolManager, allowed: Path) -> None:
+    arguments = {"path": str(allowed / "notes.txt"), "content": "clobbered"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    with pytest.raises(ToolInputError, match="overwrite"):
+        manager.execute("write_file", arguments, confirmation=caught.value.token)
+    assert (allowed / "notes.txt").read_text() == "hello from inside"
+
+
+def test_oversized_read_is_refused(manager: ToolManager, allowed: Path) -> None:
+    big = allowed / "big.txt"
+    big.write_text("x" * 200_000, encoding="utf-8")
+    with pytest.raises(ToolInputError, match="limit"):
+        manager.execute("read_file", {"path": str(big)})
+
+
+# -- what a model may see -----------------------------------------------------
+
+
+def test_listing_exposes_no_callables(manager: ToolManager) -> None:
+    """Descriptions are data. Nothing here can be invoked."""
+    for description in manager.list():
+        assert set(description) == {
+            "name",
+            "description",
+            "permission",
+            "parameters",
+        }
+        for value in description.values():
+            assert not callable(value)
+
+
+def test_registering_a_duplicate_name_is_rejected(allowed: Path) -> None:
+    manager = build_manager(ToolsConfig(enabled=True, allowed_paths=(allowed,)))
+    with pytest.raises(ValueError, match="already registered"):
+        manager.register(manager.get("system_status"))

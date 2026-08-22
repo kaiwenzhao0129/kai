@@ -1,0 +1,33 @@
+"""Tools that ship with Kai.
+
+v1 is deliberately almost entirely read-only. The permission machinery is built
+and tested, but the set of things Kai can actually change starts near zero and
+grows on purpose - not because the framework is unfinished, but because every
+capability added here is a capability an unauthenticated backend exposes.
+"""
+
+from __future__ import annotations
+
+from kai.config import ToolsConfig
+from kai.tools.base import Tool
+from kai.tools.builtin.files import ListDirectory, ReadFile, WriteFile
+from kai.tools.builtin.system import DiskUsage, SystemStatus
+
+__all__ = [
+    "builtin_tools",
+    "SystemStatus",
+    "DiskUsage",
+    "ListDirectory",
+    "ReadFile",
+    "WriteFile",
+]
+
+
+def builtin_tools(config: ToolsConfig) -> tuple[Tool, ...]:
+    return (
+        SystemStatus(),
+        DiskUsage(),
+        ListDirectory(config.allowed_paths),
+        ReadFile(config.allowed_paths),
+        WriteFile(config.allowed_paths),
+    )

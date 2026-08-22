@@ -71,6 +71,7 @@ class StatusResponse(BaseModel):
     brain_available: bool
     brain_streaming: bool
     memories: int
+    tools_enabled: bool
     modules: list[ModuleStatus]
 
 
@@ -126,6 +127,34 @@ class TurnResponse(BaseModel):
 class SummariseRequest(BaseModel):
     conversation_id: int
     subject: Annotated[str | None, Field(default=None, max_length=200)]
+
+
+class ToolParameter(BaseModel):
+    name: str
+    description: str
+    required: bool
+    type: str
+
+
+class ToolDescription(BaseModel):
+    name: str
+    description: str
+    permission: Literal["read", "write", "dangerous"]
+    parameters: list[ToolParameter]
+
+
+class ExecuteToolRequest(BaseModel):
+    tool: Annotated[str, Field(min_length=1, max_length=100)]
+    arguments: dict[str, object] = {}
+    confirmation: str | None = None
+    """A token from a previous 409. Absent for read-only tools."""
+
+
+class ToolResult(BaseModel):
+    tool: str
+    ok: bool
+    output: str
+    data: dict[str, object] = {}
 
 
 class ErrorResponse(BaseModel):
