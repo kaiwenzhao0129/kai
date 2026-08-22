@@ -292,6 +292,36 @@ def test_listing_exposes_no_callables(manager: ToolManager) -> None:
             assert not callable(value)
 
 
+def test_a_tool_raising_something_unexpected_becomes_a_tool_error(
+    allowed: Path,
+) -> None:
+    """One buggy tool must not take the request down with it."""
+
+    class Exploding:
+        name = "explode"
+        description = "raises"
+        permission = Permission.READ
+        parameters: tuple[Parameter, ...] = ()
+
+        def run(self, arguments):
+            raise ZeroDivisionError("boom")
+
+    from kai.errors import ToolError
+
+    manager = ToolManager(
+        ToolsConfig(enabled=True, allowed_paths=(allowed,)), (Exploding(),)
+    )
+    with pytest.raises(ToolError, match="failed"):
+        manager.execute("explode")
+
+
+def test_disk_usage_on_a_missing_path_is_an_input_error(
+    manager: ToolManager,
+) -> None:
+    with pytest.raises(ToolInputError, match="cannot stat"):
+        manager.execute("disk_usage", {"path": "/no/such/place"})
+
+
 def test_registering_a_duplicate_name_is_rejected(allowed: Path) -> None:
     manager = build_manager(ToolsConfig(enabled=True, allowed_paths=(allowed,)))
     with pytest.raises(ValueError, match="already registered"):

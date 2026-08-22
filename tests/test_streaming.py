@@ -28,7 +28,7 @@ class NonStreamingAdapter:
     name = "nostream"
     model = "m"
 
-    def complete(self, messages):
+    def complete(self, messages, tools=()):
         return Completion(text="whole answer", model="m")
 
     def available(self):
@@ -178,7 +178,7 @@ def test_sse_reports_failure_as_an_error_event() -> None:
         name = "failing"
         model = "m"
 
-        def complete(self, messages):
+        def complete(self, messages, tools=()):
             raise AdapterUnavailableError("ollama is down")
 
         def stream(self, messages):

@@ -21,7 +21,7 @@ from collections.abc import Iterator, Sequence
 from kai.brain import prompts
 from kai.brain.adapters import Adapter, build_adapter
 from kai.brain.adapters.base import supports_streaming
-from kai.brain.messages import Completion, Message, Role
+from kai.brain.messages import Completion, Message, Role, ToolCall
 from kai.config import BrainConfig, Config
 from kai.logging import get_logger
 
@@ -30,6 +30,7 @@ __all__ = [
     "Completion",
     "Message",
     "Role",
+    "ToolCall",
     "Adapter",
     "prompts",
     "NAME",
@@ -133,9 +134,15 @@ class Brain:
             return
         yield from self._adapter.stream(messages)
 
-    def complete(self, messages: Sequence[Message]) -> Completion:
-        """Full completion with metadata, for callers that want the details."""
-        completion = self._adapter.complete(messages)
+    def complete(
+        self, messages: Sequence[Message], tools: Sequence[dict] = ()
+    ) -> Completion:
+        """Full completion with metadata, for callers that want the details.
+
+        `tools` are *descriptions*, never callables. The model can name one;
+        it cannot reach one.
+        """
+        completion = self._adapter.complete(messages, tools)
         speed = completion.tokens_per_second
         log.info(
             "completion: model=%s tokens=%s%s",

@@ -17,7 +17,7 @@ import urllib.request
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
-from kai.brain.messages import Completion, Message
+from kai.brain.messages import Completion, Message, ToolCall
 from kai.errors import (
     AdapterUnavailableError,
     BrainError,
@@ -97,7 +97,11 @@ class OllamaAdapter:
         # below happens at most once per adapter rather than every call.
         self._think_supported = True
 
-    def complete(self, messages: Sequence[Message]) -> Completion:
+    def complete(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict[str, Any]] = (),
+    ) -> Completion:
         if not messages:
             raise BrainError("cannot complete an empty message list")
 
@@ -106,6 +110,8 @@ class OllamaAdapter:
             "messages": [m.as_dict() for m in messages],
             "stream": False,
         }
+        if tools:
+            payload["tools"] = list(tools)
         if self.think is not None and self._think_supported:
             payload["think"] = self.think
         started = time.monotonic()
@@ -151,6 +157,7 @@ class OllamaAdapter:
             model=body.get("model", self.model),
             tokens=tokens,
             duration_s=duration,
+            tool_calls=_parse_tool_calls(body),
             raw=body,
         )
 
@@ -237,6 +244,27 @@ class OllamaAdapter:
                 f"cannot list models at {self.base_url}: {exc}"
             ) from exc
         return [m["name"] for m in body.get("models", [])]
+
+
+def _parse_tool_calls(body: dict[str, Any]) -> tuple[ToolCall, ...]:
+    """Extract tool requests from a response.
+
+    Defensive on purpose: this is model output, so anything malformed is
+    dropped rather than trusted. A tool call without a usable name is not a
+    tool call.
+    """
+    raw = (body.get("message") or {}).get("tool_calls") or []
+    calls: list[ToolCall] = []
+    for entry in raw:
+        function = (entry or {}).get("function") or {}
+        name = function.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        arguments = function.get("arguments")
+        if not isinstance(arguments, dict):
+            arguments = {}
+        calls.append(ToolCall(name=name, arguments=arguments))
+    return tuple(calls)
 
 
 def _read_error(exc: urllib.error.HTTPError) -> str:

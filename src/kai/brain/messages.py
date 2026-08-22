@@ -11,7 +11,19 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-Role = Literal["system", "user", "assistant"]
+Role = Literal["system", "user", "assistant", "tool"]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """A tool the model *asked* for. Nothing has run.
+
+    This is a request, not a decision. Whether it happens is the tool manager's
+    call, and for anything above read permission, a human's.
+    """
+
+    name: str
+    arguments: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,13 +32,20 @@ class Message:
 
     role: Role
     content: str
+    tool_name: str | None = None
+    """Set on `tool` messages: which tool produced this content."""
 
     def __post_init__(self) -> None:
-        if self.role not in ("system", "user", "assistant"):
+        if self.role not in ("system", "user", "assistant", "tool"):
             raise ValueError(f"unknown role: {self.role!r}")
+        if self.role == "tool" and not self.tool_name:
+            raise ValueError("a tool message must name the tool")
 
     def as_dict(self) -> dict[str, str]:
-        return {"role": self.role, "content": self.content}
+        payload = {"role": self.role, "content": self.content}
+        if self.tool_name:
+            payload["tool_name"] = self.tool_name
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +60,8 @@ class Completion:
     model: str
     tokens: int | None = None
     duration_s: float | None = None
+    tool_calls: tuple[ToolCall, ...] = ()
+    """Tools the model asked for. Empty for an ordinary answer."""
     raw: Mapping[str, Any] = field(default_factory=dict)
 
     @property

@@ -8,6 +8,7 @@ import shutil
 from collections.abc import Mapping
 from typing import Any
 
+from kai.errors import ToolInputError
 from kai.tools.base import Parameter, Permission, Result
 
 
@@ -54,7 +55,10 @@ class DiskUsage:
 
     def run(self, arguments: Mapping[str, Any]) -> Result:
         path = str(arguments.get("path") or "/")
-        usage = shutil.disk_usage(path)
+        try:
+            usage = shutil.disk_usage(path)
+        except OSError as exc:
+            raise ToolInputError(f"cannot stat {path}: {exc.strerror}") from exc
         gb = 1024**3
         data = {
             "path": path,

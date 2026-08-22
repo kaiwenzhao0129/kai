@@ -20,7 +20,9 @@ class Adapter(Protocol):
     name: str
     model: str
 
-    def complete(self, messages: Sequence[Message]) -> Completion:
+    def complete(
+        self, messages: Sequence[Message], tools: Sequence[dict] = ()
+    ) -> Completion:
         """Turn messages into a completion.
 
         Raises `AdapterUnavailableError` if the backend cannot be reached,

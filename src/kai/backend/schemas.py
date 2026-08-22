@@ -38,6 +38,10 @@ class ChatRequest(BaseModel):
     recall: bool = True
     """Whether to put relevant long-term memories in front of the model."""
 
+    use_tools: bool = False
+    """Let the model request read-only tools before answering. Opt-in, and
+    ignored entirely when the tool system is disabled."""
+
     model_config = {
         "json_schema_extra": {
             "examples": [{"prompt": "what is a mini PC?", "history": []}]
@@ -52,6 +56,11 @@ class ChatResponse(BaseModel):
     conversation_id: int | None = None
     recalled: int = 0
     """How many long-term memories were supplied as context."""
+    tools_used: list[dict[str, object]] = []
+    """Read-only tools that ran, with their output."""
+    pending_tool: dict[str, object] | None = None
+    """A tool the model asked for that needs your approval. Nothing ran."""
+    stopped: str | None = None
     tokens: int | None = None
     duration_s: float | None = None
     tokens_per_second: float | None = None
