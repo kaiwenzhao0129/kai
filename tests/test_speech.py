@@ -40,6 +40,8 @@ def test_missing_backend_refuses_clearly() -> None:
 
 
 def test_endpoint_returns_501_when_unavailable(client) -> None:
+    """`client` injects NullTranscriber, so this holds whether or not
+    faster-whisper is installed on the machine running the tests."""
     response = client.post(
         "/speech/transcribe",
         files={"audio": ("clip.wav", io.BytesIO(b"RIFF...."), "audio/wav")},
