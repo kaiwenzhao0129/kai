@@ -38,20 +38,31 @@ are not built yet return **501**, not 404, along with the spec that defines them
 """
 
 
-def _preload(brain: Brain) -> None:
-    """Start loading the model, without making startup wait for it.
+def _start_up(brain: Brain, memory: Memory) -> None:
+    """Do the slow, optional startup work off the critical path.
 
-    On this host that load is about 50 seconds of PCIe x2 transfer, and there
-    is no version of paying it that is fast. There is only a choice about who
-    waits: a background thread here, or the person who asks Kai the first
-    question. Doing it in the lifespan directly would also hold the health
-    endpoint down for the whole minute, which would make a supervisor think
-    the service had failed to start.
+    Two jobs, both of which the backend is better off doing before anyone asks
+    it anything, and neither of which it should wait for:
 
-    Daemon, so a shutdown during a load does not hang on the join. `warm()`
-    never raises, so nothing here can take the backend down with it.
+    **Loading the model.** About 50 seconds of PCIe x2 transfer on this host,
+    and there is no version of paying it that is fast - only a choice about who
+    waits, this thread or the person asking the first question. Doing it in the
+    lifespan directly would hold `/health` down for the whole minute, which
+    would make a supervisor conclude the service had failed to start.
+
+    **Backfilling embeddings.** Every memory written before the embedding model
+    was switched on has no vector, and would be invisible to semantic recall
+    until something embedded it.
+
+    Daemon, so a shutdown mid-load does not hang on the join. Neither call
+    raises, so nothing here can take the backend down with it.
     """
-    threading.Thread(target=brain.warm, name="kai-preload", daemon=True).start()
+
+    def run() -> None:
+        brain.warm()
+        memory.index()
+
+    threading.Thread(target=run, name="kai-startup", daemon=True).start()
 
 
 def create_app(
@@ -76,8 +87,19 @@ def create_app(
         app.state.brain = (
             brain if brain is not None else Brain.from_config(resolved_config)
         )
+        # Memory gets the brain's embedder, not the brain: it must not import
+        # it. Exactly the arrangement already used for the summariser.
+        built_brain: Brain = app.state.brain
         app.state.memory = (
-            memory if memory is not None else Memory.from_config(resolved_config)
+            memory
+            if memory is not None
+            else Memory.from_config(
+                resolved_config,
+                embedder=(
+                    built_brain.embed if built_brain.supports_embedding() else None
+                ),
+                embed_model=built_brain.embed_model,
+            )
         )
         app.state.tools = tools if tools is not None else build_manager(resolved_config)
         app.state.personality = (
@@ -106,7 +128,7 @@ def create_app(
         # Only preload a brain we built. An injected one belongs to the
         # caller - and in tests that caller is a fake with no model to load.
         if brain is None and resolved_config.brain.generation.preload:
-            _preload(app.state.brain)
+            _start_up(app.state.brain, app.state.memory)
         yield
         log.info("backend shutting down")
         # Only close what we created; an injected memory belongs to the caller.

@@ -12,8 +12,9 @@ dependency-free; embeddings can come later without changing the interface.
 from __future__ import annotations
 
 import sqlite3
+import struct
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +25,10 @@ from kai.memory.models import Conversation, Kind, Record, Turn
 
 log = get_logger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+"""2 added `memory_vectors`. The table is created if absent, and an absent row
+means "not embedded yet", so an existing database needs no migration - it
+simply has nothing indexed until something embeds it."""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (
@@ -64,6 +68,27 @@ CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
     VALUES (new.id, new.content, new.subject);
 END;
 
+-- Vectors live beside the memories rather than inside them: a memory is
+-- meaningful without one, and every memory written before embeddings were
+-- switched on has none. A missing row means "not embedded yet", which is why
+-- this is a separate table and not a nullable column.
+CREATE TABLE IF NOT EXISTS memory_vectors (
+    memory_id  INTEGER PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+    model      TEXT    NOT NULL,
+    dimensions INTEGER NOT NULL,
+    vector     BLOB    NOT NULL,
+    created_at TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memory_vectors_model ON memory_vectors (model);
+
+-- Editing a memory's text invalidates its vector. Without this, recall would
+-- keep matching the words the memory used to contain - a bug that would look
+-- like Kai remembering something you had corrected.
+CREATE TRIGGER IF NOT EXISTS memory_vectors_stale
+AFTER UPDATE OF content ON memories BEGIN
+    DELETE FROM memory_vectors WHERE memory_id = old.id;
+END;
+
 CREATE TABLE IF NOT EXISTS conversations (
     id         INTEGER PRIMARY KEY,
     title      TEXT,
@@ -79,6 +104,23 @@ CREATE TABLE IF NOT EXISTS turns (
 );
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, id);
 """
+
+
+def pack_vector(vector: Sequence[float]) -> bytes:
+    """Serialise a vector for storage.
+
+    Explicit little-endian float32 rather than `array.tobytes()`, which uses
+    native byte order: the point of a single-file database is that copying the
+    file is the whole backup story, and a file that decodes differently on a
+    different machine quietly breaks that promise. Float32 because embedding
+    models emit far less precision than a float64 would preserve, and the file
+    would be twice the size for none of it.
+    """
+    return struct.pack(f"<{len(vector)}f", *vector)
+
+
+def unpack_vector(blob: bytes) -> tuple[float, ...]:
+    return struct.unpack(f"<{len(blob) // 4}f", blob)
 
 
 def _now() -> str:
@@ -195,6 +237,96 @@ class Store:
         sql += " ORDER BY bm25(memories_fts), m.importance DESC LIMIT ?"
         params.append(limit)
         return [_record(row) for row in self._query(sql, tuple(params))]
+
+    # -- vectors ----------------------------------------------------------
+
+    def set_vector(self, memory_id: int, model: str, vector: Sequence[float]) -> None:
+        """Store or replace one memory's vector.
+
+        Keyed by memory rather than by (memory, model): only one embedding
+        model is in use at a time, and keeping several would mean a file that
+        grows every time the model is changed. Switching models invalidates
+        everything, which `clear_vectors` does explicitly.
+        """
+        with self._write() as connection:
+            connection.execute(
+                """
+                INSERT INTO memory_vectors
+                    (memory_id, model, dimensions, vector, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(memory_id) DO UPDATE SET
+                    model = excluded.model,
+                    dimensions = excluded.dimensions,
+                    vector = excluded.vector,
+                    created_at = excluded.created_at
+                """,
+                (memory_id, model, len(vector), pack_vector(vector), _now()),
+            )
+
+    def vectors(self, model: str) -> list[tuple[int, tuple[float, ...]]]:
+        """Every stored vector for one model, as (memory id, vector).
+
+        The whole set, because similarity search here is a linear scan - see
+        `Memory.context_for`. Vectors from another model are excluded rather
+        than compared, since a similarity between two different embedding
+        spaces is a meaningless number that would still sort.
+        """
+        return [
+            (row["memory_id"], unpack_vector(row["vector"]))
+            for row in self._query(
+                "SELECT memory_id, vector FROM memory_vectors WHERE model = ?",
+                (model,),
+            )
+        ]
+
+    def unvectorised(self, model: str, limit: int) -> list[Record]:
+        """Memories with no vector for this model, oldest first.
+
+        Everything written before embeddings were switched on lands here, which
+        is what makes turning them on a backfill rather than a migration.
+        """
+        return [
+            _record(row)
+            for row in self._query(
+                """
+                SELECT m.* FROM memories m
+                LEFT JOIN memory_vectors v
+                    ON v.memory_id = m.id AND v.model = ?
+                WHERE v.memory_id IS NULL
+                ORDER BY m.id LIMIT ?
+                """,
+                (model, limit),
+            )
+        ]
+
+    def memories_by_ids(self, ids: Sequence[int]) -> dict[int, Record]:
+        """Fetch several memories at once, keyed by id.
+
+        Returned as a mapping because the caller has already decided the order
+        - a ranked list of ids - and a list here would invite re-sorting it by
+        whatever the database felt like returning.
+        """
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        return {
+            row["id"]: _record(row)
+            for row in self._query(
+                f"SELECT * FROM memories WHERE id IN ({placeholders})", tuple(ids)
+            )
+        }
+
+    def clear_vectors(self) -> int:
+        """Drop every vector. Used when the embedding model changes."""
+        with self._write() as connection:
+            return connection.execute("DELETE FROM memory_vectors").rowcount
+
+    def vector_models(self) -> list[str]:
+        """Which models have vectors stored, for detecting a model change."""
+        return [
+            row["model"]
+            for row in self._query("SELECT DISTINCT model FROM memory_vectors")
+        ]
 
     def recent_memories(self, kind: Kind | None, limit: int) -> list[Record]:
         sql = "SELECT * FROM memories"

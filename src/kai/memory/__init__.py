@@ -38,6 +38,7 @@ __all__ = [
     "Turn",
     "Conversation",
     "Summariser",
+    "Embedder",
     "NAME",
     "SPEC",
 ]
@@ -51,8 +52,83 @@ Summariser = Callable[[str], str]
 """Turns conversation text into a summary. Supplied by the caller - the backend
 wires the brain in. Memory never imports it."""
 
+Embedder = Callable[[Sequence[str]], list[list[float]]]
+"""Turns text into vectors, one per input. Supplied by the caller for the same
+reason as `Summariser`: memory decides what is worth remembering and how to
+find it again, and never learns that a model exists."""
+
+RRF_K = 60
+"""The constant in reciprocal rank fusion, at its conventional value.
+
+Lexical and semantic search return scores on incompatible scales - BM25 is
+unbounded and corpus-relative, cosine similarity is bounded and absolute - so
+combining the scores directly would require knowing both distributions. Fusing
+*ranks* needs neither. The constant damps the top of each list so that one
+engine's confident first place cannot alone outvote agreement further down."""
+
+MIN_SIMILARITY = 0.15
+"""Below this, a vector result is not a result.
+
+Cosine similarity is defined for every pair of vectors, so an unfiltered
+semantic search returns the entire database ranked - including memories with no
+relationship to the question at all. Under fusion that is actively harmful: a
+memory with similarity 0.0 arriving at rank 3 still earns rank credit and can
+outscore a genuine match found by only one engine. The floor is deliberately
+low; it exists to exclude the unrelated, not to judge the relevant."""
+
+VECTOR_CANDIDATES = 4
+"""How many times `limit` to pull from each engine before fusing. Fusion can
+only reorder what it is given, so each side needs enough room to surface a
+result the other missed - which is the entire point of running both."""
+
+
+def _normalise(vector: Sequence[float]) -> tuple[float, ...]:
+    """Scale a vector to unit length, so similarity is a dot product.
+
+    Done once at write time rather than on every comparison: recall compares
+    one query against every stored vector, so the division belongs on the side
+    of the operation that happens once.
+    """
+    magnitude = sum(value * value for value in vector) ** 0.5
+    if magnitude == 0:
+        return tuple(vector)
+    return tuple(value / magnitude for value in vector)
+
+
+def _similarity(left: Sequence[float], right: Sequence[float]) -> float:
+    """Cosine similarity of two already-normalised vectors."""
+    return sum(a * b for a, b in zip(left, right, strict=False))
+
+
 MIN_CONTENT_LENGTH = 3
 _FTS_TOKEN = re.compile(r"[\w']+")
+
+STOPWORDS: frozenset[str] = frozenset({
+    # articles, conjunctions, prepositions
+    "a", "an", "the", "and", "or", "but", "if", "then", "than", "so", "as",
+    "of", "on", "in", "at", "to", "for", "from", "with", "by", "about",
+    # pronouns and determiners
+    "there", "here", "i", "me", "my", "we", "us", "our", "you", "your", "he",
+    "she", "it", "its", "his", "her", "they", "them", "their", "this", "that",
+    "these", "those",
+    # question words
+    "what", "which", "who", "whom", "whose", "how", "when", "where", "why",
+    # auxiliaries
+    "is", "are", "was", "were", "be", "been", "being", "am", "do", "does",
+    "did", "have", "has", "had", "can", "could", "would", "should", "will",
+    "shall", "may", "might", "must",
+    # quantifiers and other high-frequency verbs
+    "not", "no", "all", "any", "some", "get", "got",
+})  # fmt: skip
+"""Words too common to identify anything.
+
+Not tuning - a correctness fix. FTS5 has no stopword list, so `what graphics
+card do I have` searched for `I` as eagerly as for `graphics`, and any memory
+containing the word "I" matched. On its own that was mild noise buried under
+better matches; once results are fused with a second engine, a memory that
+matched only on `I` arrives at rank 1 of the keyword list and outvotes a real
+semantic hit. The list is English-only, which is fine: it filters words, and
+FTS5's tokenizer emits a CJK run as a single token that none of these match."""
 
 
 def _fts_query(text: str) -> str:
@@ -63,7 +139,13 @@ def _fts_query(text: str) -> str:
     Each word is extracted and quoted, then OR-ed, so a question like
     `what's my GPU?` searches for its words rather than exploding.
     """
-    tokens = _FTS_TOKEN.findall(text)
+    tokens = [
+        token for token in _FTS_TOKEN.findall(text) if token.lower() not in STOPWORDS
+    ]
+    # A question made entirely of common words - "what do I have?" - carries no
+    # lexical signal at all, and matching it against every memory containing
+    # "I" is noise by definition. Better to return nothing and let meaning and
+    # importance answer, which is what `context_for` falls back to.
     if not tokens:
         return '""'
     return " OR ".join(f'"{token}"' for token in tokens)
@@ -72,19 +154,46 @@ def _fts_query(text: str) -> str:
 class Memory:
     """Kai's memory. Owns a single SQLite file."""
 
-    def __init__(self, store: Store) -> None:
+    def __init__(
+        self,
+        store: Store,
+        embedder: Embedder | None = None,
+        embed_model: str | None = None,
+    ) -> None:
         self._store = store
+        self._embedder = embedder if embed_model else None
+        self._embed_model = embed_model
 
     @classmethod
-    def from_config(cls, config: Config | MemoryConfig) -> Memory:
+    def from_config(
+        cls,
+        config: Config | MemoryConfig,
+        embedder: Embedder | None = None,
+        embed_model: str | None = None,
+    ) -> Memory:
+        """Build memory, optionally with semantic recall.
+
+        The embedder is passed in rather than constructed here. Memory must not
+        import the brain - the backend owns the wiring, as it does for the
+        summariser.
+        """
         section = config.memory if isinstance(config, Config) else config
-        log.info("memory at %s", section.path)
-        return cls(Store(section.path))
+        log.info(
+            "memory at %s (recall: %s)",
+            section.path,
+            f"keyword + {embed_model}" if embed_model and embedder else "keyword",
+        )
+        return cls(Store(section.path), embedder=embedder, embed_model=embed_model)
 
     @classmethod
     def in_memory(cls) -> Memory:
         """An ephemeral instance, for tests and for trying things out."""
         return cls(Store(":memory:"))
+
+    @property
+    def semantic(self) -> bool:
+        """Whether recall has vectors available as well as keywords."""
+        return self._embedder is not None
 
     @property
     def path(self) -> Path:
@@ -120,7 +229,92 @@ class Memory:
         record = self._store.get_memory(memory_id)
         assert record is not None  # just written
         log.debug("stored %s #%s: %.60s", kind.value, memory_id, content)
+        self._embed_record(record)
         return record
+
+    # -- vectors ----------------------------------------------------------
+
+    def _vectors_for(self, texts: Sequence[str]) -> list[tuple[float, ...]] | None:
+        """Embed several texts, or return None if that is not possible now.
+
+        Never raises. Embedding is an *enhancement* to recall, not a
+        precondition for it: a memory that cannot be vectorised is still
+        remembered, still searchable by keyword, and still gets a vector later
+        when `index()` runs. Letting the model take a write down with it would
+        be the wrong trade in a module whose whole job is not losing things.
+        """
+        if self._embedder is None or not texts:
+            return None
+        try:
+            return [_normalise(vector) for vector in self._embedder(texts)]
+        except Exception as exc:
+            log.warning("could not embed %d text(s): %s", len(texts), exc)
+            return None
+
+    def _embed_record(self, record: Record) -> bool:
+        """Give one memory a vector, if embedding is available."""
+        vectors = self._vectors_for([record.content])
+        if not vectors:
+            return False
+        self._store.set_vector(record.id, self._embed_model or "", vectors[0])
+        return True
+
+    def index(self, *, limit: int = 200, batch: int = 32) -> int:
+        """Embed memories that have no vector yet, and report how many.
+
+        This is what makes turning embeddings on a backfill rather than a
+        migration: every memory written before the model existed, and every one
+        written while it was unreachable, is simply missing a row here.
+
+        Bounded by `limit` so that calling it at startup cannot turn into an
+        unbounded job on a large database. Call it again to continue.
+        """
+        if self._embedder is None:
+            return 0
+        model = self._embed_model or ""
+        pending = self._store.unvectorised(model, limit)
+        if not pending:
+            return 0
+
+        embedded = 0
+        for start in range(0, len(pending), batch):
+            chunk = pending[start : start + batch]
+            vectors = self._vectors_for([record.content for record in chunk])
+            if vectors is None:
+                # The model went away mid-backfill. Keep what was done; the
+                # rest is still pending and will be picked up next time.
+                break
+            for record, vector in zip(chunk, vectors, strict=True):
+                self._store.set_vector(record.id, model, vector)
+                embedded += 1
+
+        log.info("embedded %d memories with %s", embedded, model)
+        return embedded
+
+    def _semantic_ids(self, prompt: str, limit: int) -> list[int]:
+        """Memory ids most similar in meaning to the prompt, best first.
+
+        A linear scan over every stored vector. That is the right shape at this
+        size - a few thousand memories is a few thousand dot products, well
+        under the time the model will spend answering - and the wrong shape at a
+        hundred thousand. The fix at that point is an index such as sqlite-vec,
+        not a faster loop.
+        """
+        query = self._vectors_for([prompt])
+        if not query:
+            return []
+        stored = self._store.vectors(self._embed_model or "")
+        if not stored:
+            return []
+        ranked = sorted(
+            (
+                (score, memory_id)
+                for memory_id, vector in stored
+                if (score := _similarity(query[0], vector)) >= MIN_SIMILARITY
+            ),
+            reverse=True,
+        )
+        return [memory_id for _, memory_id in ranked[:limit]]
 
     def search(
         self, query: str, *, kind: Kind | None = None, limit: int = 10
@@ -224,14 +418,61 @@ class Memory:
     def context_for(self, prompt: str, *, limit: int = 5) -> Sequence[Record]:
         """Memories worth putting in front of the model for this prompt.
 
-        Search results first, then important memories that did not match, so a
-        stated preference still applies to a question that never mentions it.
+        Three passes, in descending order of how much they know about the
+        question:
+
+        1. **Keyword and meaning, fused.** Keyword search finds memories that
+           share the prompt's words; vector search finds ones that share its
+           sense. They fail differently, which is why both run: "what graphics
+           card do I have" has no word in common with "RTX 3080 eGPU on PCIe
+           x2", so keyword search cannot find it, while vector search will
+           happily return something merely topical when an exact term was
+           meant. Fusing ranks lets agreement between them win.
+        2. **Importance.** Whatever the search found, a stated preference still
+           applies to a question that never mentions it.
+
+        With no embedder configured this degrades to exactly what it was
+        before: keyword search, then importance.
         """
-        found = list(self.search(prompt, limit=limit))
+        found = (
+            self._fused(prompt, limit)
+            if self.semantic
+            else list(self.search(prompt, limit=limit))
+        )
+
         seen = {record.id for record in found}
         for record in self.recall(limit=limit):
             if len(found) >= limit:
                 break
             if record.id not in seen:
                 found.append(record)
-        return found
+        return found[:limit]
+
+    def _fused(self, prompt: str, limit: int) -> list[Record]:
+        """Reciprocal rank fusion of the keyword and vector results.
+
+        Each engine contributes `1 / (RRF_K + rank)` to every memory it
+        returns. A memory both engines rank highly beats one that either ranks
+        first alone, which is the behaviour worth having: agreement between two
+        methods that fail in different ways is the strongest signal available
+        without a reranking model.
+        """
+        depth = limit * VECTOR_CANDIDATES
+        lexical = [record.id for record in self.search(prompt, limit=depth)]
+        semantic = self._semantic_ids(prompt, depth)
+
+        scores: dict[int, float] = {}
+        for ranking in (lexical, semantic):
+            for rank, memory_id in enumerate(ranking):
+                scores[memory_id] = scores.get(memory_id, 0.0) + 1 / (RRF_K + rank + 1)
+
+        ordered = sorted(scores, key=lambda memory_id: -scores[memory_id])[:limit]
+        records = self._store.memories_by_ids(ordered)
+        log.debug(
+            "recall for %.40s: %d keyword, %d semantic, %d fused",
+            prompt,
+            len(lexical),
+            len(semantic),
+            len(ordered),
+        )
+        return [records[memory_id] for memory_id in ordered if memory_id in records]

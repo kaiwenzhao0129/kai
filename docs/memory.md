@@ -54,32 +54,75 @@ what the backend is for.
 The practical payoff: `summarize()` is tested with `lambda text: "a summary"` and
 no model, GPU or network.
 
-## Search is keyword, not semantic
+## Search: keywords, and optionally meaning
 
-Search uses SQLite's **FTS5**, which ships with SQLite. Kai's most useful
-feature therefore costs zero dependencies.
-
-It also has a real limitation, and it is worth stating plainly:
+`search()` uses SQLite's **FTS5**, which ships with SQLite, so Kai's most useful
+feature costs zero dependencies. It has one real limitation, worth stating
+plainly:
 
 ```python
 memory.store("The host has an RTX 3080")
 memory.search("GPU")  # -> []   no shared keyword
 ```
 
-There is a test asserting exactly this, so nobody discovers it by surprise.
-
-Two mitigations:
-
-1. **`context_for(prompt)`** returns search hits *plus* important memories that
-   did not match. A stated preference still applies to a question that never
-   mentions it.
-2. **Embeddings** would close the gap properly — store a vector per memory,
-   rank by cosine similarity, keep FTS for exact terms. The interface does not
-   change, which is why it is worth deferring rather than guessing now.
+No amount of BM25 tuning fixes that — the words simply are not there. `search()`
+is still keyword-only and always will be; what changed is `context_for()`, the
+method that actually decides what the model sees.
 
 Free text goes straight into `MATCH`, and FTS5 has its own syntax, so queries
 are tokenised and quoted before use. `what's my GPU?`, `a AND b`, `*` and
-`col:value` are all searched as words rather than erroring.
+`col:value` are all searched as words rather than erroring. Common words are
+dropped: FTS5 has no stopword list, so `what graphics card do I have` used to
+search for `I` as eagerly as for `graphics`, matching every memory containing
+it. A question made entirely of common words therefore finds nothing by
+keyword, and is answered from meaning and importance instead.
+
+## Semantic recall
+
+With an embedding model configured, `context_for()` runs **both** engines and
+fuses them:
+
+```bash
+KAI_BRAIN_EMBED_MODEL=embeddinggemma
+```
+
+The model must exist on the host first — `ollama pull embeddinggemma` — and it
+is **off by default**, because it costs VRAM on a card already holding 10.8 GB
+of its 11.6 GB. With it unset, recall behaves exactly as it did before.
+
+**Why both.** The two engines fail in different ways. Keyword search cannot
+connect "what graphics card do I have" to "RTX 3080 eGPU"; vector search will
+happily return something merely topical when an exact term like `kai_deploy`
+was meant. Running both and fusing their *ranks* lets agreement win.
+
+**Reciprocal rank fusion**, not score blending. BM25 is unbounded and
+corpus-relative; cosine similarity is bounded and absolute. Combining the scores
+would mean knowing both distributions; combining ranks needs neither. Each
+engine contributes `1 / (60 + rank)`, so a memory both rank highly beats one
+that either ranks first alone.
+
+**Vectors are normalised on write**, so similarity is a dot product, and stored
+as little-endian float32 in a `memory_vectors` table beside the memories. Search
+is a linear scan over every vector — right at a few thousand memories, wrong at
+a hundred thousand, where the answer is an index such as sqlite-vec rather than
+a faster loop.
+
+**A missing vector is not an error.** It means "not embedded yet", which is why
+vectors live in their own table rather than a nullable column. Consequences:
+
+- Turning embeddings on is a *backfill*, not a migration. `memory.index()`
+  embeds whatever has no vector, and the backend calls it at startup on the
+  same background thread that preloads the model.
+- If the model is unreachable, writes still succeed and recall still works —
+  it just stays lexical for those memories until `index()` catches them.
+  Memory's job is not losing things, and an enhancement to recall must not be
+  able to take a write down with it.
+- Editing a memory's text drops its vector (a database trigger), so recall
+  cannot keep matching words the memory no longer contains.
+- Changing the embedding model invalidates nothing explicitly: vectors are
+  queried by model name, so the old ones are ignored rather than compared, and
+  the next `index()` re-embeds. A similarity between two different embedding
+  spaces is a meaningless number that would still sort.
 
 ## Privacy
 
@@ -113,7 +156,13 @@ writer.
 
 ## Known gaps
 
-- **Search is not semantic** (above). The biggest one.
+- **Semantic recall is unmeasured.** It is off by default, and it has never
+  run against a real embedding model — the tests use a hand-made three-axis
+  stand-in. The fusion constant, the similarity floor and the candidate depth
+  are all reasoned defaults, not tuned ones.
+- **`search()` is still keyword-only** (above). Only `context_for()` fuses.
+- **The stopword list is English.** FTS5 emits a CJK run as a single token, so
+  nothing is wrongly dropped, but Chinese gets no equivalent filtering.
 - **Nothing decides what to remember.** A human or an explicit call must store
   memories; Kai does not yet notice "that was worth keeping". That is the
   natural next step, and it needs the brain, so it belongs to whatever composes

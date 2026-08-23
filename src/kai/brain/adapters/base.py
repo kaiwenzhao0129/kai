@@ -48,6 +48,15 @@ class Adapter(Protocol):
         """
         ...
 
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """Turn text into vectors, one per input.
+
+        Optional, and only meaningful on a backend that serves an embedding
+        model. Callers detect absence with `supports_embedding()`. Raises the
+        same errors as `complete()`.
+        """
+        ...
+
     def warm(self) -> bool:
         """Get the model ready to answer, and report whether it worked.
 
@@ -74,3 +83,15 @@ def supports_streaming(adapter: object) -> bool:
 def supports_warm(adapter: object) -> bool:
     """Whether an adapter has anything to preload. Same check, same reason."""
     return callable(getattr(adapter, "warm", None))
+
+
+def supports_embedding(adapter: object) -> bool:
+    """Whether an adapter can embed text *and* has been told which model to use.
+
+    Two conditions rather than one: an adapter can implement `embed` and still
+    have no embedding model configured, which is the default. Reporting True in
+    that case would make every caller discover the problem by exception.
+    """
+    return callable(getattr(adapter, "embed", None)) and bool(
+        getattr(adapter, "embed_model", None)
+    )

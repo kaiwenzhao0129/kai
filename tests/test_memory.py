@@ -102,8 +102,9 @@ def test_search_never_breaks_on_fts_syntax(memory, query) -> None:
 def test_search_is_keyword_not_semantic(memory) -> None:
     """Documents a real limitation: 'GPU' does not match 'RTX 3080'.
 
-    This is the gap embeddings would close, and the reason context_for()
-    also returns important memories that did not match.
+    `search()` is keyword-only by design and stays that way. The gap is closed
+    a level up, in `context_for()`, which fuses this with vector search when an
+    embedding model is configured - see tests/test_memory_semantic.py.
     """
     memory.store("The host has an RTX 3080", kind=Kind.FACT)
     assert memory.search("GPU") == []

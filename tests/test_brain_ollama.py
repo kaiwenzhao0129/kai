@@ -394,3 +394,102 @@ def test_stream_reports_generation_speed(caplog) -> None:
     with caplog.at_level("INFO"):
         list(adapter.stream([Message(role="user", content="hi")]))
     assert "75.0 tok/s" in caplog.text
+
+
+# --- embeddings --------------------------------------------------------------
+
+EMBED_RESPONSE = {"model": "embed-model", "embeddings": [[0.1, 0.2], [0.3, 0.4]]}
+
+
+def test_embed_batches_every_text_into_one_request() -> None:
+    """One round trip rather than one per memory — which is what makes
+    backfilling a database of them tolerable."""
+    seen, transport = _recording()
+
+    def embed_transport(url, payload, timeout):
+        seen["url"], seen["payload"] = url, dict(payload)
+        return EMBED_RESPONSE
+
+    adapter = OllamaAdapter(
+        model="m", embed_model="embed-model", transport=embed_transport
+    )
+    vectors = adapter.embed(["first", "second"])
+    assert seen["url"].endswith("/api/embed")
+    assert seen["payload"]["input"] == ["first", "second"]
+    assert seen["payload"]["model"] == "embed-model"
+    assert vectors == [[0.1, 0.2], [0.3, 0.4]]
+
+
+def test_embed_uses_the_embedding_model_not_the_chat_model() -> None:
+    seen = {}
+
+    def transport(url, payload, timeout):
+        seen.update(payload)
+        return EMBED_RESPONSE
+
+    OllamaAdapter(
+        model="qwen3:14b", embed_model="embed-model", transport=transport
+    ).embed(["a", "b"])
+    assert seen["model"] == "embed-model"
+
+
+def test_embed_keeps_its_model_resident_too() -> None:
+    seen = {}
+
+    def transport(url, payload, timeout):
+        seen.update(payload)
+        return EMBED_RESPONSE
+
+    OllamaAdapter(
+        model="m",
+        embed_model="embed-model",
+        generation=GenerationConfig(keep_alive="1h"),
+        transport=transport,
+    ).embed(["a", "b"])
+    assert seen["keep_alive"] == "1h"
+
+
+def test_embed_without_a_model_configured_is_an_error() -> None:
+    adapter = OllamaAdapter(model="m", transport=lambda u, p, t: EMBED_RESPONSE)
+    with pytest.raises(BrainError, match="no embedding model"):
+        adapter.embed(["hi"])
+
+
+def test_embedding_nothing_costs_no_request() -> None:
+    def transport(url, payload, timeout):
+        raise AssertionError("should not have been called")
+
+    assert (
+        OllamaAdapter(model="m", embed_model="e", transport=transport).embed([]) == []
+    )
+
+
+def test_a_missing_embedding_model_says_how_to_pull_it() -> None:
+    error = urllib.error.HTTPError("u", 404, "not found", {}, None)  # type: ignore[arg-type]
+    adapter = OllamaAdapter(
+        model="m", embed_model="embed-model", transport=_raises(error)
+    )
+    with pytest.raises(ModelNotFoundError, match="ollama pull embed-model"):
+        adapter.embed(["hi"])
+
+
+def test_a_short_embed_response_is_refused() -> None:
+    """Silently returning fewer vectors than inputs would pair each memory with
+    the wrong one."""
+    adapter = OllamaAdapter(
+        model="m",
+        embed_model="embed-model",
+        transport=lambda u, p, t: {"embeddings": [[0.1]]},
+    )
+    with pytest.raises(BrainError, match="got 1"):
+        adapter.embed(["first", "second"])
+
+
+def test_the_legacy_single_vector_response_is_accepted() -> None:
+    """Older Ollama returned `embedding`, singular."""
+    adapter = OllamaAdapter(
+        model="m",
+        embed_model="embed-model",
+        transport=lambda u, p, t: {"embedding": [0.1, 0.2]},
+    )
+    assert adapter.embed(["one"]) == [[0.1, 0.2]]

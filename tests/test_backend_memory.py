@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
+from fastapi.testclient import TestClient
+
+from kai.backend import create_app
+from kai.brain import Brain
 
 
 def test_store_and_search_round_trip(client) -> None:
@@ -142,3 +148,38 @@ def test_summarising_empty_conversation_is_422_not_500(client) -> None:
     assert response.status_code == 422
     assert response.json()["error"] == "ValueError"
     assert "no turns" in response.json()["detail"]
+
+
+# --- semantic recall wiring --------------------------------------------------
+
+
+def _config_with_data_dir(config, tmp_path):
+    return replace(config, memory=replace(config.memory, path=tmp_path / "memory.db"))
+
+
+def test_memory_gets_the_brains_embedder(config, tmp_path, adapter) -> None:
+    """Memory must not import the brain, so the backend does the wiring —
+    exactly as it already does for the summariser."""
+    adapter.embed_model = "embed-model"
+    adapter.embed = lambda texts: [[0.1, 0.2] for _ in texts]
+
+    app = create_app(
+        config=_config_with_data_dir(config, tmp_path),
+        brain=Brain(adapter, system_prompt="S"),
+    )
+    with TestClient(app):
+        assert app.state.memory.semantic is True
+    app.state.memory.close()
+
+
+def test_memory_stays_lexical_without_an_embedding_model(
+    config, tmp_path, adapter
+) -> None:
+    """The default. Recall is exactly what it was before."""
+    app = create_app(
+        config=_config_with_data_dir(config, tmp_path),
+        brain=Brain(adapter, system_prompt="S"),
+    )
+    with TestClient(app):
+        assert app.state.memory.semantic is False
+    app.state.memory.close()

@@ -20,10 +20,15 @@ from collections.abc import Iterator, Sequence
 
 from kai.brain import prompts
 from kai.brain.adapters import Adapter, build_adapter
-from kai.brain.adapters.base import supports_streaming, supports_warm
+from kai.brain.adapters.base import (
+    supports_embedding,
+    supports_streaming,
+    supports_warm,
+)
 from kai.brain.budget import Budget, estimate_messages
 from kai.brain.messages import Completion, Message, Role, ToolCall
 from kai.config import BrainConfig, Config
+from kai.errors import BrainError
 from kai.logging import get_logger
 
 __all__ = [
@@ -217,6 +222,31 @@ class Brain:
         messages.extend(history)
         messages.append(Message(role="user", content=prompt))
         return messages
+
+    def supports_embedding(self) -> bool:
+        """Whether this brain can turn text into vectors."""
+        return supports_embedding(self._adapter)
+
+    @property
+    def embed_model(self) -> str | None:
+        """Which model does the embedding, if any. Memory records this so it
+        can tell when the model changed and its stored vectors are stale."""
+        return getattr(self._adapter, "embed_model", None)
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """Turn text into vectors, one per input.
+
+        Kept on the brain rather than given to memory directly, because the
+        brain is the only module allowed to talk to a model. Memory receives
+        this as a plain callable, the same way it receives a summariser, and
+        stays unaware that a model exists at all.
+        """
+        if not self.supports_embedding():
+            raise BrainError(
+                f"{self.provider} has no embedding model configured; "
+                "set KAI_BRAIN_EMBED_MODEL"
+            )
+        return self._adapter.embed(texts)
 
     def warm(self) -> bool:
         """Get the model loaded and resident before anyone asks it anything.

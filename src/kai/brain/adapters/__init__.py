@@ -34,6 +34,7 @@ def build_adapter(config: BrainConfig) -> Adapter:
             timeout=config.timeout,
             think=config.think,
             generation=config.generation,
+            embed_model=config.embed_model,
         )
     if config.provider == "echo":
         return EchoAdapter(model=config.model)
