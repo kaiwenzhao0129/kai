@@ -1,0 +1,65 @@
+# The Ollama server Kai talks to.
+#
+# This file is in the repository because two settings below are load-bearing
+# for a constant in the application. `DEFAULT_BRAIN_CONTEXT` is 16384, and
+# 16384 only performs if the server quantizes its KV cache. Rebuild this
+# container without `OLLAMA_KV_CACHE_TYPE` and Kai does not fail — it gets four
+# times slower, with nothing in any log to say why. Keeping the container
+# definition beside the constant that depends on it is what makes that coupling
+# visible to the next person to touch either one.
+#
+#     docker compose -f deploy/ollama.yml up -d
+#
+# Requires the NVIDIA driver and nvidia-container-toolkit on the host. This is
+# host infrastructure, not application code: the dev VM has no GPU by design
+# (CLAUDE.md), so this only ever runs on the Ubuntu host.
+
+name: kai-runtime
+
+services:
+  ollama:
+    image: ollama/ollama
+    container_name: ollama
+    restart: unless-stopped
+
+    ports:
+      # Loopback only. Ollama has no authentication of its own, so a routable
+      # binding would be an unauthenticated path to the model — the same
+      # reasoning that keeps KAI_BACKEND_HOST on 127.0.0.1.
+      - "127.0.0.1:11434:11434"
+
+    volumes:
+      # Must be on the NVMe rather than the 1.8 TB platter. Measured on the
+      # host: a warm load is 7.0 s and is bounded by the PCIe x2 link, while a
+      # cold read from the spinning disk ran at about 160 MB/s — roughly 50 s
+      # for this model, unpredictably, depending on what the page cache held.
+      - ${KAI_OLLAMA_MODELS:-/var/lib/ollama-models}:/root/.ollama
+
+    environment:
+      # Bind inside the container; the port mapping above is what limits reach.
+      OLLAMA_HOST: "0.0.0.0:11434"
+
+      # Together these halve what a context token costs to hold — 157 KB
+      # measured at fp16, 86 KB at q8_0 — which is what lets
+      # KAI_BRAIN_CONTEXT=16384 run at 65.7 tok/s instead of 15.1. Flash
+      # attention is a prerequisite for the quantized cache, not a separate
+      # optimization. See docs/brain.md for the full table.
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: "q8_0"
+
+      # Never unload: every eviction costs 7 s that someone is sitting through,
+      # and nothing else uses this GPU.
+      #
+      # Note this setting alone does not achieve that. The application sends
+      # `keep_alive` on every request and a per-request value overrides the
+      # server default, so KAI_BRAIN_KEEP_ALIVE (currently `1h`) is what
+      # actually decides. Set it to `-1` as well, or this line is decoration.
+      OLLAMA_KEEP_ALIVE: "-1"
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
