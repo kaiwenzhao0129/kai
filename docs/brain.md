@@ -37,7 +37,7 @@ KAI_BRAIN_PROVIDER=echo      # no network, no GPU, deterministic
 | `KAI_BRAIN_BASE_URL` | `http://127.0.0.1:11434` | where the backend listens |
 | `KAI_BRAIN_TIMEOUT` | `120` | seconds before giving up |
 | `KAI_BRAIN_THINK` | `false` | `true`, `false`, or `unset` — see below |
-| `KAI_BRAIN_CONTEXT` | `8192` | context window in tokens — see below |
+| `KAI_BRAIN_CONTEXT` | `16384` | context window in tokens — see below |
 | `KAI_BRAIN_RESERVE` | `1024` | of that window, held back for the answer |
 | `KAI_BRAIN_KEEP_ALIVE` | `1h` | how long the model stays in VRAM; `unset` to defer to the server |
 | `KAI_BRAIN_PRELOAD` | `true` | load the model at startup rather than on the first question |
@@ -67,19 +67,28 @@ A personality prompt, five recalled memories, twenty turns of history and a
 couple of tool results pass 4096 easily. `KAI_BRAIN_CONTEXT` is therefore always
 sent, and Kai measures its own prompt against it before sending.
 
-**The window is not free.** The KV cache for `qwen3:14b` — 40 layers, 8 KV
-heads, head dimension 128, fp16 — costs roughly 160 KB per token:
+**The window is not free, and what it costs depends on the server.** Measured
+on the host (RTX 3080 12 GB, `qwen3:14b` Q4_K_M, generating 230 tokens):
 
-| Window | KV cache | With the 9.5 GB model | Verdict |
-|---|---|---|---|
-| 4096 | ~0.7 GB | 10.2 GB | fits, but truncates real conversations |
-| **8192** | **~1.3 GB** | **10.8 GB** | **default.** Fits 11.6 GB with headroom |
-| 16384 | ~2.6 GB | 12.1 GB | exceeds VRAM; spills and crawls |
+| Window | fp16 KV cache | q8_0 + flash attention |
+|---|---|---|
+| 4096 | 69.0 tok/s · 9498 MiB | — |
+| 8192 | 68.5 tok/s · 10142 MiB | 65.3 tok/s · 9544 MiB |
+| **16384** | 15.1 tok/s · 10918 MiB | **65.7 tok/s · 10232 MiB** — default |
+| 32768 | — | 10.2 tok/s · 10898 MiB |
 
-That is calculated from the architecture, not measured — check `nvidia-smi` on
-the host before raising it. To buy a larger window without the VRAM, run the
-server with `OLLAMA_KV_CACHE_TYPE=q8_0`, which quantizes the cache and roughly
-halves these numbers.
+The collapse to 15 tok/s is not gradual degradation. It is the card running out
+of room and spilling to the host, and across a PCIe x2 link spilling is ruinous.
+So the window is bounded by VRAM rather than by the model, which handles 40960.
+
+Quantizing the cache roughly halves what a token costs to hold — 157 KB
+measured at fp16, 86 KB at q8_0 — and that is what moves 16384 from unusable to
+free, for about 4% of throughput. 32768 does not fit either way.
+
+The default therefore assumes the server runs with `OLLAMA_FLASH_ATTENTION=1`
+and `OLLAMA_KV_CACHE_TYPE=q8_0`. Both are set in `deploy/ollama.yml`, which is
+in this repository for exactly that reason: without them 16384 is a fourfold
+slowdown rather than a larger window, and nothing logs the difference.
 
 ## Trimming, and why it is estimated
 
@@ -127,7 +136,7 @@ is waiting on.
 
 ## Preloading
 
-Ollama loads a model on demand. Here that is about 50 seconds (see below), and
+Ollama loads a model on demand. Here that is about 7 seconds (see below), and
 somebody pays it: either the backend at startup, or the person who asks the
 first question.
 
@@ -188,7 +197,7 @@ has 32 GB of system RAM shared with a dev VM.
 
 | Model | VRAM (Q4) | Verdict |
 |---|---|---|
-| `qwen3:14b` | ~9.5 GB | **current default.** 75.6 tok/s warm. Fits with room for context |
+| `qwen3:14b` | ~9.5 GB | **current default.** 65.7 tok/s warm at 16384 context. Fits with room to spare |
 | `qwen3:8b` | ~5.5 GB | faster, leaves VRAM free for a second model or games |
 | `qwen3:4b` | ~3 GB | for latency-sensitive paths like wake-word or routing |
 | 30B+ | exceeds VRAM | would spill to system RAM and crawl. Do not |
@@ -196,18 +205,29 @@ has 32 GB of system RAM shared with a dev VM.
 ## The constraint that shapes this module
 
 The RTX 3080 is an **eGPU on a PCIe 4.0 x2 link**. Inference happens on-GPU and
-is unaffected — 75.6 tok/s. But *loading* a 9.5 GB model across two lanes takes
-about 50 seconds.
+is unaffected — 65.7 tok/s. But *loading* 9.5 GB across two lanes takes about
+**7 seconds**, and that is a floor rather than a tuning target: 8.7 GiB at
+roughly 1.3 GB/s effective.
+
+Earlier revisions of this document put that figure at 50 seconds and blamed the
+link. The 50 seconds was real but it was the *disk* — the model store sat on
+the 1.8 TB platter, where a cold read runs at about 160 MB/s, so load time
+swung between 7 s and 50 s depending on what the page cache happened to hold.
+The store now lives on the NVMe (`deploy/ollama.yml`) and a load is 7.0 s
+consistently.
 
 Consequences, which are design constraints rather than tuning notes:
 
-- **Keep models resident.** The server runs with `OLLAMA_KEEP_ALIVE=1h`, *and*
-  every request sends `keep_alive` itself — so the guarantee survives someone
-  restarting the container without that environment variable.
+- **Keep models resident.** Every request sends `keep_alive` itself, so the
+  guarantee survives someone restarting the container without the environment
+  variable. Note the direction of that override: a per-request value *wins*
+  over the server's, so `deploy/ollama.yml` setting `OLLAMA_KEEP_ALIVE=-1`
+  does nothing while `KAI_BRAIN_KEEP_ALIVE` says `1h`. The two have to agree.
 - **Pay the load cost at startup**, not in the user's first question. See
   Preloading above.
 - **Do not build a router that swaps models per request.** The `model-stack.md`
-  Version 2 design would pay ~50 s per switch on this link.
+  Version 2 design would pay ~7 s per switch on this link, every switch,
+  forever.
 - **`KAI_BRAIN_TIMEOUT` defaults to 120 s** so a cold first request succeeds
   rather than timing out at some tidier-looking value like 30.
 

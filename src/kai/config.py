@@ -76,16 +76,19 @@ DEFAULT_BRAIN_RESERVE: Final[int] = 1024
 
 # How long the backend keeps the model in VRAM after a request.
 #
-# The single most expensive fact about this machine: the eGPU is on a PCIe 4.0
-# x2 link, so loading 9.5 GB of weights takes about 50 seconds, while
-# generation once loaded is unaffected at 75.6 tok/s. Residency is therefore
-# worth more than every sampling knob in this file combined. The server is
-# already started with OLLAMA_KEEP_ALIVE=1h; sending it per request as well
-# means the guarantee survives someone restarting the container without it.
+# The eGPU is on a PCIe 4.0 x2 link, so loading 9.5 GB of weights takes about
+# 7 seconds while generation once loaded is unaffected at 65.7 tok/s. Residency
+# is therefore worth more than every sampling knob in this file combined.
+#
+# Sending it per request as well as on the server means the guarantee survives
+# someone restarting the container without it - but note the override runs the
+# other way too. A per-request value wins, so this constant, not the server's
+# OLLAMA_KEEP_ALIVE, is what actually decides. deploy/ollama.yml asks for -1;
+# until this agrees, the model still expires after an hour.
 DEFAULT_BRAIN_KEEP_ALIVE: Final[str] = "1h"
 
-# Load the model at startup rather than on the first question. The 50 seconds
-# is paid either way - this decides whether Kai waits through it or the user
+# Load the model at startup rather than on the first question. The 7 seconds is
+# paid either way - this decides whether Kai waits through it or the user
 # does.
 DEFAULT_BRAIN_PRELOAD: Final[str] = "true"
 
