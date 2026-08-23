@@ -100,23 +100,28 @@ DEFAULT_BRAIN_KEEP_ALIVE: Final[str] = "-1"
 # does.
 DEFAULT_BRAIN_PRELOAD: Final[str] = "true"
 
-# The embedding model, for semantic memory recall. Empty means off.
+# The embedding model, for semantic memory recall. Empty turns it off.
 #
-# The VRAM half of that argument no longer holds. Measured on the host,
-# `embeddinggemma` costs 291 MiB resident beside qwen3:14b at 16384 context -
-# 10230 MiB becomes 10521 of 12288 - and language model throughput is unchanged
-# at 66.7 tok/s. It is close to free.
+# On by default, which it was not before, because the two objections both
+# answered. VRAM: measured on the host, `embeddinggemma` costs 291 MiB resident
+# beside qwen3:14b at 16384 context - 10230 MiB becomes 10521 of 12288 - and
+# language model throughput is unchanged at 66.7 tok/s. It is close to free.
 #
-# What keeps it off is the other half: the model must be pulled on the host
-# before the name means anything, and a default that assumes a download is a
-# default that is wrong on a fresh machine. Failure is soft either way - a
-# missing model logs a warning per call and recall falls back to keyword search
-# (Memory._vectors_for never raises) - but a warning on every question is not a
-# good greeting. Pull it, then set this:
+# The download: the model has to be pulled before the name means anything, and
+# a default that assumes one is wrong on a machine that has not. But the
+# failure is soft rather than fatal - Memory._vectors_for never raises, so a
+# missing model logs a warning and recall falls back to exactly the keyword
+# search it did before. Weighed against that, leaving it off costs every
+# deployment the feature in order to spare a hypothetical one a warning.
+#
+# The prerequisite, on a new host:
 #
 #     ollama pull embeddinggemma
-#     KAI_BRAIN_EMBED_MODEL=embeddinggemma
-DEFAULT_BRAIN_EMBED_MODEL: Final[str] = ""
+#
+# What it buys: "what graphics card do I have" finds "RTX 3080 eGPU on PCIe
+# x2". Those share no word, so no amount of BM25 tuning reaches it - see
+# docs/memory.md.
+DEFAULT_BRAIN_EMBED_MODEL: Final[str] = "embeddinggemma"
 
 # Loopback by default. The backend has no authentication, so binding it to a
 # routable address would expose an unauthenticated path to the model and, later,
@@ -213,6 +218,22 @@ def _optional_float(key: str, raw: str, *, low: float, high: float) -> float | N
     if not low <= value <= high:
         raise ConfigError(f"{key} must be between {low} and {high}, got {value}")
     return value
+
+
+def _embed_model(raw: str) -> str | None:
+    """Which model embeds memories, or None for keyword-only recall.
+
+    Needs its own reader rather than `... or None`, because `get()` treats an
+    empty value as absent and falls through to the default - which is now a
+    real model name. So an empty string cannot mean "off" any more, and
+    without a spelling that does, a default that is on could not be turned off
+    at all. `unset` follows KAI_BRAIN_THINK and KAI_BRAIN_KEEP_ALIVE.
+    """
+    if not raw:
+        return DEFAULT_BRAIN_EMBED_MODEL or None
+    if raw.lower() in ("unset", "none", "default"):
+        return None
+    return raw
 
 
 def _bool(key: str, raw: str) -> bool:
@@ -490,7 +511,7 @@ def load_config(
         timeout=timeout,
         think=think,
         generation=generation,
-        embed_model=get("KAI_BRAIN_EMBED_MODEL", DEFAULT_BRAIN_EMBED_MODEL) or None,
+        embed_model=_embed_model(get("KAI_BRAIN_EMBED_MODEL", "")),
     )
 
     raw_port = get("KAI_BACKEND_PORT", str(DEFAULT_BACKEND_PORT))

@@ -135,6 +135,32 @@ def test_sampling_settings_are_configurable() -> None:
     assert generation.seed == 7
 
 
+def test_semantic_recall_can_be_switched_off() -> None:
+    """`unset`, not empty.
+
+    `get()` treats an empty value as absent and falls through to the default,
+    which is a real model name now - so empty means on, and the off switch has
+    to be a word. Regression guard: a default that cannot be turned off is
+    worse than one that is merely wrong.
+    """
+    for word in ("unset", "none", "default", "UNSET"):
+        brain = load_config(
+            environ={"KAI_BRAIN_EMBED_MODEL": word}, env_file=Path("/nonexistent")
+        ).brain
+        assert brain.embed_model is None, word
+
+    empty = load_config(
+        environ={"KAI_BRAIN_EMBED_MODEL": ""}, env_file=Path("/nonexistent")
+    ).brain
+    assert empty.embed_model == "embeddinggemma"
+
+    named = load_config(
+        environ={"KAI_BRAIN_EMBED_MODEL": "mxbai-embed-large"},
+        env_file=Path("/nonexistent"),
+    ).brain
+    assert named.embed_model == "mxbai-embed-large"
+
+
 def test_keep_alive_can_be_left_to_the_server() -> None:
     assert _generation(KAI_BRAIN_KEEP_ALIVE="unset").keep_alive is None
 
@@ -180,11 +206,12 @@ def test_a_non_boolean_preload_is_refused() -> None:
         _generation(KAI_BRAIN_PRELOAD="maybe")
 
 
-def test_embeddings_are_off_by_default() -> None:
-    """It must be pulled on the host before it exists, and it costs VRAM on a
-    card that is already nearly full. Turning it on is a deliberate act."""
+def test_embeddings_are_on_by_default() -> None:
+    """Assumes `ollama pull embeddinggemma` on the host, which is safe to
+    assume because the failure is soft: a model that is not there logs a
+    warning and recall falls back to the keyword search it used before."""
     config = load_config(environ={}, env_file=Path("/nonexistent"))
-    assert config.brain.embed_model is None
+    assert config.brain.embed_model == "embeddinggemma"
 
 
 def test_the_embedding_model_is_configurable() -> None:

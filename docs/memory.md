@@ -80,17 +80,26 @@ keyword, and is answered from meaning and importance instead.
 ## Semantic recall
 
 With an embedding model configured, `context_for()` runs **both** engines and
-fuses them:
+fuses them. It is **on by default** (`embeddinggemma`), and the model must
+exist on the host first:
 
 ```bash
-KAI_BRAIN_EMBED_MODEL=embeddinggemma
+ollama pull embeddinggemma
 ```
 
-The model must exist on the host first — `ollama pull embeddinggemma` — and it
-is **off by default** — not for VRAM, which measured 291 MiB beside the
-language model with throughput unchanged, but because a default that assumes a
-download is wrong on a fresh machine
-of its 11.6 GB. With it unset, recall behaves exactly as it did before.
+Both objections to having it on answered. VRAM measured at 291 MiB beside the
+language model at 16384 context — 10230 MiB becomes 10521 of 12288 — with
+generation unchanged at 66.7 tok/s. And a default that assumes a download is
+only dangerous if the failure is hard; this one is soft, because
+`Memory._vectors_for` never raises. A model that is not there logs a warning
+and recall falls back to exactly the keyword search it did before.
+
+To turn it off, the word is `unset` rather than an empty value — empty reads as
+"not configured" and falls through to the default:
+
+```bash
+KAI_BRAIN_EMBED_MODEL=unset
+```
 
 **Why both.** The two engines fail in different ways. Keyword search cannot
 connect "what graphics card do I have" to "RTX 3080 eGPU"; vector search will
