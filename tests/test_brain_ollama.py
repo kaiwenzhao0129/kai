@@ -322,7 +322,7 @@ def test_warm_loads_the_model_without_generating() -> None:
     assert adapter.warm() is True
     assert seen["url"].endswith("/api/chat")
     assert seen["payload"]["messages"] == []
-    assert seen["payload"]["keep_alive"] == "1h"
+    assert seen["payload"]["keep_alive"] == "-1"
 
 
 def test_warm_loads_at_the_window_it_will_use() -> None:

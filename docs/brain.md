@@ -39,7 +39,7 @@ KAI_BRAIN_PROVIDER=echo      # no network, no GPU, deterministic
 | `KAI_BRAIN_THINK` | `false` | `true`, `false`, or `unset` — see below |
 | `KAI_BRAIN_CONTEXT` | `16384` | context window in tokens — see below |
 | `KAI_BRAIN_RESERVE` | `1024` | of that window, held back for the answer |
-| `KAI_BRAIN_KEEP_ALIVE` | `1h` | how long the model stays in VRAM; `unset` to defer to the server |
+| `KAI_BRAIN_KEEP_ALIVE` | `-1` | how long the model stays in VRAM; `-1` never unloads, `unset` defers to the server |
 | `KAI_BRAIN_PRELOAD` | `true` | load the model at startup rather than on the first question |
 | `KAI_BRAIN_MAX_TOKENS` | unset | cap on answer length |
 | `KAI_BRAIN_TEMPERATURE` | unset | 0–2 |
@@ -221,8 +221,9 @@ Consequences, which are design constraints rather than tuning notes:
 - **Keep models resident.** Every request sends `keep_alive` itself, so the
   guarantee survives someone restarting the container without the environment
   variable. Note the direction of that override: a per-request value *wins*
-  over the server's, so `deploy/ollama.yml` setting `OLLAMA_KEEP_ALIVE=-1`
-  does nothing while `KAI_BRAIN_KEEP_ALIVE` says `1h`. The two have to agree.
+  over the server's, so the two have to agree — both are now `-1`. A duration
+  was wrong for something ambient: an hour's lease expires overnight, which
+  makes the first question of the morning the one that waits.
 - **Pay the load cost at startup**, not in the user's first question. See
   Preloading above.
 - **Do not build a router that swaps models per request.** The `model-stack.md`

@@ -104,7 +104,7 @@ def test_the_context_window_has_a_deliberate_default() -> None:
 
 def test_residency_is_requested_by_default() -> None:
     """Reloading 9.5 GB across PCIe x2 costs about 50 s."""
-    assert _generation().keep_alive == "1h"
+    assert _generation().keep_alive == "-1"
 
 
 def test_sampling_is_left_to_the_model_by_default() -> None:
