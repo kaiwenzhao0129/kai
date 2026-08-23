@@ -119,10 +119,12 @@ class OllamaAdapter:
         timeout: float = 120.0,
         think: bool | None = False,
         generation: GenerationConfig | None = None,
+        embed_model: str | None = None,
         transport: Transport = _http_json,
         stream_transport: StreamTransport = _http_json_stream,
     ) -> None:
         self.model = model
+        self.embed_model = embed_model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.think = think
@@ -326,6 +328,56 @@ class OllamaAdapter:
         )
         return True
 
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """Turn text into vectors, using the embedding model.
+
+        A different model from the one that answers questions, and a small one
+        - a few hundred megabytes beside the chat model's 9.5 GB. It gets the
+        same `keep_alive`, because a model that is evicted between questions
+        would pay a load cost on a path the user is waiting on.
+
+        Batched in one request: Ollama accepts a list and returns a vector per
+        input, which is one round trip instead of one per memory. That matters
+        when backfilling a database written before embeddings existed.
+        """
+        if not self.embed_model:
+            raise BrainError("no embedding model configured; set KAI_BRAIN_EMBED_MODEL")
+        if not texts:
+            return []
+
+        payload: dict[str, Any] = {
+            "model": self.embed_model,
+            "input": list(texts),
+        }
+        if self.keep_alive is not None:
+            payload["keep_alive"] = self.keep_alive
+
+        try:
+            body = self._transport(f"{self.base_url}/api/embed", payload, self.timeout)
+        except TimeoutError as exc:
+            raise BrainTimeoutError(
+                f"{self.embed_model} did not respond within {self.timeout}s"
+            ) from exc
+        except urllib.error.HTTPError as exc:
+            detail = _read_error(exc)
+            if exc.code == 404:
+                raise ModelNotFoundError(
+                    f"Ollama has no model {self.embed_model!r}. "
+                    f"Pull it with: ollama pull {self.embed_model}"
+                ) from exc
+            raise BrainError(f"Ollama returned HTTP {exc.code}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise AdapterUnavailableError(
+                f"cannot reach Ollama at {self.base_url}: {exc.reason}"
+            ) from exc
+
+        vectors = _parse_embeddings(body)
+        if len(vectors) != len(texts):
+            raise BrainError(
+                f"asked {self.embed_model} for {len(texts)} vectors, got {len(vectors)}"
+            )
+        return vectors
+
     def available(self) -> bool:
         try:
             self._transport(f"{self.base_url}/api/version", None, 5.0)
@@ -341,6 +393,22 @@ class OllamaAdapter:
                 f"cannot list models at {self.base_url}: {exc}"
             ) from exc
         return [m["name"] for m in body.get("models", [])]
+
+
+def _parse_embeddings(body: dict[str, Any]) -> list[list[float]]:
+    """Read vectors out of an embed response.
+
+    `/api/embed` returns `embeddings`, a list of vectors. The older
+    `/api/embeddings` returned `embedding`, a single one - accepted here
+    because the cost of tolerating it is three lines, and the cost of not
+    doing is a confusing failure against an older server.
+    """
+    raw = body.get("embeddings")
+    if raw is None and isinstance(body.get("embedding"), list):
+        raw = [body["embedding"]]
+    if not isinstance(raw, list):
+        raise BrainError(f"embed response had no vectors: {str(body)[:200]}")
+    return [[float(value) for value in vector] for vector in raw]
 
 
 def _log_stream_stats(model: str, chunk: dict[str, Any]) -> None:

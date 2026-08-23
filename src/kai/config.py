@@ -80,6 +80,14 @@ DEFAULT_BRAIN_KEEP_ALIVE: Final[str] = "1h"
 # does.
 DEFAULT_BRAIN_PRELOAD: Final[str] = "true"
 
+# The embedding model, for semantic memory recall. Empty means off, and off is
+# the default for two reasons: it must be pulled on the host before it exists,
+# and it costs VRAM on a card that is already holding 10.8 GB of the 11.6 GB it
+# has. Turning it on is therefore a deliberate act with a `ollama pull` in front
+# of it - see docs/memory.md. With it unset, recall stays purely lexical, which
+# is exactly what it was before.
+DEFAULT_BRAIN_EMBED_MODEL: Final[str] = ""
+
 # Loopback by default. The backend has no authentication, so binding it to a
 # routable address would expose an unauthenticated path to the model and, later,
 # to the tool system. Changing this is a deliberate act.
@@ -248,6 +256,12 @@ class BrainConfig:
     generation: GenerationConfig = GenerationConfig()
     """Context window, residency and sampling. A frozen dataclass, so sharing
     one instance as the default is safe."""
+
+    embed_model: str | None = None
+    """Model used to turn text into vectors, or None for no embeddings at all.
+    A separate model from `model`: embedding and answering are different jobs
+    and the model that is good at one is not the model that is good at the
+    other."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,6 +460,7 @@ def load_config(
         timeout=timeout,
         think=think,
         generation=generation,
+        embed_model=get("KAI_BRAIN_EMBED_MODEL", DEFAULT_BRAIN_EMBED_MODEL) or None,
     )
 
     raw_port = get("KAI_BACKEND_PORT", str(DEFAULT_BACKEND_PORT))

@@ -46,6 +46,7 @@ KAI_BRAIN_PROVIDER=echo      # no network, no GPU, deterministic
 | `KAI_BRAIN_TOP_P` | unset | 0–1 |
 | `KAI_BRAIN_REPEAT_PENALTY` | unset | 0–2 |
 | `KAI_BRAIN_SEED` | unset | fixes output, for benchmarking |
+| `KAI_BRAIN_EMBED_MODEL` | unset | model for semantic memory recall — see below |
 
 The sampling four are unset on purpose. Qwen ships tuned values in its
 Modelfile, and a default here would silently override them — so `None` means
@@ -104,6 +105,25 @@ Trimming happens in `complete()` and `complete_stream()` rather than in
 through. The agent loop assembles its own conversation and appends up to 4000
 characters of tool output per iteration — the largest single source of overflow
 in the codebase, and one that message assembly never sees.
+
+## Embeddings
+
+`brain.embed(texts)` turns text into vectors, using a **separate, small model**
+from the one that answers questions — embedding and answering are different
+jobs, and the model good at one is not the model good at the other. It is off
+until `KAI_BRAIN_EMBED_MODEL` names a model that has been pulled on the host.
+
+It lives here for the same reason everything else does: the brain is the only
+module allowed to talk to a model. Memory is the consumer, and receives this as
+a plain callable — the same arrangement as the summariser — so memory never
+learns that a model exists. What memory does with the vectors is
+`docs/memory.md`.
+
+Requests are batched (Ollama takes a list and returns a vector per input), which
+is what makes backfilling a database of memories one round trip rather than
+hundreds. The embedding model gets the same `keep_alive` as the chat model,
+since a model evicted between questions would pay a load cost on a path the user
+is waiting on.
 
 ## Preloading
 

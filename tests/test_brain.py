@@ -206,3 +206,42 @@ def test_from_config_gives_the_brain_a_budget() -> None:
         load_config(environ={"KAI_BRAIN_PROVIDER": "echo", "KAI_BRAIN_CONTEXT": "4096"})
     )
     assert brain.budget.context_tokens == 4096
+
+
+# --- embeddings --------------------------------------------------------------
+
+
+def test_a_brain_without_an_embedding_model_says_so(adapter) -> None:
+    assert Brain(adapter, system_prompt="S").supports_embedding() is False
+
+
+def test_embedding_without_a_model_is_a_clear_error(adapter) -> None:
+    with pytest.raises(BrainError, match="no embedding model"):
+        Brain(adapter, system_prompt="S").embed(["hi"])
+
+
+def _embedding_adapter(adapter):
+    adapter.embed_model = "embed-model"
+    adapter.embed = lambda texts: [[0.1, 0.2] for _ in texts]
+    return adapter
+
+
+def test_a_brain_with_an_embedding_model_can_embed(adapter) -> None:
+    brain = Brain(_embedding_adapter(adapter), system_prompt="S")
+    assert brain.supports_embedding() is True
+    assert brain.embed(["one", "two"]) == [[0.1, 0.2], [0.1, 0.2]]
+
+
+def test_the_embedding_model_is_visible_to_memory(adapter) -> None:
+    """Memory records it so it can tell when the model changed and its stored
+    vectors are no longer comparable."""
+    brain = Brain(_embedding_adapter(adapter), system_prompt="S")
+    assert brain.embed_model == "embed-model"
+
+
+def test_an_adapter_that_can_embed_but_has_no_model_reports_false(adapter) -> None:
+    """Two conditions, not one — otherwise every caller discovers the missing
+    configuration by exception."""
+    adapter.embed = lambda texts: []
+    adapter.embed_model = None
+    assert Brain(adapter, system_prompt="S").supports_embedding() is False

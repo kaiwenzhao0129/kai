@@ -172,3 +172,28 @@ def test_a_non_numeric_temperature_is_refused() -> None:
 def test_a_non_boolean_preload_is_refused() -> None:
     with pytest.raises(ConfigError, match="must be true or false"):
         _generation(KAI_BRAIN_PRELOAD="maybe")
+
+
+def test_embeddings_are_off_by_default() -> None:
+    """It must be pulled on the host before it exists, and it costs VRAM on a
+    card that is already nearly full. Turning it on is a deliberate act."""
+    config = load_config(environ={}, env_file=Path("/nonexistent"))
+    assert config.brain.embed_model is None
+
+
+def test_the_embedding_model_is_configurable() -> None:
+    config = load_config(
+        environ={"KAI_BRAIN_EMBED_MODEL": "embeddinggemma"},
+        env_file=Path("/nonexistent"),
+    )
+    assert config.brain.embed_model == "embeddinggemma"
+
+
+def test_the_embedding_model_reaches_the_adapter() -> None:
+    from kai.brain.adapters import build_adapter
+
+    config = load_config(
+        environ={"KAI_BRAIN_EMBED_MODEL": "embeddinggemma"},
+        env_file=Path("/nonexistent"),
+    )
+    assert build_adapter(config.brain).embed_model == "embeddinggemma"
