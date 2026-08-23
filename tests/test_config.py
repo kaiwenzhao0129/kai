@@ -92,8 +92,14 @@ def _generation(**environ):
 
 def test_the_context_window_has_a_deliberate_default() -> None:
     """Not Ollama's, which is small enough to silently drop the system prompt
-    once memory and history are spliced in."""
-    assert _generation().context_tokens == 8192
+    once memory and history are spliced in.
+
+    16384 is bounded by VRAM rather than by the model, which handles 40960, and
+    it only holds with a quantized KV cache on the server - measured on the
+    host, 16384 runs at 65.7 tok/s with q8_0 and 15.1 tok/s without, because
+    the card runs out of room and spills across a PCIe x2 link. See the
+    comment on DEFAULT_BRAIN_CONTEXT before changing this number."""
+    assert _generation().context_tokens == 16384
 
 
 def test_residency_is_requested_by_default() -> None:

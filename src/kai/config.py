@@ -50,16 +50,25 @@ DEFAULT_BRAIN_THINK: Final[str] = "false"
 # default quietly costs Kai its personality in exactly the long conversations
 # where personality matters most.
 #
-# It is not free. The KV cache for qwen3:14b (40 layers, 8 KV heads, head
-# dimension 128, fp16) costs about 160 KB per token, so 8192 tokens is roughly
-# 1.3 GB of VRAM on top of the model's 9.5 GB - which fits the RTX 3080's
-# 11.6 GB, and not much more would. Calculated from the architecture, not
-# measured: verify with `nvidia-smi` on the host before raising it.
+# 16384 depends on the server running a quantized KV cache. Measured on this
+# host (RTX 3080, 12 GB, qwen3:14b Q4_K_M), generating 230 tokens:
 #
-# Halve that cost instead of shortening the window by running the server with
-# OLLAMA_KV_CACHE_TYPE=q8_0, which quantizes the cache rather than the
-# conversation.
-DEFAULT_BRAIN_CONTEXT: Final[int] = 8192
+#                  fp16 KV cache          q8_0 KV cache + flash attention
+#   num_ctx=8192   68.5 tok/s  10142 MiB  65.3 tok/s   9544 MiB
+#   num_ctx=16384  15.1 tok/s  10918 MiB  65.7 tok/s  10232 MiB
+#   num_ctx=32768  -                      10.2 tok/s  10898 MiB
+#
+# The collapse to 15 tok/s is not gradual degradation, it is the card running
+# out of room and spilling to the host - and on a PCIe x2 link, spilling is
+# ruinous. So the window is bounded by VRAM rather than by the model, which
+# handles 40960. Quantizing the cache roughly halves its cost (157 KB/token
+# measured at fp16, 86 KB/token at q8_0) and is what moves 16384 from
+# unusable to free. 32768 does not fit at either setting.
+#
+# Run the server with OLLAMA_FLASH_ATTENTION=1 and OLLAMA_KV_CACHE_TYPE=q8_0
+# before raising this. Without them, 16384 is a 4x slowdown rather than a
+# larger window, and the failure is silent - a Kai that is simply slow.
+DEFAULT_BRAIN_CONTEXT: Final[int] = 16384
 
 # Held back from the window for the answer. The window holds the prompt and the
 # completion together, so a prompt allowed to fill it leaves no room to reply.
