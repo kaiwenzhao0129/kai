@@ -80,17 +80,57 @@ keyword, and is answered from meaning and importance instead.
 ## Semantic recall
 
 With an embedding model configured, `context_for()` runs **both** engines and
-fuses them:
+fuses them. It is **on by default** (`embeddinggemma`), and the model must
+exist on the host first:
 
 ```bash
-KAI_BRAIN_EMBED_MODEL=embeddinggemma
+ollama pull embeddinggemma
 ```
 
-The model must exist on the host first — `ollama pull embeddinggemma` — and it
-is **off by default** — not for VRAM, which measured 291 MiB beside the
-language model with throughput unchanged, but because a default that assumes a
-download is wrong on a fresh machine
-of its 11.6 GB. With it unset, recall behaves exactly as it did before.
+Both objections to having it on answered. VRAM measured at 291 MiB beside the
+language model at 16384 context — 10230 MiB becomes 10521 of 12288 — with
+generation unchanged at 66.7 tok/s. And a default that assumes a download is
+only dangerous if the failure is hard; this one is soft, because
+`Memory._vectors_for` never raises. A model that is not there logs a warning
+and recall falls back to exactly the keyword search it did before.
+
+To turn it off, the word is `unset` rather than an empty value — empty reads as
+"not configured" and falls through to the default:
+
+```bash
+KAI_BRAIN_EMBED_MODEL=unset
+```
+
+**Task prompts.** Asymmetric embedding models are trained on prefixed text and
+are measurably worse without it, so `PROMPT_SCHEMES` carries the prefix pair for
+each model family — a query prompt and a document prompt. Measured on the host
+with `embeddinggemma`, embedding "what graphics card do I have" against four
+stored memories:
+
+| Memory | raw | prefixed |
+|---|---|---|
+| **RTX 3080 eGPU on PCIe x2** | **0.5046** | **0.3800** |
+| Kai runs on a Minisforum Venus box | 0.3535 | 0.1764 |
+| I prefer short answers | 0.3728 | 0.1007 |
+| the deploy script refuses a dirty checkout | 0.3060 | 0.0617 |
+
+The right memory wins either way, so this is not a correctness fix — fusion is
+by rank, and rank one is rank one. What changes is everything below it. Raw, the
+three wrong answers sit in a 0.31–0.37 band, and an unrelated *preference*
+outranks a topical memory about the very machine being asked about. Prefixed,
+they spread from 0.06 to 0.18. Recall returns five memories, not one, so the
+composition of the other four is most of what the model actually reads.
+
+A model that is not in the table gets no prompts — correct for symmetric models,
+and neutral for an asymmetric one nobody has characterised. Guessing a prefix
+would be worse than sending none.
+
+The scheme is part of the vector space identity (`embeddinggemma#gemma`), because
+the same model with and without prompts produces two different spaces and a
+similarity between them is a meaningless number that would still sort. That is
+also what makes editing `PROMPT_SCHEMES` safe: the old vectors stop matching,
+`unvectorised()` returns them, and `index()` re-embeds — the same backfill that
+turning embeddings on uses.
 
 **Why both.** The two engines fail in different ways. Keyword search cannot
 connect "what graphics card do I have" to "RTX 3080 eGPU"; vector search will

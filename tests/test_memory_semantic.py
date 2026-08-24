@@ -114,7 +114,7 @@ def test_the_wrong_topic_is_not_recalled_first(semantic_memory) -> None:
 
 def test_storing_a_memory_embeds_it(semantic_memory) -> None:
     record = semantic_memory.store("RTX 3080 eGPU on a PCIe x2 link")
-    stored = dict(semantic_memory._store.vectors("fake-embed"))
+    stored = dict(semantic_memory._store.vectors(semantic_memory._vector_space))
     assert record.id in stored
 
 
@@ -271,3 +271,80 @@ def test_unrelated_memories_are_not_semantic_results(semantic_memory) -> None:
 def test_related_memories_are_semantic_results(semantic_memory) -> None:
     record = semantic_memory.store("Flight to Tokyo leaves from the airport")
     assert semantic_memory._semantic_ids("which trip did I book", 10) == [record.id]
+
+
+# -- task prompts -------------------------------------------------------------
+
+
+def _recording_embedder():
+    """An embedder that remembers exactly what text it was handed."""
+    seen: list[str] = []
+
+    def embed(texts: Sequence[str]) -> list[list[float]]:
+        seen.extend(texts)
+        return [[1.0, 0.0, 0.0] for _ in texts]
+
+    return seen, embed
+
+
+def test_an_asymmetric_model_gets_its_task_prompts() -> None:
+    """A document is embedded as a document and a query as a query.
+
+    Asymmetric models are trained on prefixed text. Getting this backwards is
+    not an error anything can catch — the vectors come back the right shape and
+    merely mean less — which is why the task is a required argument rather than
+    a defaulted one.
+    """
+    seen, embed = _recording_embedder()
+    memory = Memory(Store(":memory:"), embedder=embed, embed_model="embeddinggemma")
+    memory.store("RTX 3080 eGPU on a PCIe x2 link")
+    memory.context_for("what graphics card do I have")
+
+    documents = [t for t in seen if t.startswith("title: none | text: ")]
+    queries = [t for t in seen if t.startswith("task: search result | query: ")]
+    assert documents and queries
+    assert "RTX 3080" in documents[0]
+    assert "what graphics card" in queries[0]
+    memory.close()
+
+
+def test_an_unlisted_model_is_left_alone() -> None:
+    """No prompts is right for a symmetric model and neutral for an unknown
+    one. Guessing a prefix would be worse than sending none."""
+    seen, embed = _recording_embedder()
+    memory = Memory(Store(":memory:"), embedder=embed, embed_model="something-new")
+    memory.store("RTX 3080 eGPU on a PCIe x2 link")
+    assert seen == ["RTX 3080 eGPU on a PCIe x2 link"]
+    memory.close()
+
+
+def test_the_prompt_scheme_is_part_of_the_vector_space() -> None:
+    """The same model with and without prompts makes two different spaces.
+
+    Comparing across them yields a meaningless number that would still sort, so
+    the scheme belongs in the identity — which is also what makes a change to
+    PROMPT_SCHEMES re-embed rather than silently degrade.
+    """
+    prompted = Memory(
+        Store(":memory:"), embedder=fake_embed, embed_model="embeddinggemma"
+    )
+    raw = Memory(Store(":memory:"), embedder=fake_embed, embed_model="something-new")
+    assert prompted._vector_space == "embeddinggemma#gemma"
+    assert raw._vector_space == "something-new#raw"
+    prompted.close()
+    raw.close()
+
+
+def test_changing_the_scheme_invalidates_stored_vectors() -> None:
+    """Not a migration: the vectors simply stop matching and index() refills."""
+    store = Store(":memory:")
+    before = Memory(store, embedder=fake_embed, embed_model="something-new")
+    record = before.store("RTX 3080 eGPU on a PCIe x2 link")
+    assert dict(store.vectors(before._vector_space))
+
+    after = Memory(store, embedder=fake_embed, embed_model="embeddinggemma")
+    assert not dict(store.vectors(after._vector_space))
+    assert [r.id for r in store.unvectorised(after._vector_space, 10)] == [record.id]
+    assert after.index() == 1
+    assert dict(store.vectors(after._vector_space))
+    after.close()

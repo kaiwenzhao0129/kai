@@ -46,7 +46,7 @@ KAI_BRAIN_PROVIDER=echo      # no network, no GPU, deterministic
 | `KAI_BRAIN_TOP_P` | unset | 0–1 |
 | `KAI_BRAIN_REPEAT_PENALTY` | unset | 0–2 |
 | `KAI_BRAIN_SEED` | unset | fixes output, for benchmarking |
-| `KAI_BRAIN_EMBED_MODEL` | unset | model for semantic memory recall — see below |
+| `KAI_BRAIN_EMBED_MODEL` | `embeddinggemma` | model for semantic memory recall; `unset` disables — see below |
 
 The sampling four are unset on purpose. Qwen ships tuned values in its
 Modelfile, and a default here would silently override them — so `None` means
