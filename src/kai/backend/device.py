@@ -1,0 +1,253 @@
+"""What the device is doing, and who is allowed to say so.
+
+A companion device with no visible state is unusable: you cannot tell whether
+it is listening, thinking, or broken (`docs/companion-device.md`). Every design
+for the physical device answers that the same way — an LED that changes, a head
+that turns, an avatar whose gaze follows you — and those are three renderings of
+one fact rather than three features.
+
+This module is that one fact. It holds what the device is currently doing and
+lets anything subscribe to changes.
+
+## Why it lives in the backend rather than in a module
+
+Modules own domain logic and the backend composes them (`docs/architecture.md`).
+Device state is not domain logic - it is ephemeral, in-memory, and exists only
+to be fanned out. It also has to be *one* object shared by every connection,
+which is what `app.state` is for.
+
+## Why it is not persisted
+
+Device state describes the present tense. After a restart the honest answer is
+`idle`, because nothing is listening and nothing is being said, and a value
+recovered from disk would be a claim about a world that no longer exists. This
+is the opposite of memory, which exists precisely to survive restarts.
+
+## One writer per field, no transactions
+
+There is exactly one device, so contention is not a real problem: the face
+tracker owns `gaze`, the voice loop owns `state`, the brain owns `emotion`.
+Updates are partial for that reason - a face tracker should not have to know
+what an emotion is in order to report where you are looking.
+
+## The consumers must not diverge
+
+The avatar renderer and the ESP32 driving servos and LEDs both read from here,
+and the whole point is that they agree: if the head turns right, the gaze goes
+right and the light shifts with it. Three components rendering the same state
+reads as one creature; three components each deciding for themselves reads as a
+box of parts. That is why this is a bus and not a set of endpoints.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import threading
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
+from typing import Any, Final, Literal
+
+from kai.logging import get_logger
+
+log = get_logger(__name__)
+
+Activity = Literal["idle", "listening", "thinking", "speaking"]
+Emotion = Literal["neutral", "happy", "sad", "angry", "relaxed", "surprised"]
+
+ACTIVITIES: Final[frozenset[str]] = frozenset(
+    {"idle", "listening", "thinking", "speaking"}
+)
+
+EMOTIONS: Final[frozenset[str]] = frozenset(
+    {"neutral", "happy", "sad", "angry", "relaxed", "surprised"}
+)
+"""The VRM standard expression presets, which is not a coincidence.
+
+Taking the format's vocabulary rather than inventing one means an avatar can map
+an emotion to a blendshape without a translation table, and a model downloaded
+from anywhere already speaks it. A richer set would have to be invented, agreed,
+and then implemented twice.
+"""
+
+HEARTBEAT_SECONDS: Final[float] = 15.0
+"""How long a subscriber waits before being sent a comment frame.
+
+Not a poll. A subscriber is woken the instant anything changes; this only fires
+when nothing has, and exists so that a dead connection is discovered by the
+write failing rather than by a stream that is silent forever and
+indistinguishable from a device that is simply calm.
+"""
+
+QUEUE_DEPTH: Final[int] = 32
+"""How far behind a subscriber may fall before it starts losing frames.
+
+Deep enough that no realistic burst reaches it, and bounded because an
+unbounded queue behind a stalled reader is a memory leak with a slow fuse. On
+overflow the *oldest* frame is dropped rather than the newest: this is state,
+not events, so the freshest value is the one that matters and a subscriber that
+missed an intermediate pose has lost nothing it needed. `revision` tells it a
+gap happened if it cares.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceState:
+    """What the device is doing right now."""
+
+    activity: Activity = "idle"
+    emotion: Emotion = "neutral"
+
+    yaw: float = 0.0
+    """Where the device is looking, left-negative, in radians."""
+
+    pitch: float = 0.0
+    """Where the device is looking, down-negative, in radians."""
+
+    revision: int = 0
+    """Bumped on every accepted change.
+
+    A client that reconnects can tell whether it missed anything, and a test can
+    assert that a no-op update did not wake every subscriber.
+    """
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "activity": self.activity,
+            "emotion": self.emotion,
+            "gaze": {"yaw": self.yaw, "pitch": self.pitch},
+            "revision": self.revision,
+        }
+
+
+class Device:
+    """The current device state, and a way to watch it change.
+
+    State is guarded by a plain lock because writers are sync route handlers on
+    a threadpool. Subscribers are asynchronous and each hold a queue, which is
+    the part that matters: an earlier version blocked a worker thread for the
+    life of every connection, and enough subscribers would have exhausted the
+    pool and stopped the backend answering anything at all. A bus whose failure
+    mode is "the whole service hangs" is the wrong bus.
+    """
+
+    def __init__(self, state: DeviceState | None = None) -> None:
+        self._state = state if state is not None else DeviceState()
+        self._lock = threading.Lock()
+        self._subscribers: set[
+            tuple[asyncio.AbstractEventLoop, asyncio.Queue[DeviceState]]
+        ] = set()
+
+    @property
+    def state(self) -> DeviceState:
+        """The current state. Cheap, and safe to call from anywhere."""
+        with self._lock:
+            return self._state
+
+    @property
+    def subscriber_count(self) -> int:
+        """How many streams are open. For tests and `/system`."""
+        with self._lock:
+            return len(self._subscribers)
+
+    def update(
+        self,
+        *,
+        activity: str | None = None,
+        emotion: str | None = None,
+        yaw: float | None = None,
+        pitch: float | None = None,
+    ) -> DeviceState:
+        """Change some fields and notify every subscriber. Returns the new state.
+
+        Partial by design: a face tracker reports gaze without knowing what an
+        emotion is. `None` means "leave this alone", which is why gaze cannot be
+        cleared - there is no such thing as looking nowhere, only looking ahead.
+
+        A change that changes nothing does not bump the revision and notifies
+        no one. Face tracking runs at 30 fps and is mostly still, so without
+        that this would push thirty identical frames a second at every
+        connected renderer.
+
+        Safe to call from any thread. Delivery hops onto each subscriber's own
+        event loop, so a sync route handler can call this without knowing that
+        the readers are asynchronous.
+        """
+        if activity is not None and activity not in ACTIVITIES:
+            raise ValueError(f"activity must be one of {sorted(ACTIVITIES)}")
+        if emotion is not None and emotion not in EMOTIONS:
+            raise ValueError(f"emotion must be one of {sorted(EMOTIONS)}")
+
+        with self._lock:
+            changes: dict[str, Any] = {}
+            if activity is not None and activity != self._state.activity:
+                changes["activity"] = activity
+            if emotion is not None and emotion != self._state.emotion:
+                changes["emotion"] = emotion
+            if yaw is not None and yaw != self._state.yaw:
+                changes["yaw"] = yaw
+            if pitch is not None and pitch != self._state.pitch:
+                changes["pitch"] = pitch
+
+            if not changes:
+                return self._state
+
+            self._state = replace(
+                self._state, revision=self._state.revision + 1, **changes
+            )
+            current = self._state
+            listeners = list(self._subscribers)
+
+        for loop, queue in listeners:
+            loop.call_soon_threadsafe(_offer, queue, current)
+        return current
+
+    async def subscribe(
+        self, *, heartbeat: float = HEARTBEAT_SECONDS
+    ) -> AsyncIterator[DeviceState | None]:
+        """Yield the current state, then every change to it.
+
+        The first yield is the state as it is now, not the next change. A
+        renderer that connects mid-conversation must not sit blank waiting for
+        something to happen - it has a face to draw immediately.
+
+        `None` is yielded when `heartbeat` seconds pass with no change, so the
+        caller can write something and discover whether the client is still
+        there.
+        """
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[DeviceState] = asyncio.Queue(maxsize=QUEUE_DEPTH)
+        entry = (loop, queue)
+
+        with self._lock:
+            self._subscribers.add(entry)
+            current = self._state
+
+        try:
+            yield current
+            while True:
+                try:
+                    yield await asyncio.wait_for(queue.get(), timeout=heartbeat)
+                except TimeoutError:
+                    yield None
+        finally:
+            with self._lock:
+                self._subscribers.discard(entry)
+
+
+def _offer(queue: asyncio.Queue[DeviceState], state: DeviceState) -> None:
+    """Put a state on a queue, dropping the oldest frame if it is full.
+
+    Runs on the subscriber's event loop. Never raises: a reader that has stalled
+    is a reason to lose one stale pose, not a reason to fail the writer that was
+    only reporting where somebody is looking.
+    """
+    try:
+        queue.put_nowait(state)
+    except asyncio.QueueFull:
+        with contextlib.suppress(asyncio.QueueEmpty):
+            queue.get_nowait()
+        try:
+            queue.put_nowait(state)
+        except asyncio.QueueFull:  # pragma: no cover - refilled in between
+            log.warning("device subscriber is not keeping up; dropped a frame")

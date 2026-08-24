@@ -269,3 +269,36 @@ class ErrorResponse(BaseModel):
     error: str
     detail: str
     hint: str | None = None
+
+
+class Gaze(BaseModel):
+    """Where the device is looking, in radians."""
+
+    yaw: float
+    pitch: float
+
+
+class DeviceStateResponse(BaseModel):
+    """What the device is doing right now."""
+
+    activity: str
+    emotion: str
+    gaze: Gaze
+    revision: int
+    """Bumped on every accepted change, so a client that reconnects can tell
+    whether it missed anything."""
+
+
+class DeviceUpdate(BaseModel):
+    """A partial change to the device state.
+
+    Every field is optional because the writers are partial: the face tracker
+    reports gaze and knows nothing about emotion, the voice loop reports that it
+    started listening and knows nothing about gaze. `None` means "leave this
+    alone" rather than "clear it" - there is no such thing as looking nowhere.
+    """
+
+    activity: str | None = None
+    emotion: str | None = None
+    yaw: Annotated[float | None, Field(default=None, ge=-3.15, le=3.15)]
+    pitch: Annotated[float | None, Field(default=None, ge=-3.15, le=3.15)]
