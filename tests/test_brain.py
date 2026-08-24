@@ -49,6 +49,40 @@ def test_system_prompt_can_be_overridden() -> None:
     assert messages[0].content == "be terse"
 
 
+def test_context_sits_between_the_history_and_the_question() -> None:
+    """Per-question material goes last, so message[0] stays byte-stable.
+
+    The server's KV cache is reused for the longest common prefix of
+    consecutive requests. Anything that varies per turn must therefore sit
+    behind everything that does not.
+    """
+    brain = _brain()
+    history = [
+        Message(role="user", content="first"),
+        Message(role="assistant", content="answer"),
+    ]
+    messages = brain.build_messages(
+        "second", system="be terse", history=history, context="you remember X"
+    )
+    assert [m.role for m in messages] == [
+        "system",
+        "user",
+        "assistant",
+        "system",
+        "user",
+    ]
+    assert messages[0].content == "be terse"
+    assert messages[-2].content == "you remember X"
+    assert messages[-1].content == "second"
+
+
+def test_no_context_means_no_extra_message() -> None:
+    brain = _brain()
+    assert len(brain.build_messages("hi", system="s")) == 2
+    assert len(brain.build_messages("hi", system="s", context="")) == 2
+    assert len(brain.build_messages("hi", system="s", context=None)) == 2
+
+
 def test_empty_system_prompt_is_omitted() -> None:
     brain = Brain(EchoAdapter(), system_prompt="")
     assert [m.role for m in brain.build_messages("hi")] == ["user"]

@@ -207,11 +207,17 @@ class OllamaAdapter:
         eval_ns = body.get("eval_duration")
         duration = eval_ns / 1e9 if eval_ns else elapsed
 
+        prompt_ns = body.get("prompt_eval_duration")
+        prompt_duration = prompt_ns / 1e9 if prompt_ns else None
+
         log.debug(
-            "ollama completion: model=%s tokens=%s duration=%.2fs",
+            "ollama completion: model=%s tokens=%s duration=%.2fs "
+            "prompt_tokens=%s prompt_duration=%s",
             self.model,
             tokens,
             duration,
+            body.get("prompt_eval_count"),
+            f"{prompt_duration:.2f}s" if prompt_duration else "n/a",
         )
         return Completion(
             text=text,
@@ -219,6 +225,7 @@ class OllamaAdapter:
             tokens=tokens,
             duration_s=duration,
             prompt_tokens=body.get("prompt_eval_count"),
+            prompt_duration_s=prompt_duration,
             tool_calls=_parse_tool_calls(body),
             raw=body,
         )
@@ -418,11 +425,14 @@ def _log_stream_stats(model: str, chunk: dict[str, Any]) -> None:
     if not tokens or not eval_ns:
         return
     duration = eval_ns / 1e9
+    prompt_ns = chunk.get("prompt_eval_duration")
     log.info(
-        "ollama stream: model=%s tokens=%s prompt_tokens=%s (%.1f tok/s)",
+        "ollama stream: model=%s tokens=%s prompt_tokens=%s prompt_eval=%s "
+        "(%.1f tok/s)",
         model,
         tokens,
         chunk.get("prompt_eval_count"),
+        f"{prompt_ns / 1e9:.2f}s" if prompt_ns else "n/a",
         tokens / duration,
     )
 

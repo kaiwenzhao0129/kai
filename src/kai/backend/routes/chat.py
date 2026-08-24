@@ -71,20 +71,24 @@ def _prepare(
         history = [Message(role=t.role, content=t.content) for t in request.history]
 
     recalled = 0
+    context = None
     system = request.system
     if request.recall:
         records = memory.context_for(request.prompt, limit=RECALL_LIMIT)
         recalled = len(records)
         if records:
             remembered = "\n".join(f"- ({r.kind.value}) {r.content}" for r in records)
-            base = system if system is not None else _base_prompt(brain, personality)
-            system = f"{base}\n\n{MEMORY_PREAMBLE}{remembered}"
+            # Deliberately not folded into the system prompt: recall varies per
+            # question, and anything that varies must sit behind everything
+            # stable or it invalidates the server's KV cache every turn. See
+            # Brain.build_messages().
+            context = f"{MEMORY_PREAMBLE}{remembered}"
 
     if system is None:
         system = _base_prompt(brain, personality)
 
     return brain.build_messages(
-        request.prompt, system=system, history=history
+        request.prompt, system=system, history=history, context=context
     ), recalled
 
 

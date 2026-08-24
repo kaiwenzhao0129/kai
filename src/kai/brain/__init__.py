@@ -213,13 +213,36 @@ class Brain:
         *,
         system: str | None = None,
         history: Sequence[Message] = (),
+        context: str | None = None,
     ) -> list[Message]:
-        """Assemble the message list sent to the model."""
+        """Assemble the message list sent to the model.
+
+        `context` is per-question material - recalled memories, retrieved
+        documents - and it goes last, between the history and the question,
+        rather than being folded into the system prompt.
+
+        That position is a performance decision rather than a stylistic one.
+        Ollama reuses the KV cache only for the longest common *prefix* of
+        consecutive requests. The system prompt and the history are stable from
+        one turn to the next, so they stay cached; anything that changes every
+        turn placed in front of them invalidates everything behind it and
+        forces the whole prompt to be evaluated again. Recall returns different
+        memories for every question, so folding it into message[0] means paying
+        full prompt evaluation on every turn of every conversation - which
+        grows with the conversation, exactly when it hurts most.
+
+        Keeping it a separate system message, rather than appending it to the
+        user's text, also preserves the boundary between what the user said and
+        what was retrieved on their behalf - the same reason tool output is
+        framed as data (`kai/backend/agent.py`).
+        """
         system_content = system if system is not None else self._system_prompt
         messages: list[Message] = []
         if system_content:
             messages.append(Message(role="system", content=system_content))
         messages.extend(history)
+        if context:
+            messages.append(Message(role="system", content=context))
         messages.append(Message(role="user", content=prompt))
         return messages
 

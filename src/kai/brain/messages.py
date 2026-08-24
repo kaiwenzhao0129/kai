@@ -67,6 +67,15 @@ class Completion:
     would mean shipping a tokenizer (see `kai.brain.budget`). This is the
     ground truth coming back, which is what makes the estimate auditable
     instead of merely plausible."""
+    prompt_duration_s: float | None = None
+    """How long the backend spent evaluating the prompt, before generating.
+
+    Separate from `duration_s`, which times generation only. This is the number
+    that shows whether the server reused its KV cache: on a cache hit it only
+    evaluates the tokens that are actually new, so a long conversation whose
+    prefix is stable costs about the same here as a short one. A value that
+    climbs with conversation length means something in front of the prompt is
+    changing every turn - see `Brain.build_messages`."""
     tool_calls: tuple[ToolCall, ...] = ()
     """Tools the model asked for. Empty for an ordinary answer."""
     raw: Mapping[str, Any] = field(default_factory=dict)

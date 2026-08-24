@@ -75,10 +75,14 @@ def test_long_term_memories_are_put_in_front_of_the_model(client, adapter) -> No
     body = client.post("/chat", json={"prompt": "explain PCIe"}).json()
 
     assert body["recalled"] == 1
-    system = adapter.seen[-1][0]
-    assert system.role == "system"
-    assert "Prefers concise answers" in system.content
-    assert "(preference)" in system.content
+    messages = adapter.seen[-1]
+    # Last thing before the question, so the model reads it as present context
+    # rather than as part of its standing instructions.
+    recalled = messages[-2]
+    assert recalled.role == "system"
+    assert "Prefers concise answers" in recalled.content
+    assert "(preference)" in recalled.content
+    assert messages[-1].role == "user"
 
 
 def test_recall_can_be_switched_off(client, adapter) -> None:
@@ -91,12 +95,39 @@ def test_recall_can_be_switched_off(client, adapter) -> None:
     assert "Prefers concise" not in adapter.seen[-1][0].content
 
 
-def test_recall_extends_rather_than_replaces_the_system_prompt(client, adapter) -> None:
+def test_recall_never_enters_the_system_prompt(client, adapter) -> None:
+    """Recall reaches the model without touching message[0].
+
+    Position is a performance guarantee, not a style choice. Ollama reuses its
+    KV cache only for the longest common prefix of consecutive requests, and
+    recall returns different memories for every question. Folded into the
+    system prompt it would move the divergence point to the very front of the
+    conversation, forcing a full prompt re-evaluation on every single turn -
+    a cost that grows with the conversation. Keeping message[0] byte-identical
+    is what lets the stable part stay cached.
+    """
     client.post("/memory/store", json={"content": "Lives in California"})
     client.post("/chat", json={"prompt": "hi", "system": "Be terse."})
-    system = adapter.seen[-1][0].content
-    assert system.startswith("Be terse.")
-    assert "Lives in California" in system
+
+    messages = adapter.seen[-1]
+    assert messages[0].content == "Be terse."
+    assert "Lives in California" in messages[-2].content
+
+
+def test_the_system_prompt_is_identical_across_turns(client, adapter) -> None:
+    """The regression guard for the test above.
+
+    Without this, folding recall back into message[0] passes every other test
+    in this file - the memories still reach the model, just from a position
+    that costs a full prompt evaluation per turn.
+    """
+    client.post("/memory/store", json={"content": "Lives in California"})
+    client.post("/chat", json={"prompt": "where am I?"})
+    client.post("/chat", json={"prompt": "something else entirely"})
+
+    first, second = adapter.seen[-2][0], adapter.seen[-1][0]
+    assert first.role == second.role == "system"
+    assert first.content == second.content
 
 
 def test_no_memories_means_no_preamble(client, adapter) -> None:

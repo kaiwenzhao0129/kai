@@ -246,7 +246,7 @@ def test_sampling_options_are_sent_when_set() -> None:
         transport=transport,
     )
     options = _seen_payload(adapter, seen)["options"]
-    assert options == {"num_ctx": 8192, "temperature": 0.4, "top_p": 0.9, "seed": 7}
+    assert options == {"num_ctx": 16384, "temperature": 0.4, "top_p": 0.9, "seed": 7}
 
 
 def test_reserve_tokens_are_not_sent_to_the_backend() -> None:
