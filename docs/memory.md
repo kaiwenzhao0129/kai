@@ -87,7 +87,9 @@ KAI_BRAIN_EMBED_MODEL=embeddinggemma
 ```
 
 The model must exist on the host first — `ollama pull embeddinggemma` — and it
-is **off by default**, because it costs VRAM on a card already holding 10.8 GB
+is **off by default** — not for VRAM, which measured 291 MiB beside the
+language model with throughput unchanged, but because a default that assumes a
+download is wrong on a fresh machine
 of its 11.6 GB. With it unset, recall behaves exactly as it did before.
 
 **Why both.** The two engines fail in different ways. Keyword search cannot

@@ -76,25 +76,46 @@ DEFAULT_BRAIN_RESERVE: Final[int] = 1024
 
 # How long the backend keeps the model in VRAM after a request.
 #
-# The single most expensive fact about this machine: the eGPU is on a PCIe 4.0
-# x2 link, so loading 9.5 GB of weights takes about 50 seconds, while
-# generation once loaded is unaffected at 75.6 tok/s. Residency is therefore
-# worth more than every sampling knob in this file combined. The server is
-# already started with OLLAMA_KEEP_ALIVE=1h; sending it per request as well
-# means the guarantee survives someone restarting the container without it.
-DEFAULT_BRAIN_KEEP_ALIVE: Final[str] = "1h"
+# The eGPU is on a PCIe 4.0 x2 link, so loading 9.5 GB of weights takes about
+# 7 seconds while generation once loaded is unaffected at 65.7 tok/s. Residency
+# is therefore worth more than every sampling knob in this file combined.
+#
+# Sending it per request as well as on the server means the guarantee survives
+# someone restarting the container without it - but note the override runs the
+# other way too. A per-request value wins, so this constant, not the server's
+# OLLAMA_KEEP_ALIVE, is what actually decides. The two must agree; they are
+# both -1.
+#
+# -1 rather than a duration because Kai is meant to be ambient. An hour's lease
+# is fine for a tool you open, and wrong for something you speak to: it expires
+# overnight, so the first question of the morning - the one most likely to be
+# asked out loud, to a device with no screen to explain itself - is the one
+# that waits. Nothing else uses this GPU, and measured on the host the whole
+# resident set (model at 16384, plus embeddings, plus Whisper) leaves about
+# 1.1 GB of the card free. There is nothing to make room for.
+DEFAULT_BRAIN_KEEP_ALIVE: Final[str] = "-1"
 
-# Load the model at startup rather than on the first question. The 50 seconds
-# is paid either way - this decides whether Kai waits through it or the user
+# Load the model at startup rather than on the first question. The 7 seconds is
+# paid either way - this decides whether Kai waits through it or the user
 # does.
 DEFAULT_BRAIN_PRELOAD: Final[str] = "true"
 
-# The embedding model, for semantic memory recall. Empty means off, and off is
-# the default for two reasons: it must be pulled on the host before it exists,
-# and it costs VRAM on a card that is already holding 10.8 GB of the 11.6 GB it
-# has. Turning it on is therefore a deliberate act with a `ollama pull` in front
-# of it - see docs/memory.md. With it unset, recall stays purely lexical, which
-# is exactly what it was before.
+# The embedding model, for semantic memory recall. Empty means off.
+#
+# The VRAM half of that argument no longer holds. Measured on the host,
+# `embeddinggemma` costs 291 MiB resident beside qwen3:14b at 16384 context -
+# 10230 MiB becomes 10521 of 12288 - and language model throughput is unchanged
+# at 66.7 tok/s. It is close to free.
+#
+# What keeps it off is the other half: the model must be pulled on the host
+# before the name means anything, and a default that assumes a download is a
+# default that is wrong on a fresh machine. Failure is soft either way - a
+# missing model logs a warning per call and recall falls back to keyword search
+# (Memory._vectors_for never raises) - but a warning on every question is not a
+# good greeting. Pull it, then set this:
+#
+#     ollama pull embeddinggemma
+#     KAI_BRAIN_EMBED_MODEL=embeddinggemma
 DEFAULT_BRAIN_EMBED_MODEL: Final[str] = ""
 
 # Loopback by default. The backend has no authentication, so binding it to a
