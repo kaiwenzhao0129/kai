@@ -87,6 +87,44 @@ p { margin: 0 0 1.1rem; }
 nav { margin-top: 2rem; font-size: 0.9rem; }
 a { color: var(--accent); }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+form.login { margin-top: 2rem; }
+label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 0.5rem; }
+input[type="password"] {
+  width: 100%;
+  padding: 0.7rem 0.75rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+input:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button {
+  margin-top: 1rem;
+  padding: 0.7rem 1.4rem;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--bg);
+  background: var(--accent);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.error { color: #b3261e; font-size: 0.9rem; margin-top: 1rem; }
+@media (prefers-color-scheme: dark) { .error { color: #f2b8b5; } }
+.signout { margin-top: 3rem; }
+.signout button {
+  margin: 0;
+  padding: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  background: none;
+  text-decoration: underline;
+}
 """
 
 
@@ -122,12 +160,59 @@ def _article(entry: Entry) -> str:
 </article>"""
 
 
+def _document(title: str, body: str) -> str:
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_esc(title)}</title>
+<style>{STYLE}</style>
+</head>
+<body>
+<div class="page">
+{body}
+</div>
+</body>
+</html>
+"""
+
+
+def login(name: str = "Kai", *, failed: bool = False) -> str:
+    """The front door.
+
+    Lives beside the diary because it exists only to reach it and shares its
+    stylesheet - but it knows nothing about tokens, cookies or comparison. It
+    renders a form; `kai.backend.auth` decides what the form is worth.
+
+    The field is `type="password"` so the token is not shown on a phone in
+    public, and the form is POSTed so it never reaches a URL, a log or a
+    Referer.
+    """
+    error = (
+        '<p class="error" role="alert">That token was not right.</p>' if failed else ""
+    )
+    return _document(
+        f"Sign in to {name}'s diary",
+        f"""<h1>{_esc(name)}'s diary</h1>
+<p class="count">This page is private.</p>
+<form class="login" method="post" action="/login">
+<label for="token">Access token</label>
+<input type="password" id="token" name="token" autocomplete="current-password"
+       autofocus required>
+<button type="submit">Open the diary</button>
+{error}
+</form>""",
+    )
+
+
 def render(
     entries: Sequence[Entry],
     *,
     name: str = "Kai",
     total: int = 0,
     older: date | None = None,
+    signed_in: bool = False,
 ) -> str:
     """The whole page, as one self-contained document.
 
@@ -151,24 +236,22 @@ def render(
         if older is not None
         else ""
     )
+    # Only when a cookie is what got them in. A phone that cannot sign out is a
+    # phone that stays signed in, and the whole page is the private part.
+    signout = (
+        '<form class="signout" method="post" action="/logout">'
+        '<button type="submit">Sign out</button></form>'
+        if signed_in
+        else ""
+    )
 
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_esc(name)}'s diary</title>
-<style>{STYLE}</style>
-</head>
-<body>
-<div class="page">
-<h1>{_esc(name)}'s diary</h1>
+    return _document(
+        f"{name}'s diary",
+        f"""<h1>{_esc(name)}'s diary</h1>
 <p class="count">{_esc(count)}</p>
 <main>
 {body}
 </main>
 {nav}
-</div>
-</body>
-</html>
-"""
+{signout}""",
+    )

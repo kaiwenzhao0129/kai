@@ -14,6 +14,7 @@ from kai.backend.auth import install_auth
 from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import diary as diary_routes
+from kai.backend.routes import login as login_routes
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import plans as plan_routes
@@ -177,6 +178,7 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(memory_routes.router)
     app.include_router(diary_routes.router)
+    app.include_router(login_routes.router)
     app.include_router(tool_routes.router)
     app.include_router(personality_routes.router)
     app.include_router(plan_routes.router)

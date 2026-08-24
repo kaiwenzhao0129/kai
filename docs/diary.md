@@ -9,6 +9,10 @@ GET /diary/entries            newest first, ?limit= &before=
 GET /diary/entries/2026-08-22 one day
 POST /diary/entries           write now; body {"date": "..."} or {} for yesterday
 DELETE /diary/entries/...     forget a day
+
+GET  /login                   the sign-in form (only when a token is set)
+POST /login                   token in, cookie out
+POST /logout                  discard the cookie
 ```
 
 ## A third memory surface, not a fourth store
@@ -141,6 +145,41 @@ There is `delete`, and there is no `edit`. An edited diary is not hers, and the
 only reason the artifact is worth reading is that it is an unsupervised account.
 Deletion stays, because it is your disk and your days.
 
+## Reading it on a phone
+
+A header is unreachable from a browser. Nobody can type `Authorization: Bearer`
+into a phone, so until there was a cookie, the deployment that most wants this
+page — bound to the tailnet, and therefore *required* by `load_config` to carry
+a token — was the one deployment that could not open it.
+
+Visit `/diary`, get bounced to `/login`, paste the token once, read the diary.
+The cookie lasts thirty days.
+
+Three properties make this a smaller thing than "the token in a cookie", and
+they are worth knowing because they are what you are relying on if a phone is
+lost.
+
+**The cookie only reads the diary.** `AuthMiddleware` checks the path and the
+method before it looks at the value: `COOKIE_PATHS` is exactly `/diary`, and
+`SAFE_METHODS` is `GET` and `HEAD`. So a stolen cookie reads entries and cannot
+chat, run a tool, search memory, write a day or delete one. Header auth is
+unchanged and still opens everything — the cookie is an addition, and a
+deliberately weaker one.
+
+**The cookie is not the token.** It holds `HMAC-SHA256(token, "kai-diary-cookie-v1")`,
+so the value sitting in the phone's cookie jar cannot be replayed as a Bearer
+header. Derived rather than random because that needs no session table and
+survives a restart, which is state a single-user assistant should not have to
+keep.
+
+**The token never reaches a URL.** It is posted in a form body. A `?token=`
+link would land in the access log, the browser history, and any `Referer` the
+page ever sent — and would be the obvious way to build this wrongly.
+
+Changing `COOKIE_LABEL` in `kai/backend/auth.py` invalidates every cookie ever
+issued. That is the sign-out-everywhere switch, for the phone you cannot get
+back.
+
 ## Privacy
 
 This is the most sensitive file Kai writes, and it is worth being plain about
@@ -152,6 +191,9 @@ artifact best suited to being read by someone who is not you.
 - `/diary` is served by the backend and covered by `KAI_AUTH_TOKEN` when one is
   set, and by nothing when one is not. The default bind is loopback, so on the
   default configuration the page is reachable only from the host.
+- A signed-in browser holds a thirty-day cookie that reads the diary. That is a
+  real key to the most personal thing here, sitting on a phone — see above for
+  what it can and cannot do, and how to revoke it.
 - Nothing leaves the machine. The writing happens on the local model.
 - `KAI_DIARY_ENABLED=false` stops new entries. It does not hide existing ones —
   turning off a diary is not the same as deleting one, and conflating the two
@@ -159,13 +201,11 @@ artifact best suited to being read by someone who is not you.
 
 ## Known gaps
 
-- **The page is unreachable from a browser when a token is set.** Auth is
-  `Authorization: Bearer` only, which a browser cannot send by visiting a URL.
-  So the deployment that most wants the page — bound to the tailnet, therefore
-  requiring a token — is the one that cannot open it. Fixing this means
-  teaching `AuthMiddleware` to accept a cookie and adding a small login form
-  that POSTs the token, so it never appears in a URL or a log. That is a change
-  to the authentication surface and is deliberately not made here.
+- **No rate limit on `/login`.** The token is at least sixteen urlsafe
+  characters, so guessing is not a strategy, and the comparison is constant
+  time. But nothing slows an attacker down, and nothing tells you they tried
+  beyond a line in the log. Worth revisiting if the backend is ever exposed
+  beyond a tailnet.
 - **No search**, as above.
 - **No entry is written for today**, by design, so the diary is always at least
   one day behind. If you want to read about today, read the conversation.

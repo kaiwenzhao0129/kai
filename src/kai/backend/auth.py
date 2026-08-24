@@ -2,22 +2,51 @@
 
 Deliberately the simplest thing that is actually secure for one user with one
 machine: a secret in an `Authorization: Bearer` header, compared in constant
-time. No sessions, no users, no expiry - none of which this deployment has any
-use for, and each of which is a thing to get wrong.
+time. No users, no expiry - neither of which this deployment has any use for,
+and each of which is a thing to get wrong.
 
 What it does provide is the property that matters once tools exist: reaching the
 port is no longer the same as being allowed to use it.
 
 `/health` is exempt so a supervisor can poll liveness without holding the
-secret. It reveals a version string and nothing else.
+secret. It reveals a version string and nothing else. `/login` and `/logout` are
+exempt because they are how a browser obtains and discards a credential.
+
+## Why there is a cookie
+
+A header is unreachable from a phone. Nobody can type `Authorization: Bearer`
+into a browser, so the deployment that most wants the diary page - bound to the
+tailnet, and therefore required by `load_config` to carry a token - was the one
+deployment that could not open it.
+
+The cookie closes that gap under three constraints, each of which is the reason
+this is not simply "the token in a cookie":
+
+**It is scoped to reading the diary.** `COOKIE_PATHS` and `SAFE_METHODS` are
+checked before the value is even looked at, so a stolen cookie reads entries and
+cannot chat, execute a tool, write a memory or delete a day. Header auth is
+unchanged and still opens everything; the cookie is a strictly smaller
+credential, which is the whole point of introducing a second one.
+
+**It is not the token.** The cookie holds an HMAC of the token under a fixed
+label, so the value in the browser's cookie jar cannot be replayed as a Bearer
+header. Derived rather than random so that it needs no server-side session
+table and survives a restart - state that a single-user assistant should not
+have to keep.
+
+**The token never appears in a URL.** It is posted in a form body. A `?token=`
+query string would land in the access log, the browser history and any Referer
+the page ever sent, and would be the obvious way to build this wrongly.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import secrets
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from kai.config import BackendConfig
@@ -25,8 +54,31 @@ from kai.logging import get_logger
 
 log = get_logger(__name__)
 
-OPEN_PATHS = frozenset({"/health"})
+OPEN_PATHS = frozenset({"/health", "/login", "/logout"})
 SCHEME = "Bearer "
+
+COOKIE_NAME = "kai_diary"
+
+COOKIE_LABEL = b"kai-diary-cookie-v1"
+"""Domain separation, and a version. Changing this string invalidates every
+cookie ever issued, which is the logout-everywhere switch."""
+
+COOKIE_MAX_AGE = 30 * 24 * 60 * 60
+"""Thirty days. A session cookie would expire whenever the phone closed the
+browser, which on a phone is constantly - and a login the user has to repeat
+daily is a login they will work around."""
+
+COOKIE_PATHS = frozenset({"/diary"})
+"""Exactly the page. Not `/diary/entries`: the page is server-rendered and
+fetches nothing, so the JSON endpoints have no browser to serve and no reason
+to accept the weaker credential."""
+
+SAFE_METHODS = frozenset({"GET", "HEAD"})
+
+
+def cookie_value(token: str) -> str:
+    """The value a browser holds instead of the token itself."""
+    return hmac.new(token.encode("utf-8"), COOKIE_LABEL, hashlib.sha256).hexdigest()
 
 
 def _supplied_token(request: Request) -> str | None:
@@ -34,6 +86,11 @@ def _supplied_token(request: Request) -> str | None:
     if header.startswith(SCHEME):
         return header[len(SCHEME) :].strip()
     return None
+
+
+def _wants_html(request: Request) -> bool:
+    """Whether this looks like a browser rather than a client of the API."""
+    return "text/html" in request.headers.get("accept", "")
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -47,31 +104,52 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: FastAPI, token: str) -> None:
         super().__init__(app)
         self._token = token
+        self._cookie = cookie_value(token)
+
+    def _authorised(self, request: Request) -> bool:
+        # compare_digest, not ==, so a wrong credential cannot be narrowed down
+        # by timing how long the rejection took.
+        supplied = _supplied_token(request)
+        if supplied is not None and secrets.compare_digest(supplied, self._token):
+            return True
+
+        # The cookie is checked only where it is allowed to work, so that the
+        # scope of the weaker credential is decided here rather than by
+        # whichever route happens to read it.
+        jar = request.cookies.get(COOKIE_NAME)
+        return (
+            request.url.path in COOKIE_PATHS
+            and request.method in SAFE_METHODS
+            and jar is not None
+            and secrets.compare_digest(jar, self._cookie)
+        )
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:
             return await call_next(request)
 
-        supplied = _supplied_token(request)
-        # compare_digest, not ==, so a wrong token cannot be narrowed down by
-        # timing how long the rejection took.
-        if supplied is None or not secrets.compare_digest(supplied, self._token):
-            log.warning(
-                "rejected unauthenticated %s %s from %s",
-                request.method,
-                request.url.path,
-                request.client.host if request.client else "unknown",
-            )
-            return JSONResponse(
-                status_code=401,
-                content={
-                    "error": "AuthenticationError",
-                    "detail": "missing or invalid credentials",
-                    "hint": "Send Authorization: Bearer <KAI_AUTH_TOKEN>.",
-                },
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        return await call_next(request)
+        if self._authorised(request):
+            return await call_next(request)
+
+        log.warning(
+            "rejected unauthenticated %s %s from %s",
+            request.method,
+            request.url.path,
+            request.client.host if request.client else "unknown",
+        )
+        # A browser asking for a page gets the login form, not a JSON error it
+        # would render as text. Anything else gets the 401 it can act on.
+        if request.url.path in COOKIE_PATHS and _wants_html(request):
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse(
+            status_code=401,
+            content={
+                "error": "AuthenticationError",
+                "detail": "missing or invalid credentials",
+                "hint": "Send Authorization: Bearer <KAI_AUTH_TOKEN>.",
+            },
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 def install_auth(app: FastAPI, config: BackendConfig) -> None:

@@ -14,11 +14,18 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
 from kai.backend import nightly
-from kai.backend.deps import BrainDep, DiaryDep, MemoryDep, PersonalityDep
+from kai.backend.auth import COOKIE_NAME
+from kai.backend.deps import (
+    BrainDep,
+    ConfigDep,
+    DiaryDep,
+    MemoryDep,
+    PersonalityDep,
+)
 from kai.backend.schemas import DiaryEntry, WriteDiaryRequest
 from kai.diary import Entry
 from kai.diary.page import render
@@ -47,6 +54,8 @@ def _to_schema(entry: Entry) -> DiaryEntry:
 
 @router.get("", response_class=HTMLResponse, summary="The diary, to read")
 def page(
+    request: Request,
+    config: ConfigDep,
     diary: DiaryDep,
     personality: PersonalityDep,
     before: date | None = Query(default=None),
@@ -67,6 +76,10 @@ def page(
             name=personality.profile.name,
             total=diary.count(),
             older=entries[-1].entry_date if more and entries else None,
+            # A sign-out control only where there is something to sign out of.
+            # Header-authenticated callers hold the token itself and there is
+            # nothing for a button to revoke.
+            signed_in=config.backend.requires_auth and COOKIE_NAME in request.cookies,
         )
     )
 

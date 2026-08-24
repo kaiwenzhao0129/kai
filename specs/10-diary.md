@@ -143,7 +143,13 @@ desktop frontend cannot be read from a phone in another room, and being read
 from a phone in another room is most of what a diary is for.
 
 **Serve it from the backend.** `GET /diary`, behind `install_auth`, reachable
-over the tailnet. No separate application, no second deploy target, no CORS, no
+over the tailnet — which means the auth module needs a credential a browser can
+actually hold. Add a cookie, under three constraints: it is accepted only for
+safe methods on the page itself, so it cannot chat or delete; it stores an HMAC
+of the token rather than the token, so it cannot be replayed as a Bearer header;
+and it is obtained by POSTing a form, so the token never reaches a URL, a log or
+a `Referer`. A sign-out that clears it is part of the feature, not a follow-up —
+a phone that cannot sign out is a phone that stays signed in. No separate application, no second deploy target, no CORS, no
 build step, no second place for the auth to be wrong.
 
 Render it with `html.escape` and f-strings rather than a template engine. A
