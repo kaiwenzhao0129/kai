@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Final, Literal
 
 from kai.config import Config, MemoryConfig
 from kai.errors import MemoryNotFoundError
@@ -151,6 +152,55 @@ def _fts_query(text: str) -> str:
     return " OR ".join(f'"{token}"' for token in tokens)
 
 
+EmbedTask = Literal["query", "document"]
+
+PROMPT_SCHEMES: Final[dict[str, tuple[str, str, str]]] = {
+    # model family -> (scheme name, query prompt, document prompt)
+    "embeddinggemma": (
+        "gemma",
+        "task: search result | query: ",
+        "title: none | text: ",
+    ),
+    "nomic-embed-text": ("nomic", "search_query: ", "search_document: "),
+    "mxbai-embed-large": (
+        "mxbai",
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
+}
+"""Task prompts, per embedding model family.
+
+Asymmetric embedding models are trained on prefixed text and are measurably
+worse without it. Measured on the host with `embeddinggemma`, embedding "what
+graphics card do I have" against four memories:
+
+                                        raw     prefixed
+    RTX 3080 eGPU on PCIe x2           0.5046   0.3800   <- the right answer
+    Kai runs on a Minisforum Venus box 0.3535   0.1764
+    I prefer short answers             0.3728   0.1007
+    the deploy script refuses a dirty  0.3060   0.0617
+
+The right memory wins either way, so this is not a correctness fix - recall
+fuses by rank, and rank one is rank one. What changes is everything below it.
+Raw, the three wrong answers sit in a 0.31-0.37 band and an unrelated
+*preference* outranks a topical memory about the very machine in question;
+prefixed, they spread from 0.06 to 0.18. Recall takes five, not one, so the
+composition of the other four is most of what the model actually reads.
+
+A model that is not listed gets no prompts, which is right for the symmetric
+models and merely neutral for an asymmetric one nobody has characterised yet.
+"""
+
+RAW_SCHEME: Final[tuple[str, str, str]] = ("raw", "", "")
+
+
+def _scheme_for(model: str | None) -> tuple[str, str, str]:
+    """The prompt scheme for a model name, ignoring any `:tag`."""
+    if not model:
+        return RAW_SCHEME
+    return PROMPT_SCHEMES.get(model.split(":", 1)[0].lower(), RAW_SCHEME)
+
+
 class Memory:
     """Kai's memory. Owns a single SQLite file."""
 
@@ -163,6 +213,7 @@ class Memory:
         self._store = store
         self._embedder = embedder if embed_model else None
         self._embed_model = embed_model
+        self._scheme = _scheme_for(embed_model)
 
     @classmethod
     def from_config(
@@ -234,8 +285,29 @@ class Memory:
 
     # -- vectors ----------------------------------------------------------
 
-    def _vectors_for(self, texts: Sequence[str]) -> list[tuple[float, ...]] | None:
+    @property
+    def _vector_space(self) -> str:
+        """What identifies the space these vectors live in.
+
+        The model name alone is not enough. The same model with and without
+        task prompts produces two different spaces, and a cosine similarity
+        between them is a meaningless number that would still sort - so the
+        scheme is part of the identity. Changing `PROMPT_SCHEMES` therefore
+        invalidates the vectors it changed, automatically: `unvectorised()`
+        starts returning them and `index()` re-embeds, which is the same
+        backfill that turning embeddings on uses.
+        """
+        return f"{self._embed_model}#{self._scheme[0]}" if self._embed_model else ""
+
+    def _vectors_for(
+        self, texts: Sequence[str], *, task: EmbedTask
+    ) -> list[tuple[float, ...]] | None:
         """Embed several texts, or return None if that is not possible now.
+
+        `task` picks the prompt an asymmetric model expects. Getting it
+        backwards is not an error anything can catch - the vectors come back
+        the right shape and merely mean less - so it is required rather than
+        defaulted.
 
         Never raises. Embedding is an *enhancement* to recall, not a
         precondition for it: a memory that cannot be vectorised is still
@@ -245,18 +317,20 @@ class Memory:
         """
         if self._embedder is None or not texts:
             return None
+        prompt = self._scheme[1] if task == "query" else self._scheme[2]
+        prompted = [prompt + text for text in texts] if prompt else list(texts)
         try:
-            return [_normalise(vector) for vector in self._embedder(texts)]
+            return [_normalise(vector) for vector in self._embedder(prompted)]
         except Exception as exc:
             log.warning("could not embed %d text(s): %s", len(texts), exc)
             return None
 
     def _embed_record(self, record: Record) -> bool:
         """Give one memory a vector, if embedding is available."""
-        vectors = self._vectors_for([record.content])
+        vectors = self._vectors_for([record.content], task="document")
         if not vectors:
             return False
-        self._store.set_vector(record.id, self._embed_model or "", vectors[0])
+        self._store.set_vector(record.id, self._vector_space, vectors[0])
         return True
 
     def index(self, *, limit: int = 200, batch: int = 32) -> int:
@@ -271,7 +345,7 @@ class Memory:
         """
         if self._embedder is None:
             return 0
-        model = self._embed_model or ""
+        model = self._vector_space
         pending = self._store.unvectorised(model, limit)
         if not pending:
             return 0
@@ -279,7 +353,9 @@ class Memory:
         embedded = 0
         for start in range(0, len(pending), batch):
             chunk = pending[start : start + batch]
-            vectors = self._vectors_for([record.content for record in chunk])
+            vectors = self._vectors_for(
+                [record.content for record in chunk], task="document"
+            )
             if vectors is None:
                 # The model went away mid-backfill. Keep what was done; the
                 # rest is still pending and will be picked up next time.
@@ -300,10 +376,10 @@ class Memory:
         hundred thousand. The fix at that point is an index such as sqlite-vec,
         not a faster loop.
         """
-        query = self._vectors_for([prompt])
+        query = self._vectors_for([prompt], task="query")
         if not query:
             return []
-        stored = self._store.vectors(self._embed_model or "")
+        stored = self._store.vectors(self._vector_space)
         if not stored:
             return []
         ranked = sorted(
