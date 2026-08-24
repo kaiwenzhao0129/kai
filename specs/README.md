@@ -55,6 +55,7 @@ Prioritize long-term maintainability over quick solutions.
 | 7 | [Planner](07-planner.md) | 5, 6 |
 | 8 | [Vision System](08-vision.md) | 0 *(deferred)* |
 | 9 | [Personality System](09-personality.md) | 1, 5 |
+| 10 | [Diary](10-diary.md) | 2, 5, 9 |
 
 Model and runtime choices live in [model-stack.md](model-stack.md).
 
