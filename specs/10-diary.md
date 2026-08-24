@@ -44,10 +44,16 @@ entry must enter the prompt labelled as *what Kai wrote*, never as what happened
 
 ## Storage
 
-The same database: `{data_dir}/memory.db`, schema version 3, tables created if
-absent exactly as the existing schema is. Backups are declined for this
-deployment and the entire recovery story is `cp memory.db elsewhere`. A second
-file silently breaks the one durability property this project has.
+The same database: `{data_dir}/memory.db`, tables created if absent exactly as
+the existing schema is. Backups are declined for this deployment and the entire
+recovery story is `cp memory.db elsewhere`. A second file silently breaks the
+one durability property this project has.
+
+Own the tables through your own connection and your own `SCHEMA`, and leave
+`PRAGMA user_version` alone — it belongs to `kai.memory.store`. That is the
+planner's precedent, which already shares this file the same way. A second
+writer bumping a version another module owns is how two modules end up
+disagreeing about what a number means.
 
 ```sql
 CREATE TABLE IF NOT EXISTS diary_entries (
@@ -136,9 +142,16 @@ This is the first thing Kai has built that genuinely wants a browser. The
 desktop frontend cannot be read from a phone in another room, and being read
 from a phone in another room is most of what a diary is for.
 
-**Serve it from the backend.** Jinja2 templates at `GET /diary`, behind
-`install_auth`, reachable over the tailnet. No separate application, no second
-deploy target, no CORS, no build step, no second place for the auth to be wrong.
+**Serve it from the backend.** `GET /diary`, behind `install_auth`, reachable
+over the tailnet. No separate application, no second deploy target, no CORS, no
+build step, no second place for the auth to be wrong.
+
+Render it with `html.escape` and f-strings rather than a template engine. A
+template engine means template *files*, which means package data declared in
+`pyproject.toml` and a new way for an install to be subtly broken — a real cost
+for one page whose whole dynamic content is a list of entries. Everything
+interpolated must be escaped: the body of an entry is text a language model
+wrote.
 
 It is a page of writing, not a dashboard: reverse-chronological, one entry per
 card, date and title and body and mood, a readable line length, real typography,
@@ -167,7 +180,7 @@ budget. If it needs more than that, something has been over-designed.
 - New module `src/kai/diary/`. It reads memory through `Memory`'s public
   interface and contains no memory logic, no personality logic, and no AI logic
   beyond assembling a prompt.
-- Tables in the existing database. Schema version 3.
+- Tables in the existing database, owned by this module.
 - Entries are generated, stored and served, and never read back into a prompt.
 - Personality supplies the voice.
 - Local dates throughout.

@@ -404,6 +404,45 @@ class Store:
             for row in self._query(sql, tuple(params))
         ]
 
+    def turns_in(self, start: datetime, end: datetime) -> list[Turn]:
+        """Every turn in a half-open window, across all conversations.
+
+        Timestamps are written by `_now()` and are therefore always UTC in
+        `isoformat()` spelling, which makes lexicographic order chronological
+        order and lets SQLite compare them as the strings they are stored as.
+        """
+        return [
+            Turn(
+                id=row["id"],
+                conversation_id=row["conversation_id"],
+                role=row["role"],
+                content=row["content"],
+                created_at=_parse(row["created_at"]),
+            )
+            for row in self._query(
+                "SELECT * FROM turns WHERE created_at >= ? AND created_at < ?"
+                " ORDER BY created_at, id",
+                (start.isoformat(), end.isoformat()),
+            )
+        ]
+
+    def memories_in(self, start: datetime, end: datetime) -> list[Record]:
+        """Memories written or touched in a window, by `updated_at`.
+
+        `updated_at` rather than `created_at`, so a memory that already existed
+        but came up again today counts as part of today. Storing an identical
+        memory bumps that column precisely so this kind of question has an
+        answer.
+        """
+        return [
+            _record(row)
+            for row in self._query(
+                "SELECT * FROM memories WHERE updated_at >= ? AND updated_at < ?"
+                " ORDER BY updated_at, id",
+                (start.isoformat(), end.isoformat()),
+            )
+        ]
+
     def delete_conversation(self, conversation_id: int) -> bool:
         with self._write() as connection:
             return (

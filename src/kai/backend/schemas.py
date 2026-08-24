@@ -240,6 +240,29 @@ class TranscriptResponse(BaseModel):
     than the speech was, which will feel bad on a live device."""
 
 
+class DiaryEntry(BaseModel):
+    """One day, as Kai told it.
+
+    `model` and `personality_hash` travel with the text on purpose: an entry is
+    only interpretable next to the version of Kai that wrote it."""
+
+    id: int
+    date: str
+    title: str | None = None
+    body: str
+    mood: str | None = None
+    model: str
+    personality_hash: str
+    created_at: str
+    words: int
+
+
+class WriteDiaryRequest(BaseModel):
+    """Write one day now. Omit the date for the day that just finished."""
+
+    date: Annotated[str | None, Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")]
+
+
 class ErrorResponse(BaseModel):
     """Every failure the API produces has this shape."""
 

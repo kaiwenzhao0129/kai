@@ -14,6 +14,7 @@ from fastapi import Depends, Request
 
 from kai.brain import Brain
 from kai.config import Config
+from kai.diary import Diary
 from kai.memory import Memory
 from kai.personality import Personality
 from kai.planner import Planner
@@ -31,6 +32,10 @@ def get_brain(request: Request) -> Brain:
 
 def get_memory(request: Request) -> Memory:
     return request.app.state.memory
+
+
+def get_diary(request: Request) -> Diary:
+    return request.app.state.diary
 
 
 def get_tools(request: Request) -> ToolManager:
@@ -52,6 +57,7 @@ def get_speech(request: Request) -> Speech:
 ConfigDep = Annotated[Config, Depends(get_config)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
+DiaryDep = Annotated[Diary, Depends(get_diary)]
 ToolsDep = Annotated[ToolManager, Depends(get_tools)]
 PersonalityDep = Annotated[Personality, Depends(get_personality)]
 PlannerDep = Annotated[Planner, Depends(get_planner)]
