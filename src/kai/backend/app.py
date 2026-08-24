@@ -9,9 +9,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from kai import __version__
+from kai.backend import nightly
 from kai.backend.auth import install_auth
 from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
+from kai.backend.routes import diary as diary_routes
+from kai.backend.routes import login as login_routes
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import plans as plan_routes
@@ -19,6 +22,7 @@ from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tools as tool_routes
 from kai.brain import Brain
 from kai.config import Config, load_config
+from kai.diary import Diary
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
@@ -73,6 +77,7 @@ def create_app(
     personality: Personality | None = None,
     planner: Planner | None = None,
     speech: Speech | None = None,
+    diary: Diary | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -113,6 +118,9 @@ def create_app(
         app.state.speech = (
             speech if speech is not None else Speech.from_config(resolved_config)
         )
+        app.state.diary = (
+            diary if diary is not None else Diary.from_config(resolved_config)
+        )
         if resolved_config.tools.enabled:
             log.warning(
                 "tools are ENABLED: %s can act on this machine within %s",
@@ -129,13 +137,31 @@ def create_app(
         # caller - and in tests that caller is a fake with no model to load.
         if brain is None and resolved_config.brain.generation.preload:
             _start_up(app.state.brain, app.state.memory)
+        # Only run the diary against a brain we built. An injected one belongs
+        # to the caller, and in tests it is a fake that must not be woken by a
+        # background thread the test did not ask for.
+        app.state.diary_stop = (
+            nightly.start(
+                resolved_config.diary,
+                diary=app.state.diary,
+                memory=app.state.memory,
+                brain=app.state.brain,
+                personality=app.state.personality,
+            )
+            if brain is None
+            else None
+        )
         yield
         log.info("backend shutting down")
+        if app.state.diary_stop is not None:
+            app.state.diary_stop.set()
         # Only close what we created; an injected memory belongs to the caller.
         if memory is None:
             app.state.memory.close()
         if planner is None:
             app.state.planner.close()
+        if diary is None:
+            app.state.diary.close()
 
     app = FastAPI(
         title="Kai",
@@ -151,6 +177,8 @@ def create_app(
     app.include_router(system.router)
     app.include_router(chat.router)
     app.include_router(memory_routes.router)
+    app.include_router(diary_routes.router)
+    app.include_router(login_routes.router)
     app.include_router(tool_routes.router)
     app.include_router(personality_routes.router)
     app.include_router(plan_routes.router)

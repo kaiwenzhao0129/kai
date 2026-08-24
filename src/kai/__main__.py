@@ -25,6 +25,7 @@ IMPLEMENTED = (
     "personality",
     "planner",
     "speech",
+    "diary",
 )
 
 PENDING = ("vision",)
@@ -44,6 +45,12 @@ def _report(config: Config) -> None:
     log.info("desktop:     kai-desktop")
     log.info("memory:      %s", config.memory.path)
     log.info("tools:       %s", "ENABLED" if config.tools.enabled else "disabled")
+    log.info(
+        "diary:       %s",
+        f"nightly at {config.diary.write_at:%H:%M}"
+        if config.diary.enabled
+        else "disabled",
+    )
     log.info("implemented: %s", ", ".join(IMPLEMENTED))
     log.info("pending:     %s", ", ".join(PENDING))
     log.info("Next: specs/08-vision.md (deferred)")
