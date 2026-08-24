@@ -101,6 +101,37 @@ To turn it off, the word is `unset` rather than an empty value — empty reads a
 KAI_BRAIN_EMBED_MODEL=unset
 ```
 
+**Task prompts.** Asymmetric embedding models are trained on prefixed text and
+are measurably worse without it, so `PROMPT_SCHEMES` carries the prefix pair for
+each model family — a query prompt and a document prompt. Measured on the host
+with `embeddinggemma`, embedding "what graphics card do I have" against four
+stored memories:
+
+| Memory | raw | prefixed |
+|---|---|---|
+| **RTX 3080 eGPU on PCIe x2** | **0.5046** | **0.3800** |
+| Kai runs on a Minisforum Venus box | 0.3535 | 0.1764 |
+| I prefer short answers | 0.3728 | 0.1007 |
+| the deploy script refuses a dirty checkout | 0.3060 | 0.0617 |
+
+The right memory wins either way, so this is not a correctness fix — fusion is
+by rank, and rank one is rank one. What changes is everything below it. Raw, the
+three wrong answers sit in a 0.31–0.37 band, and an unrelated *preference*
+outranks a topical memory about the very machine being asked about. Prefixed,
+they spread from 0.06 to 0.18. Recall returns five memories, not one, so the
+composition of the other four is most of what the model actually reads.
+
+A model that is not in the table gets no prompts — correct for symmetric models,
+and neutral for an asymmetric one nobody has characterised. Guessing a prefix
+would be worse than sending none.
+
+The scheme is part of the vector space identity (`embeddinggemma#gemma`), because
+the same model with and without prompts produces two different spaces and a
+similarity between them is a meaningless number that would still sort. That is
+also what makes editing `PROMPT_SCHEMES` safe: the old vectors stop matching,
+`unvectorised()` returns them, and `index()` re-embeds — the same backfill that
+turning embeddings on uses.
+
 **Why both.** The two engines fail in different ways. Keyword search cannot
 connect "what graphics card do I have" to "RTX 3080 eGPU"; vector search will
 happily return something merely topical when an exact term like `kai_deploy`
