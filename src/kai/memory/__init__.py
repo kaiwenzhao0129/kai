@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
 
@@ -457,6 +458,22 @@ class Memory:
     def delete_conversation(self, conversation_id: int) -> None:
         if not self._store.delete_conversation(conversation_id):
             raise MemoryNotFoundError(f"no conversation with id {conversation_id}")
+
+    # -- by time ----------------------------------------------------------
+
+    def turns_between(self, start: datetime, end: datetime) -> list[Turn]:
+        """Every turn in `[start, end)`, oldest first, all conversations.
+
+        Added for the diary, which asks what happened on a day rather than
+        what happened in a conversation. Memory answers with the record and
+        nothing else - what a day *was* is not a question this module has any
+        business having an opinion about.
+        """
+        return self._store.turns_in(start, end)
+
+    def memories_between(self, start: datetime, end: datetime) -> list[Record]:
+        """Memories written or touched in `[start, end)`, oldest first."""
+        return self._store.memories_in(start, end)
 
     # -- distillation -----------------------------------------------------
 
