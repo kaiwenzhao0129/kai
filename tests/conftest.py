@@ -16,6 +16,7 @@ from kai.backend import create_app
 from kai.brain import Brain
 from kai.brain.messages import Completion, Message
 from kai.config import load_config
+from kai.diary import Diary
 from kai.memory import Memory
 from kai.personality import Personality, Profile
 from kai.planner import Planner
@@ -111,6 +112,18 @@ def planner():
 
 
 @pytest.fixture
+def diary():
+    """Ephemeral diary: no file, and no nightly thread.
+
+    The backend only starts the writer when it built the brain itself, so a
+    test that injects a fake brain never gets a background thread - which is
+    what keeps the suite deterministic."""
+    store = Diary.in_memory()
+    yield store
+    store.close()
+
+
+@pytest.fixture
 def speech():
     """Speech deliberately absent.
 
@@ -122,7 +135,7 @@ def speech():
 
 
 @pytest.fixture
-def client(config, adapter, memory, tools, personality, planner, speech):
+def client(config, adapter, memory, tools, personality, planner, speech, diary):
     app = create_app(
         config=config,
         brain=Brain(adapter, system_prompt="SYS"),
@@ -131,6 +144,7 @@ def client(config, adapter, memory, tools, personality, planner, speech):
         personality=personality,
         planner=planner,
         speech=speech,
+        diary=diary,
     )
     with TestClient(app) as test_client:
         yield test_client

@@ -53,10 +53,16 @@ implement one:
 
 ```
 frontend  ->  backend  (HTTP only)
-backend   ->  brain, memory, tools, planner, speech, vision
+backend   ->  brain, memory, tools, planner, speech, vision, diary
 planner   ->  memory, tools
 brain     ->  (nothing but config, logging, errors)
+diary     ->  (nothing but config, logging, errors)
 ```
+
+`diary` is the strictest case: it writes about what memory holds, using the
+brain, in personality's voice, and imports none of the three. The material and
+the model arrive as callables the backend supplies — the same shape memory uses
+for its summariser.
 
 `brain` importing `memory` would be a bug: the brain must not know that memory
 exists. The backend composes them. This is what keeps models swappable.

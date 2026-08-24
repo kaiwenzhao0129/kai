@@ -89,6 +89,14 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class DiaryError(KaiError):
+    """A diary entry could not be read or written."""
+
+
+class DiaryNotFoundError(DiaryError):
+    """No entry for that day."""
+
+
 class SpeechError(KaiError):
     """Audio could not be transcribed."""
 

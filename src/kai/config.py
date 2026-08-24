@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import time
 from pathlib import Path
 from typing import Final
 
@@ -116,6 +117,22 @@ DEFAULT_SPEECH_DEVICE: Final[str] = "auto"
 DEFAULT_SPEECH_CPU_THREADS: Final[int] = 8
 DEFAULT_SPEECH_COMPUTE: Final[str] = "auto"
 
+# The diary writes one entry per finished day; see specs/10-diary.md.
+#
+# On by default, because a diary nobody switched on is not a feature. The two
+# usual objections do not apply here: it costs one generation a day against a
+# resident model, which is free at 65 tok/s, and it cannot fail loudly - the
+# writer catches its own errors and the day stays owed, so a host with no model
+# running simply has no diary rather than a broken backend.
+DEFAULT_DIARY_ENABLED: Final[str] = "true"
+
+# Local time, just after midnight, so the day being written about has actually
+# finished. The scheduler never writes today - see Diary.catch_up.
+DEFAULT_DIARY_WRITE_AT: Final[str] = "00:30"
+
+# The ceiling stated in the prompt, not a truncation. Roughly a page.
+DEFAULT_DIARY_MAX_WORDS: Final[int] = 400
+
 # Tools are OFF by default, and that is not timidity. The backend has no
 # authentication, so an enabled tool system on a reachable port is an
 # unauthenticated path to the user's machine. Turning it on must be a
@@ -183,6 +200,15 @@ def _optional_float(key: str, raw: str, *, low: float, high: float) -> float | N
     if not low <= value <= high:
         raise ConfigError(f"{key} must be between {low} and {high}, got {value}")
     return value
+
+
+def _time(key: str, raw: str) -> time:
+    """Parse `HH:MM` into a local time of day."""
+    try:
+        hour, _, minute = raw.strip().partition(":")
+        return time(hour=int(hour), minute=int(minute or 0))
+    except ValueError as exc:
+        raise ConfigError(f"{key} must look like HH:MM, got {raw!r}") from exc
 
 
 def _bool(key: str, raw: str) -> bool:
@@ -331,6 +357,22 @@ class ToolsConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class DiaryConfig:
+    """Settings for the diary module only. Its rows live in the memory file."""
+
+    enabled: bool
+    """Whether the backend writes an entry each night. Reading an existing
+    diary does not depend on this - turning it off stops new writing, it does
+    not hide what is already there."""
+
+    write_at: time
+    """Local time of the nightly run."""
+
+    max_words: int
+    """Stated to the model as a ceiling for one entry."""
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """Resolved settings. Immutable — load once, pass it down."""
 
@@ -344,6 +386,7 @@ class Config:
     tools: ToolsConfig
     personality: PersonalityConfig
     speech: SpeechConfig
+    diary: DiaryConfig
 
     @property
     def is_development(self) -> bool:
@@ -513,6 +556,20 @@ def load_config(
         language=get("KAI_SPEECH_LANGUAGE", "") or None,
     )
 
+    diary = DiaryConfig(
+        enabled=_bool(
+            "KAI_DIARY_ENABLED", get("KAI_DIARY_ENABLED", DEFAULT_DIARY_ENABLED)
+        ),
+        write_at=_time(
+            "KAI_DIARY_WRITE_AT", get("KAI_DIARY_WRITE_AT", DEFAULT_DIARY_WRITE_AT)
+        ),
+        max_words=_int(
+            "KAI_DIARY_MAX_WORDS",
+            get("KAI_DIARY_MAX_WORDS", str(DEFAULT_DIARY_MAX_WORDS)),
+            minimum=50,
+        ),
+    )
+
     tools_enabled = _bool(
         "KAI_TOOLS_ENABLED", get("KAI_TOOLS_ENABLED", DEFAULT_TOOLS_ENABLED)
     )
@@ -555,4 +612,5 @@ def load_config(
         tools=tools,
         personality=personality,
         speech=speech,
+        diary=diary,
     )
