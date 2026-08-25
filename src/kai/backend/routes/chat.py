@@ -15,7 +15,14 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from kai.backend import agent
-from kai.backend.deps import BrainDep, MemoryDep, PersonalityDep, ToolsDep
+from kai.backend.deps import (
+    BrainDep,
+    DeviceDep,
+    MemoryDep,
+    PersonalityDep,
+    ToolsDep,
+)
+from kai.backend.device import Device
 from kai.backend.errors import status_for
 from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain import Brain
@@ -128,6 +135,7 @@ def chat(
     memory: MemoryDep,
     tools: ToolsDep,
     personality: PersonalityDep,
+    device: DeviceDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -141,31 +149,34 @@ def chat(
     used: list[dict] = []
     pending = None
     stopped = None
-    if request.use_tools and tools.enabled:
-        # The system prompt gains the rule that tool output is data. It is a
-        # hint, not a control - the control is that the loop only runs READ
-        # tools. See kai/backend/agent.py.
-        messages = (
-            [
-                Message(
-                    role="system",
-                    content=f"{messages[0].content}\n\n{agent.TOOL_PREAMBLE}",
-                ),
-                *messages[1:],
-            ]
-            if messages and messages[0].role == "system"
-            else [
-                Message(role="system", content=agent.TOOL_PREAMBLE),
-                *messages,
-            ]
-        )
-        outcome = agent.run(brain, tools, messages)
-        completion = outcome.completion
-        used = outcome.executed
-        pending = outcome.pending
-        stopped = outcome.stopped
-    else:
-        completion = brain.complete(messages)
+    # Tool calls included: running a tool is part of working the answer out,
+    # not a separate mode the device should show differently.
+    with device.busy():
+        if request.use_tools and tools.enabled:
+            # The system prompt gains the rule that tool output is data. It is a
+            # hint, not a control - the control is that the loop only runs READ
+            # tools. See kai/backend/agent.py.
+            messages = (
+                [
+                    Message(
+                        role="system",
+                        content=f"{messages[0].content}\n\n{agent.TOOL_PREAMBLE}",
+                    ),
+                    *messages[1:],
+                ]
+                if messages and messages[0].role == "system"
+                else [
+                    Message(role="system", content=agent.TOOL_PREAMBLE),
+                    *messages,
+                ]
+            )
+            outcome = agent.run(brain, tools, messages)
+            completion = outcome.completion
+            used = outcome.executed
+            pending = outcome.pending
+            stopped = outcome.stopped
+        else:
+            completion = brain.complete(messages)
 
     # A turn that stopped for confirmation is not an answer, so it is not
     # recorded as one.
@@ -195,6 +206,7 @@ def _sse(event: str, data: dict) -> str:
 def _stream_events(
     brain: Brain,
     memory: Memory,
+    device: Device,
     request: ChatRequest,
     personality: Personality | None = None,
 ) -> Iterator[str]:
@@ -208,9 +220,14 @@ def _stream_events(
     try:
         messages, recalled = _prepare(request, brain, memory, personality)
         yield _sse("start", {"recalled": recalled})
-        for fragment in brain.complete_stream(messages):
-            collected.append(fragment)
-            yield _sse("token", {"text": fragment})
+        # Held across the whole generation, and released even if the client
+        # hangs up mid-stream: closing this generator raises GeneratorExit here,
+        # which still runs the exit. A stream abandoned halfway must not leave
+        # the device stuck on `thinking` with nothing left to correct it.
+        with device.busy():
+            for fragment in brain.complete_stream(messages):
+                collected.append(fragment)
+                yield _sse("token", {"text": fragment})
     except KaiError as exc:
         status, hint = status_for(exc)
         log.error("stream failed: %s: %s", type(exc).__name__, exc)
@@ -262,6 +279,7 @@ def chat_stream(
     brain: BrainDep,
     memory: MemoryDep,
     personality: PersonalityDep,
+    device: DeviceDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -269,7 +287,7 @@ def chat_stream(
     frame, so clients need only one code path.
     """
     return StreamingResponse(
-        _stream_events(brain, memory, request, personality),
+        _stream_events(brain, memory, device, request, personality),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -44,7 +44,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
@@ -157,6 +157,7 @@ class Device:
         emotion: str | None = None,
         yaw: float | None = None,
         pitch: float | None = None,
+        expect_activity: str | None = None,
     ) -> DeviceState:
         """Change some fields and notify every subscriber. Returns the new state.
 
@@ -169,6 +170,11 @@ class Device:
         that this would push thirty identical frames a second at every
         connected renderer.
 
+        `expect_activity` makes the whole update conditional: if the activity
+        is not already that, nothing happens. It exists for `busy()`, where the
+        risk is stamping `idle` over a `speaking` that the device set while the
+        backend was finishing up.
+
         Safe to call from any thread. Delivery hops onto each subscriber's own
         event loop, so a sync route handler can call this without knowing that
         the readers are asynchronous.
@@ -179,6 +185,9 @@ class Device:
             raise ValueError(f"emotion must be one of {sorted(EMOTIONS)}")
 
         with self._lock:
+            if expect_activity is not None and self._state.activity != expect_activity:
+                return self._state
+
             changes: dict[str, Any] = {}
             if activity is not None and activity != self._state.activity:
                 changes["activity"] = activity
@@ -201,6 +210,27 @@ class Device:
         for loop, queue in listeners:
             loop.call_soon_threadsafe(_offer, queue, current)
         return current
+
+    @contextlib.contextmanager
+    def busy(self, activity: str = "thinking") -> Iterator[None]:
+        """Hold an activity for the duration of a block, then let it go.
+
+        Sets `activity` on entry and returns to `idle` on exit - but only if
+        nothing else has claimed it meanwhile. The device owns `speaking`,
+        because it owns the speaker: if it started playing before the backend
+        finished tidying up, the backend must not stamp `idle` over the top.
+
+        The release also runs when the block raises, and when a generator using
+        it is closed because the client hung up. Both matter more than the happy
+        path: a request that fails and leaves the light stuck on `thinking`
+        forever is worse than one that simply fails, because the device is then
+        lying about what it is doing and nothing will ever correct it.
+        """
+        self.update(activity=activity)
+        try:
+            yield
+        finally:
+            self.update(activity="idle", expect_activity=activity)
 
     async def subscribe(
         self, *, heartbeat: float = HEARTBEAT_SECONDS
