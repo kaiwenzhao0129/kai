@@ -89,6 +89,18 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class OrchestratorError(KaiError):
+    """A run could not be read, written, or advanced."""
+
+
+class RunNotFoundError(OrchestratorError):
+    """No run with that id."""
+
+
+class RunFinishedError(OrchestratorError):
+    """The run is done, blocked, or cancelled, and does not advance again."""
+
+
 class DiaryError(KaiError):
     """A diary entry could not be read or written."""
 

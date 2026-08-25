@@ -20,6 +20,7 @@ from kai.backend.routes import login as login_routes
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import plans as plan_routes
+from kai.backend.routes import runs as run_routes
 from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tools as tool_routes
 from kai.brain import Brain
@@ -27,6 +28,7 @@ from kai.config import Config, load_config
 from kai.diary import Diary
 from kai.logging import get_logger
 from kai.memory import Memory
+from kai.orchestrator import Runs
 from kai.personality import Personality
 from kai.planner import Planner
 from kai.speech import Speech
@@ -78,6 +80,7 @@ def create_app(
     tools: ToolManager | None = None,
     personality: Personality | None = None,
     planner: Planner | None = None,
+    runs: Runs | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -119,6 +122,9 @@ def create_app(
         )
         app.state.planner = (
             planner if planner is not None else Planner.from_config(resolved_config)
+        )
+        app.state.runs = (
+            runs if runs is not None else Runs.from_config(resolved_config)
         )
         app.state.speech = (
             speech if speech is not None else Speech.from_config(resolved_config)
@@ -165,6 +171,8 @@ def create_app(
             app.state.memory.close()
         if planner is None:
             app.state.planner.close()
+        if runs is None:
+            app.state.runs.close()
         if diary is None:
             app.state.diary.close()
 
@@ -187,6 +195,7 @@ def create_app(
     app.include_router(tool_routes.router)
     app.include_router(personality_routes.router)
     app.include_router(plan_routes.router)
+    app.include_router(run_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

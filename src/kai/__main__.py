@@ -24,6 +24,7 @@ IMPLEMENTED = (
     "tools",
     "personality",
     "planner",
+    "orchestrator",
     "speech",
     "diary",
 )

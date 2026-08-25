@@ -8,7 +8,7 @@ without patching imports.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, Request
 
@@ -17,6 +17,7 @@ from kai.brain import Brain
 from kai.config import Config
 from kai.diary import Diary
 from kai.memory import Memory
+from kai.orchestrator import Runs
 from kai.personality import Personality
 from kai.planner import Planner
 from kai.speech import Speech
@@ -55,6 +56,24 @@ def get_planner(request: Request) -> Planner:
     return request.app.state.planner
 
 
+def get_runs(request: Request) -> Runs:
+    return request.app.state.runs
+
+
+def get_orchestrator(request: Request):
+    """Built per request, because it is a verb rather than a resource.
+
+    It owns nothing: `Runs` and `Planner` hold the state, and this only
+    knows how to move it. Constructing one costs four attribute lookups,
+    which is cheaper than reasoning about a long-lived object that holds
+    references to four others.
+    """
+    from kai.backend.orchestrator import Orchestrator
+
+    state = request.app.state
+    return Orchestrator(state.brain, state.tools, state.planner, state.runs)
+
+
 def get_speech(request: Request) -> Speech:
     return request.app.state.speech
 
@@ -67,4 +86,6 @@ DeviceDep = Annotated[Device, Depends(get_device)]
 ToolsDep = Annotated[ToolManager, Depends(get_tools)]
 PersonalityDep = Annotated[Personality, Depends(get_personality)]
 PlannerDep = Annotated[Planner, Depends(get_planner)]
+RunsDep = Annotated[Runs, Depends(get_runs)]
+OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]
