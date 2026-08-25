@@ -414,6 +414,29 @@ class PersonalityConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class NodeSpec:
+    """One remote machine Kai may use, as declared in configuration."""
+
+    name: str
+    runtime: str
+    base_url: str
+    role: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class NodesConfig:
+    """Which machines exist besides this one.
+
+    The local node is not listed here - it is derived from the brain settings,
+    so Kai knowing about itself cannot drift from the model it is actually
+    using.
+    """
+
+    local_name: str = "local"
+    remote: tuple[NodeSpec, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ToolsConfig:
     """Settings for the tool system only."""
 
@@ -456,10 +479,61 @@ class Config:
     personality: PersonalityConfig
     speech: SpeechConfig
     diary: DiaryConfig
+    nodes: NodesConfig = NodesConfig()
+    """Last, and defaulted, because a Kai with no nodes declared still has
+    one: the machine it is running on, derived from the brain settings."""
 
     @property
     def is_development(self) -> bool:
         return self.env == "development"
+
+
+VALID_RUNTIMES: Final[frozenset[str]] = frozenset({"ollama", "lm-studio"})
+
+
+def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
+    """Read `KAI_NODES` into node specs.
+
+    The format is one node per comma-separated entry:
+
+        name=runtime@url
+
+    as in `gaming-pc=lm-studio@http://100.114.70.81:1234`. Deliberately plain
+    text rather than JSON in an environment variable, which is a thing nobody
+    types correctly twice.
+
+    A malformed entry raises rather than being skipped. A node silently dropped
+    because of a typo is a node that is mysteriously never used, and the whole
+    point of the registry is to make absence visible.
+    """
+    specs: list[NodeSpec] = []
+    seen: set[str] = set()
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        if "=" not in entry or "@" not in entry:
+            raise ConfigError(
+                f"KAI_NODES entry {entry!r} is malformed; expected "
+                "name=runtime@url"
+            )
+        name, _, rest = entry.partition("=")
+        runtime, _, url = rest.partition("@")
+        name, runtime, url = name.strip(), runtime.strip(), url.strip()
+        if not name or not url:
+            raise ConfigError(f"KAI_NODES entry {entry!r} needs both a name and a url")
+        if runtime not in VALID_RUNTIMES:
+            raise ConfigError(
+                f"KAI_NODES entry {entry!r} has runtime {runtime!r}; expected "
+                f"one of {sorted(VALID_RUNTIMES)}"
+            )
+        if not url.startswith(("http://", "https://")):
+            raise ConfigError(f"KAI_NODES url {url!r} must start with http:// or https://")
+        if name in seen:
+            raise ConfigError(f"KAI_NODES lists {name!r} twice")
+        seen.add(name)
+        specs.append(NodeSpec(name=name, runtime=runtime, base_url=url.rstrip("/")))
+    return tuple(specs)
 
 
 def load_config(
@@ -656,6 +730,11 @@ def load_config(
         allowed_paths=allowed_paths,
     )
 
+    nodes = NodesConfig(
+        local_name=get("KAI_NODE_NAME", "local").strip() or "local",
+        remote=parse_nodes(get("KAI_NODES", "")),
+    )
+
     # Fail closed. These combinations are not "unusual" - they are an
     # unauthenticated service on a routable address, and warning about it is
     # not enough because nobody reads warnings in a log they never open.
@@ -680,6 +759,7 @@ def load_config(
         backend=backend,
         memory=memory,
         tools=tools,
+        nodes=nodes,
         personality=personality,
         speech=speech,
         diary=diary,

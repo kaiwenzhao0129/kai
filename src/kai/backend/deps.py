@@ -17,6 +17,7 @@ from kai.brain import Brain
 from kai.config import Config
 from kai.diary import Diary
 from kai.memory import Memory
+from kai.nodes import Registry
 from kai.orchestrator import Runs
 from kai.personality import Personality
 from kai.planner import Planner
@@ -60,6 +61,10 @@ def get_runs(request: Request) -> Runs:
     return request.app.state.runs
 
 
+def get_nodes(request: Request) -> Registry:
+    return request.app.state.nodes
+
+
 def get_orchestrator(request: Request):
     """Built per request, because it is a verb rather than a resource.
 
@@ -87,5 +92,6 @@ ToolsDep = Annotated[ToolManager, Depends(get_tools)]
 PersonalityDep = Annotated[Personality, Depends(get_personality)]
 PlannerDep = Annotated[Planner, Depends(get_planner)]
 RunsDep = Annotated[Runs, Depends(get_runs)]
+NodesDep = Annotated[Registry, Depends(get_nodes)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]

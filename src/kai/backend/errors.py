@@ -19,6 +19,7 @@ from kai.errors import (
     KaiError,
     ModelNotFoundError,
     ModuleNotReadyError,
+    NodeNotFoundError,
     RunFinishedError,
     RunNotFoundError,
     SpeechError,
@@ -71,6 +72,7 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
     (SpeechError, 422, None),
     (DiaryNotFoundError, 404, None),
     (RunNotFoundError, 404, None),
+    (NodeNotFoundError, 404, None),
     (
         RunFinishedError,
         409,

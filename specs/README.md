@@ -56,12 +56,15 @@ Prioritize long-term maintainability over quick solutions.
 | 8 | [Vision System](08-vision.md) | 0 *(deferred)* |
 | 9 | [Personality System](09-personality.md) | 1, 5 |
 | 10 | [Diary](10-diary.md) | 2, 5, 9 |
+| 11 | [Distributed Runtime](11-nodes.md) | 1 |
 | 13 | [Agent Orchestrator](13-orchestrator.md) | 1, 6, 7 |
 
-Modules 11 and 12 (distributed runtime, model router) are planned and not
-yet specified. 13 is out of order deliberately: it needs no new hardware and
-no decision that is still open, and both halves of it - the agent loop and
-the planner - were already built and merely unconnected.
+Module 12 (the model router) is planned and not yet specified; it needs 11,
+which now exists. 13 was built before 11 deliberately - it needed no hardware
+decision, and both halves of it were already built and merely unconnected.
+
+Module 11's gate was the network between the machines, which is now inspected
+and written down in [`docs/network.md`](../docs/network.md).
 
 Model and runtime choices live in [model-stack.md](model-stack.md).
 

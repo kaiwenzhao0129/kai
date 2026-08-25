@@ -1,0 +1,160 @@
+"""Asking a node what it is and whether it is there.
+
+One function per runtime, each returning the same `Probe` result, because the
+registry must not care which kind of machine it is talking to. Adding a runtime
+means adding a function here and a line in `PROBES`.
+
+## Why the timeout is short and separate
+
+`BrainConfig.timeout` defaults to 120 s, which is right for generation - a cold
+9.5 GB model takes ~50 s to load before it says anything. It is completely wrong
+for a health check. A probe exists to answer "is this thing there", and a
+question that takes two minutes to answer "no" is useless to a caller deciding
+where to send work. Two seconds is generous for a listing endpoint on a machine
+that is actually up.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import Any
+
+from kai.logging import get_logger
+from kai.nodes.models import Model, Runtime
+
+log = get_logger(__name__)
+
+TIMEOUT_SECONDS = 2.0
+DEGRADED_ABOVE_MS = 750.0
+"""Answered, but too slowly to be a sensible destination.
+
+Set against measured reality rather than taste: the runtime reaches the gaming
+PC through a relay at 86-95 ms (`docs/network.md`), so this is not trying to
+exclude it on latency. It is trying to catch a node that is swapping, thermally
+throttled, or answering from a machine that is busy doing something else.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Probe:
+    """What one health check found."""
+
+    ok: bool
+    models: tuple[Model, ...] = ()
+    latency_ms: float | None = None
+    error: str | None = None
+
+
+def _get_json(url: str, timeout: float) -> Any:
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _normalise_lmstudio(kind: str | None) -> tuple[str, ...]:
+    """LM Studio says `llm` / `embeddings` / `vlm`; Ollama says what it can do.
+
+    Mapping the coarser vocabulary onto the finer one loses nothing that was
+    there, and means the registry never branches on which runtime answered.
+    """
+    match kind:
+        case "embeddings":
+            return ("embedding",)
+        case "vlm":
+            return ("completion", "vision")
+        case "llm":
+            return ("completion",)
+        case _:
+            return ()
+
+
+def probe_ollama(base_url: str, timeout: float = TIMEOUT_SECONDS) -> Probe:
+    """`GET /api/tags`, which lists every model pulled and what each can do."""
+    started = time.monotonic()
+    try:
+        payload = _get_json(f"{base_url.rstrip('/')}/api/tags", timeout)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return Probe(ok=False, error=_reason(exc))
+
+    latency = (time.monotonic() - started) * 1000
+    models = tuple(
+        Model(
+            name=entry.get("name", "?"),
+            capabilities=tuple(entry.get("capabilities", ())),
+            context_tokens=(entry.get("details") or {}).get("context_length"),
+            size_bytes=entry.get("size"),
+        )
+        for entry in payload.get("models", ())
+    )
+    return Probe(ok=True, models=models, latency_ms=latency)
+
+
+def _loaded(state: Any) -> bool | None:
+    """`None` when the runtime did not say, which is not the same as "no"."""
+    return state == "loaded" if isinstance(state, str) else None
+
+
+def probe_lm_studio(base_url: str, timeout: float = TIMEOUT_SECONDS) -> Probe:
+    """`GET /api/v0/models`, falling back to the OpenAI-compatible listing.
+
+    The native endpoint reports type, context length and whether the model is
+    loaded; `/v1/models` reports an id and nothing else. Preferring the first
+    and accepting the second means an older LM Studio still registers - as a
+    node with models but no capabilities, which the registry treats as "did not
+    say" rather than "cannot".
+    """
+    root = base_url.rstrip("/")
+    started = time.monotonic()
+    try:
+        payload = _get_json(f"{root}/api/v0/models", timeout)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        try:
+            payload = _get_json(f"{root}/v1/models", timeout)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return Probe(ok=False, error=_reason(exc))
+
+    latency = (time.monotonic() - started) * 1000
+    models = tuple(
+        Model(
+            name=entry.get("id", "?"),
+            capabilities=_normalise_lmstudio(entry.get("type")),
+            context_tokens=entry.get("max_context_length"),
+            loaded=_loaded(entry.get("state")),
+        )
+        for entry in payload.get("data", ())
+    )
+    return Probe(ok=True, models=models, latency_ms=latency)
+
+
+PROBES = {
+    Runtime.OLLAMA: probe_ollama,
+    Runtime.LM_STUDIO: probe_lm_studio,
+}
+
+
+def probe(runtime: Runtime, base_url: str, timeout: float = TIMEOUT_SECONDS) -> Probe:
+    """Health-check a node. Never raises: a probe that throws is a probe that
+    turned "this node is down" into "the caller is down"."""
+    checker = PROBES.get(runtime)
+    if checker is None:  # pragma: no cover - Runtime is closed
+        return Probe(ok=False, error=f"no probe for runtime {runtime!r}")
+    try:
+        return checker(base_url, timeout)
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        log.exception("probe of %s raised", base_url)
+        return Probe(ok=False, error=f"probe failed: {exc}")
+
+
+def _reason(exc: Exception) -> str:
+    """A short reason a person can act on, not a stack trace."""
+    if isinstance(exc, TimeoutError):
+        return "timed out"
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP {exc.code}"
+    if isinstance(exc, urllib.error.URLError):
+        return f"unreachable: {exc.reason}"
+    return str(exc) or exc.__class__.__name__
