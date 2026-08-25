@@ -284,6 +284,30 @@ def test_keep_alive_is_sent_with_every_request() -> None:
     assert _seen_payload(adapter, seen)["keep_alive"] == "1h"
 
 
+def test_a_numeric_keep_alive_goes_on_the_wire_as_a_number() -> None:
+    """Ollama accepts a duration string or a number of seconds, and will not
+    take one spelled as the other:
+
+        keep_alive: "-1"   HTTP 400   time: missing unit in duration "-1"
+        keep_alive: -1     HTTP 200
+
+    Configuration arrives as a string because environment variables are, so
+    without the conversion every single request fails. It did, once, and no
+    test noticed - this adapter talks to a fake that accepts any JSON at all,
+    which is precisely the class of bug that only a real server can find.
+    """
+    for configured, expected in (("-1", -1), ("0", 0), ("1h", "1h"), ("5m", "5m")):
+        seen, transport = _recording()
+        adapter = OllamaAdapter(
+            model="m",
+            generation=GenerationConfig(keep_alive=configured),
+            transport=transport,
+        )
+        sent = _seen_payload(adapter, seen)["keep_alive"]
+        assert sent == expected
+        assert type(sent) is type(expected), f"{configured!r} sent as {type(sent)}"
+
+
 def test_keep_alive_can_be_left_to_the_server() -> None:
     seen, transport = _recording()
     adapter = OllamaAdapter(
@@ -322,7 +346,7 @@ def test_warm_loads_the_model_without_generating() -> None:
     assert adapter.warm() is True
     assert seen["url"].endswith("/api/chat")
     assert seen["payload"]["messages"] == []
-    assert seen["payload"]["keep_alive"] == "-1"
+    assert seen["payload"]["keep_alive"] == -1
 
 
 def test_warm_loads_at_the_window_it_will_use() -> None:

@@ -81,6 +81,27 @@ OPTION_NAMES: dict[str, str] = {
 }
 
 
+def _keep_alive(value: str) -> str | int:
+    """The wire form of a keep-alive setting.
+
+    Ollama accepts either a duration *string* (`5m`, `1h`) or a *number* of
+    seconds, where negative means never unload. Those are different JSON types
+    and it does not accept one spelled as the other:
+
+        keep_alive: "-1"   HTTP 400   time: missing unit in duration "-1"
+        keep_alive: -1     HTTP 200
+
+    Configuration arrives as a string because environment variables are
+    strings, so the numeric case has to be converted here or every request
+    fails. It failed exactly that way once - and not in the test suite, which
+    talks to a fake adapter that will accept any JSON at all.
+    """
+    try:
+        return int(value)
+    except ValueError:
+        return value
+
+
 def build_options(generation: GenerationConfig | None) -> dict[str, Any]:
     """Translate generation settings into Ollama's `options` object.
 
@@ -161,7 +182,7 @@ class OllamaAdapter:
         if self.options:
             payload["options"] = dict(self.options)
         if self.keep_alive is not None:
-            payload["keep_alive"] = self.keep_alive
+            payload["keep_alive"] = _keep_alive(self.keep_alive)
         if self.think is not None and self._think_supported:
             payload["think"] = self.think
         return payload
@@ -313,7 +334,7 @@ class OllamaAdapter:
         """
         payload: dict[str, Any] = {"model": self.model, "messages": []}
         if self.keep_alive is not None:
-            payload["keep_alive"] = self.keep_alive
+            payload["keep_alive"] = _keep_alive(self.keep_alive)
         if self.options:
             # Load with the window Kai will actually use. Ollama reloads the
             # model when num_ctx changes, so preloading at a different size
@@ -357,7 +378,7 @@ class OllamaAdapter:
             "input": list(texts),
         }
         if self.keep_alive is not None:
-            payload["keep_alive"] = self.keep_alive
+            payload["keep_alive"] = _keep_alive(self.keep_alive)
 
         try:
             body = self._transport(f"{self.base_url}/api/embed", payload, self.timeout)
