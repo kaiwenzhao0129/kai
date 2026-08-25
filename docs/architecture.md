@@ -52,17 +52,25 @@ implement one:
 ## What modules may import
 
 ```
-frontend  ->  backend  (HTTP only)
-backend   ->  brain, memory, tools, planner, speech, vision, diary
-planner   ->  memory, tools
-brain     ->  (nothing but config, logging, errors)
-diary     ->  (nothing but config, logging, errors)
+frontend     ->  backend  (HTTP only)
+backend      ->  brain, memory, tools, planner, orchestrator, speech,
+                 vision, diary
+planner      ->  memory, tools
+brain        ->  (nothing but config, logging, errors)
+diary        ->  (nothing but config, logging, errors)
+orchestrator ->  (nothing but config, logging, errors)
 ```
 
 `diary` is the strictest case: it writes about what memory holds, using the
 brain, in personality's voice, and imports none of the three. The material and
 the model arrive as callables the backend supplies — the same shape memory uses
 for its summariser.
+
+`orchestrator` is the same case one level up. It owns what a *run* is - its
+history, the writes it is holding, which transitions are legal - and imports
+neither the brain that reasons, the tools that act, nor the planner whose steps
+it is working through. `backend/orchestrator.py` holds all four and is the only
+thing that does. See [`orchestrator.md`](orchestrator.md).
 
 `brain` importing `memory` would be a bug: the brain must not know that memory
 exists. The backend composes them. This is what keeps models swappable.

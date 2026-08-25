@@ -19,6 +19,8 @@ from kai.errors import (
     KaiError,
     ModelNotFoundError,
     ModuleNotReadyError,
+    RunFinishedError,
+    RunNotFoundError,
     SpeechError,
     SpeechUnavailableError,
     ToolInputError,
@@ -68,6 +70,13 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
     ),
     (SpeechError, 422, None),
     (DiaryNotFoundError, 404, None),
+    (RunNotFoundError, 404, None),
+    (
+        RunFinishedError,
+        409,
+        "A run that is done, blocked or cancelled does not advance again, and "
+        "one holding undecided writes must be answered before it resumes.",
+    ),
     (ToolNotFoundError, 404, None),
     (ToolInputError, 422, None),
     (ModuleNotReadyError, 501, "That module is specified but not built yet."),

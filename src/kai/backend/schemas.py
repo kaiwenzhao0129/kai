@@ -12,7 +12,7 @@ the brain, and vice versa.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -302,3 +302,57 @@ class DeviceUpdate(BaseModel):
     emotion: str | None = None
     yaw: Annotated[float | None, Field(default=None, ge=-3.15, le=3.15)]
     pitch: Annotated[float | None, Field(default=None, ge=-3.15, le=3.15)]
+
+
+class StartRunRequest(BaseModel):
+    """A goal to plan and work through."""
+
+    goal: Annotated[str, Field(min_length=5, max_length=500)]
+    advance: bool = True
+    """Work the plan immediately. Set false to see the steps before anything
+    runs - the plan is drafted either way, and drafting changes nothing."""
+
+
+class ApproveRunRequest(BaseModel):
+    """Which of a run's queued writes may go ahead.
+
+    Anything queued and not listed here is rejected. There is no "decide later":
+    a batch is answered once, in full, which is the property that makes one
+    question stand in for fourteen.
+    """
+
+    approved: list[int] = Field(default_factory=list)
+
+
+class RunProposal(BaseModel):
+    """A write the run wants to make. Nothing here has happened."""
+
+    id: int
+    tool: str
+    arguments: dict[str, Any]
+    permission: str
+    summary: str
+    state: str
+    detail: str | None = None
+
+
+class RunStep(BaseModel):
+    """What one step of the plan produced."""
+
+    position: int
+    description: str
+    answer: str
+    tools_used: list[str]
+    stopped: str | None = None
+
+
+class RunResponse(BaseModel):
+    id: int
+    goal: str
+    plan_id: int
+    status: str
+    stopped: str | None = None
+    steps: list[RunStep]
+    proposals: list[RunProposal]
+    awaiting: int
+    """How many writes are still waiting on a decision."""
