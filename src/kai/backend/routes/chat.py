@@ -15,8 +15,10 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from kai.backend import agent
+from kai.backend import mood as mood_marker
 from kai.backend.deps import (
     BrainDep,
+    ConfigDep,
     DeviceDep,
     MemoryDep,
     PersonalityDep,
@@ -56,6 +58,7 @@ def _prepare(
     brain: Brain,
     memory: Memory,
     personality: Personality | None = None,
+    want_mood: bool = False,
 ) -> tuple[list[Message], int]:
     """Assemble the messages for a request, and report memories recalled.
 
@@ -93,6 +96,11 @@ def _prepare(
 
     if system is None:
         system = _base_prompt(brain, personality)
+    if want_mood:
+        # Appended, not prepended, and always the same text - it rides in front
+        # of the conversation, so anything that varies here costs a full prompt
+        # evaluation every turn. See Brain.build_messages.
+        system = f"{system}\n\n{mood_marker.PREAMBLE}"
 
     return brain.build_messages(
         request.prompt, system=system, history=history, context=context
@@ -136,6 +144,7 @@ def chat(
     tools: ToolsDep,
     personality: PersonalityDep,
     device: DeviceDep,
+    config: ConfigDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -144,7 +153,9 @@ def chat(
     `history` instead and the client owns it, which is what a caller with no
     conversation does.
     """
-    messages, recalled = _prepare(request, brain, memory, personality)
+    messages, recalled = _prepare(
+        request, brain, memory, personality, config.backend.mood
+    )
 
     used: list[dict] = []
     pending = None
@@ -178,13 +189,21 @@ def chat(
         else:
             completion = brain.complete(messages)
 
+    # The marker never leaves the server: clients predate it and cannot be
+    # expected to strip something they were not written to expect.
+    answer = completion.text
+    if config.backend.mood:
+        felt, answer = mood_marker.split(answer)
+        if felt is not None:
+            device.update(emotion=felt)
+
     # A turn that stopped for confirmation is not an answer, so it is not
     # recorded as one.
     if pending is None:
-        _record(memory, request, completion.text)
+        _record(memory, request, answer)
 
     return ChatResponse(
-        text=completion.text,
+        text=answer,
         model=completion.model,
         provider=brain.provider,
         tokens=completion.tokens,
@@ -209,6 +228,7 @@ def _stream_events(
     device: Device,
     request: ChatRequest,
     personality: Personality | None = None,
+    want_mood: bool = False,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -217,8 +237,9 @@ def _stream_events(
     client must therefore treat `error` as a real failure, not a message.
     """
     collected: list[str] = []
+    stripper = mood_marker.Stripper() if want_mood else None
     try:
-        messages, recalled = _prepare(request, brain, memory, personality)
+        messages, recalled = _prepare(request, brain, memory, personality, want_mood)
         yield _sse("start", {"recalled": recalled})
         # Held across the whole generation, and released even if the client
         # hangs up mid-stream: closing this generator raises GeneratorExit here,
@@ -226,8 +247,20 @@ def _stream_events(
         # the device stuck on `thinking` with nothing left to correct it.
         with device.busy():
             for fragment in brain.complete_stream(messages):
+                if stripper is not None:
+                    was = stripper.mood
+                    fragment = stripper.feed(fragment)
+                    if stripper.mood is not None and was is None:
+                        # As early as it can be known, which is the point: the
+                        # face should change as Kai starts speaking, not after.
+                        device.update(emotion=stripper.mood)
+                    if not fragment:
+                        continue
                 collected.append(fragment)
                 yield _sse("token", {"text": fragment})
+            if stripper is not None and (tail := stripper.flush()):
+                collected.append(tail)
+                yield _sse("token", {"text": tail})
     except KaiError as exc:
         status, hint = status_for(exc)
         log.error("stream failed: %s: %s", type(exc).__name__, exc)
@@ -280,6 +313,7 @@ def chat_stream(
     memory: MemoryDep,
     personality: PersonalityDep,
     device: DeviceDep,
+    config: ConfigDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -287,7 +321,9 @@ def chat_stream(
     frame, so clients need only one code path.
     """
     return StreamingResponse(
-        _stream_events(brain, memory, device, request, personality),
+        _stream_events(
+            brain, memory, device, request, personality, config.backend.mood
+        ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -109,6 +109,46 @@ a stale pose confidently is the failure this whole module exists to prevent.
 `EventSource` reconnects on its own, which is most of why the stream is SSE
 rather than a WebSocket — the one thing it will not do is tell you it is trying.
 
+## Where the emotion comes from
+
+The model, when `KAI_BACKEND_MOOD` is on. It is the only thing that knows
+whether an answer is an apology or good news, so it is asked: every reply
+begins with a marker like `<happy>`, which the backend strips and turns into a
+`device.update(emotion=...)`.
+
+**The format was measured, not chosen.** Asking qwen3:14b on the runtime host
+for `<mood>happy</mood>` scored **2 out of 8**. The failures were the useful
+part — every one still signalled a mood, in its own spelling:
+
+```
+<neutral> To find out what graphics card...
+<sad>That sounds really frustrating...
+<relaxed>Imagine sitting by a quiet lake...
+```
+
+Asked instead for the shape it already wanted to produce, the same model scored
+**12 out of 12**. That is the difference between a feature that works and one
+that half works, and it cost one measurement to find.
+
+**The marker never reaches a client.** It is stripped for whole answers and
+mid-stream. Clients predate it — the desktop UI, the phone, anything reading
+`/chat` — and cannot be expected to strip what they were not written to expect.
+A user who sees `<happy>` in a reply is looking at a bug.
+
+**Mid-stream, the mood is set as early as it can be known**, not at the end. The
+face should change as Kai starts speaking; an expression that arrives a beat
+late reads as a delayed reaction rather than a feeling. That is also why this is
+not a second classification call, which would leave the answer path untouched
+but could only run once the answer already existed.
+
+**Off by default**, and not from doubt that it works. Turning it on adds an
+instruction to *every* system prompt, telling the model to lead each reply with
+a judgement about its own tone. Twelve samples say that is harmless; twelve
+samples is not many, and what is being risked is the quality of every answer Kai
+gives. Against that, the benefit today is a field on a debug page. Turn it on
+with the avatar, when there is a face for it to move, and judge the two
+together.
+
 ## Testing it
 
 The bus is tested directly under `asyncio.run`, not through HTTP. `TestClient`
@@ -124,6 +164,8 @@ OpenAPI schema.
   is built first because it is the piece that is painful to retrofit — a
   renderer written against an ad-hoc source has to be rewired later, and by then
   there are two of them.
-- **Nothing sets `emotion`.** Module 9 shapes tone in TOML; having the brain
-  emit an emotion alongside its answer is the obvious next join, and it is a
-  change to how a completion is asked for rather than to this module.
+- **Gaze has no source.** Face tracking is a separate process that does not
+  exist yet; until it does, `yaw` and `pitch` only move when something POSTs
+  them.
+- **`KAI_BACKEND_MOOD` is off.** See above — it is waiting on something that
+  can render an expression, not on evidence that it works.

@@ -168,6 +168,21 @@ DEFAULT_DIARY_WRITE_AT: Final[str] = "00:30"
 # The ceiling stated in the prompt, not a truncation. Roughly a page.
 DEFAULT_DIARY_MAX_WORDS: Final[int] = 400
 
+# Ask the model to mark each reply with a mood, so the device has an expression
+# to render.
+#
+# Off by default, and the reason is not doubt about whether it works - measured
+# on this host it is 12/12 (kai/backend/mood.py). It is that turning it on adds
+# an instruction to *every* system prompt, telling the model to lead each reply
+# with a judgement about its own tone. Twelve samples say that is harmless;
+# twelve samples is not many, and the thing being risked is the quality of every
+# answer Kai gives.
+#
+# Against that, the benefit today is a field on a debug page. Nothing renders an
+# expression yet. Turn this on with the avatar, when there is a face for it to
+# move, and judge the two together.
+DEFAULT_BACKEND_MOOD: Final[str] = "false"
+
 # Tools are OFF by default, and that is not timidity. The backend has no
 # authentication, so an enabled tool system on a reachable port is an
 # unauthenticated path to the user's machine. Turning it on must be a
@@ -349,6 +364,9 @@ class BackendConfig:
     port: int
     auth_token: str | None = None
     """Shared secret. When set, every endpoint except /health requires it."""
+
+    mood: bool = False
+    """Whether replies carry a mood marker for the device to render."""
 
     @property
     def url(self) -> str:
@@ -579,6 +597,7 @@ def load_config(
         host=get("KAI_BACKEND_HOST", DEFAULT_BACKEND_HOST),
         port=port,
         auth_token=auth_token,
+        mood=_bool("KAI_BACKEND_MOOD", get("KAI_BACKEND_MOOD", DEFAULT_BACKEND_MOOD)),
     )
 
     raw_memory = get("KAI_MEMORY_PATH", "")
