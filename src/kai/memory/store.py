@@ -123,6 +123,31 @@ def unpack_vector(blob: bytes) -> tuple[float, ...]:
     return struct.unpack(f"<{len(blob) // 4}f", blob)
 
 
+def _bound(moment: datetime) -> str:
+    """A time-window bound, in the spelling the stored timestamps use.
+
+    Rows are written by `_now()` and are therefore always UTC in `isoformat()`
+    spelling, which is what lets SQLite compare them as the strings they are
+    stored as. A caller's bound need not be: the diary builds day windows at
+    *local* midnight, and comparing
+
+        2026-08-25T00:00:00-07:00   (the bound)
+        2026-08-25T06:36:04+00:00   (a stored turn, seven hours earlier)
+
+    lexicographically compares "00" against "06" and concludes the turn is
+    later, which is the opposite of true. The offsets make the two strings
+    incomparable while leaving them looking comparable.
+
+    Normalising here rather than at the call sites keeps the invariant that the
+    comparison depends on true for both sides of it, whoever is asking. A naive
+    datetime is read as UTC, which is what a bare timestamp means everywhere
+    else in this module.
+    """
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=UTC).isoformat()
+    return moment.astimezone(UTC).isoformat()
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -410,6 +435,10 @@ class Store:
         Timestamps are written by `_now()` and are therefore always UTC in
         `isoformat()` spelling, which makes lexicographic order chronological
         order and lets SQLite compare them as the strings they are stored as.
+
+        That holds for the stored side on its own. The bounds come from a
+        caller and need not be UTC at all, so they go through `_bound()` first
+        - see there for what comparing two different offsets as strings does.
         """
         return [
             Turn(
@@ -422,7 +451,7 @@ class Store:
             for row in self._query(
                 "SELECT * FROM turns WHERE created_at >= ? AND created_at < ?"
                 " ORDER BY created_at, id",
-                (start.isoformat(), end.isoformat()),
+                (_bound(start), _bound(end)),
             )
         ]
 
@@ -439,7 +468,7 @@ class Store:
             for row in self._query(
                 "SELECT * FROM memories WHERE updated_at >= ? AND updated_at < ?"
                 " ORDER BY updated_at, id",
-                (start.isoformat(), end.isoformat()),
+                (_bound(start), _bound(end)),
             )
         ]
 
