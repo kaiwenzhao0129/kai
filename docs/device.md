@@ -39,6 +39,7 @@ then implemented twice.
 | `GET /device` | what it is doing now |
 | `POST /device` | change some of it |
 | `GET /device/stream` | server-sent events: current state, then every change |
+| `GET /device/view` | a page that watches the stream, for people |
 
 Updates are **partial**, because the writers are partial. A face tracker reports
 gaze and knows nothing about emotion; the voice loop reports that it started
@@ -87,6 +88,27 @@ without knowing that the readers are asynchronous. Queues are bounded: a
 subscriber that stalls loses its **oldest** frames, because this is state rather
 than events and the freshest value is the only one that matters.
 
+## The view
+
+`/device/view` is the first consumer, and deliberately the dullest one. It draws
+no character, has no opinion about how a mood should look, and will not ship on
+the device. It exists for two reasons.
+
+The bus argues that a device with no visible state is unusable. That applies to
+the bus itself: a stream of frames nobody can see is exactly as hard to debug as
+a light that never comes on.
+
+And it is the only thing that exercises `/device/stream` over real HTTP — see
+below for why the tests cannot. Verified in a browser against a running backend:
+the first frame is the current state, changes arrive live, a repeated value
+sends nothing, and a chat request shows as `thinking` and releases afterwards.
+
+When the connection drops it says `reconnecting` and turns the activity red
+while **keeping** the last known pose. Blanking would lose information; showing
+a stale pose confidently is the failure this whole module exists to prevent.
+`EventSource` reconnects on its own, which is most of why the stream is SSE
+rather than a WebSocket — the one thing it will not do is tell you it is trying.
+
 ## Testing it
 
 The bus is tested directly under `asyncio.run`, not through HTTP. `TestClient`
@@ -97,10 +119,11 @@ OpenAPI schema.
 
 ## What is not here yet
 
-- **Nothing sets `thinking` automatically.** The backend knows when a completion
-  is running and should say so. That is a small change to the chat route and it
-  is deliberately not in the same one as the bus itself.
-- **No consumers.** The avatar renderer and the ESP32 firmware both read this,
-  and neither exists. The bus is built first because it is the piece that is
-  painful to retrofit — a renderer written against an ad-hoc source has to be
-  rewired later, and by then there are two of them.
+- **No real consumers.** The avatar renderer and the ESP32 firmware both read
+  this, and neither exists; `/device/view` is a debug page, not a face. The bus
+  is built first because it is the piece that is painful to retrofit — a
+  renderer written against an ad-hoc source has to be rewired later, and by then
+  there are two of them.
+- **Nothing sets `emotion`.** Module 9 shapes tone in TOML; having the brain
+  emit an emotion alongside its answer is the obvious next join, and it is a
+  change to how a completion is asked for rather than to this module.
