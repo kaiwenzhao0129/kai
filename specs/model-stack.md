@@ -18,47 +18,47 @@ the RTX 3080, with `qwen3:14b` pulled and serving at `127.0.0.1:11434` at
 **75.6 tok/s** warm. See the "Runtime environment" section of `CLAUDE.md` for the
 deployment details.
 
+Re-verified 2026-08-25: container `ollama` (image `ollama/ollama`) up, listening
+on `127.0.0.1:11434`, serving `qwen3:14b` and `embeddinggemma:latest`, with
+`llama-server` holding **10210 MiB** of VRAM — the model is resident, as intended.
+
 The one number that shapes design: the eGPU is on **PCIe 4.0 x2**, so loading a
 9.5 GB model takes ~50 s. Keep the model resident; do not design anything that
 loads models on demand.
 
-## Where Kai actually runs — historical note
+## Where Kai runs
 
-Resolved: the main desktop is the runtime, and per the owner it *is* the MS-01
-with all resources allocated to it. The `ms-01-proxmox` tailnet node is a
-separate, long-offline identity and is not involved.
+**One machine, two names.** The always-on runtime is `kaiwen-venus-series`
+(100.68.170.10). Its DMI strings report Minisforum "Venus Series" / board AHWSA
+/ vendor "Micro Computer (HK) Tech Limited"; the owner calls the same box the
+MS-01. These are not two computers and there is no second machine to survey. The
+RTX 3080 is in an eGPU enclosure attached to it and is not going anywhere.
 
-Everything in the table below was measured on the **Minisforum "Venus Series"**
-box (`kaiwen-venus-series`, 100.68.170.10), which is *not* where Kai will run.
-Treat it as a lower bound and a reference point, not as the target spec. Whether
-the RTX 3080 eGPU follows Kai to the MS-01 is also undecided — and that single
-question determines whether any of the model sizing below applies at all.
+The `ms-01-proxmox` tailnet node (100.111.209.52) is a separate, long-offline
+identity and is not involved in Kai.
 
-**Do not commit to a model or a runtime until the MS-01 has been surveyed.**
+The numbers below are therefore **the target spec**, not a reference point.
 
-## Reference hardware (the Venus box, not the target)
+## Runtime hardware
 
-The brainstorm assumed *"RTX 3080 10GB / possibly 3080 Ti 12GB, 64GB RAM,
-MS-01 workstation"*. Measured on the Venus box, 2026-08-21:
+The original brainstorm assumed *"RTX 3080 10GB / possibly 3080 Ti 12GB, 64GB
+RAM, MS-01 workstation"*. Measured on the box, 2026-08-21 and re-verified
+2026-08-25:
 
 | | Assumed | **Actual** |
 |---|---|---|
-| GPU | 3080 10 GB, maybe 12 | **RTX 3080 12 GB** (driver 595.84) |
+| GPU | 3080 10 GB, maybe 12 | **RTX 3080 12 GB** (driver 595.84, eGPU, PCIe 4.0 x2) |
 | RAM | 64 GB | **32 GB** (30 GiB usable) |
-| Host | MS-01 workstation | **Minisforum "Venus Series"**, i5-12600H, 16 threads |
+| CPU | — | **i5-12600H**, 16 threads |
+| Disks | — | 931.5 GB NVMe + 1.8 TB `sda` + 2.7 TB `sdb` |
 
-Two things follow.
+One thing follows.
 
 **VRAM is fine; RAM is half what was assumed.** 12 GB VRAM comfortably fits a
 14B model at 4-bit (~9 GB), so the 7B-14B target holds. But 32 GB of system RAM
 means far less headroom for CPU offload, for a second model held in memory, or
 for running the desktop, Docker and a model simultaneously. Treat "one model
 resident at a time" as a constraint, not a preference.
-
-**The MS-01 is a different machine — and it is the real target.** Confirmed by
-the owner. So the RAM and GPU figures above describe the wrong computer. They are
-kept here only because they are the only measured numbers that exist; replace
-this entire section once the MS-01 is online and surveyed.
 
 ## Recommended first stack
 
@@ -71,9 +71,8 @@ this entire section once the MS-01 is online and surveyed.
 | Vision | *later* | Competes for the same 12 GB |
 | Memory | SQLite + embeddings | |
 
-Ollama is **not currently installed** on the host. Docker 29.7.2 and
-`nvidia-container-toolkit` 1.20.0 are, with the `nvidia` runtime registered — so
-containerised GPU inference is wired but has never been exercised.
+All of this is in place except vision. Ollama runs containerised on the `nvidia`
+runtime via `nvidia-container-toolkit`; see `deploy/ollama.yml`.
 
 ### Why not Llama or Mistral first
 
@@ -111,7 +110,8 @@ vision). On 32 GB RAM and 12 GB VRAM this means *swapping*, not co-residency.
 
 > Per `CLAUDE.md`: do not implement remote model execution until the network/API
 > architecture between the host and the gaming PC has been inspected and written
-> down. It has not been.
+> down. It has not been. This is now the *only* open hardware question — the
+> runtime host itself is settled.
 
 ## The model is not the personality
 
@@ -134,12 +134,9 @@ than a rebuild.
 
 ## Storage note
 
-Storage planning is deferred until the MS-01 is surveyed — its disks are unknown.
+`/srv/ai/models` exists and is empty on the 1.8 TB `sda`, while Docker's root and
+Ollama's default (`~/.ollama/models`) both live on the 931.5 GB NVMe. Point model
+storage somewhere deliberate or the system disk fills with weights.
 
-On the Venus box, `/srv/ai/models` exists and is empty on the 1.8 TB disk, while
-Docker's root and Ollama's default (`~/.ollama/models`) both live on the 930 GB
-NVMe. Whatever machine Kai lands on, point model storage somewhere deliberate or
-the system disk fills with weights.
-
-The 2.7 TB disk on the Venus box belongs to **Jellyfin**. It is out of scope for
-Kai — do not plan storage around it.
+The 2.7 TB `sdb` belongs to **Jellyfin**. It is out of scope for Kai — do not
+plan storage around it.

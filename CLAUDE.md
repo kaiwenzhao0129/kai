@@ -211,15 +211,22 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   scoping it to `tailscale0` via ufw is the obvious hardening step.
 - The gaming PC's network/API architecture remains uninspected. Item 10 stays
   blocked, as does any remote model execution.
-- The `ms-01-proxmox` tailnet node (100.111.209.52) has been offline for weeks
-  and is not the runtime. Per the owner, the main desktop *is* the MS-01 with all
-  resources allocated to it; note that its DMI strings report Minisforum
-  "Venus Series" / board AHWSA, so tooling that keys off DMI will disagree with
-  that name. Not worth resolving unless something depends on it.
-- Ollama is not installed. Containerised GPU inference is wired
-  (`nvidia-container-toolkit` + `nvidia` runtime) but never exercised.
+- **The host is on Wi-Fi, not ethernet.** Already noted above; repeated here
+  because it is the one unresolved property of an otherwise settled runtime.
 
 ### Resolved
+
+- ~~Is the runtime the MS-01 or the Venus box?~~ — **resolved 2026-08-25.** They
+  are the same machine. `kaiwen-venus-series` (100.68.170.10) reports Minisforum
+  "Venus Series" / board AHWSA / vendor "Micro Computer (HK) Tech Limited" in DMI;
+  the owner calls it the MS-01. The RTX 3080 is in an eGPU enclosure attached to
+  it and stays there. The `ms-01-proxmox` tailnet node (100.111.209.52) is a
+  separate, long-offline identity and is not involved. There is no second machine
+  to survey, so nothing in `specs/model-stack.md` is provisional any more.
+- ~~Ollama is not installed~~ — **resolved.** It runs containerised
+  (`deploy/ollama.yml`, image `ollama/ollama`) on the `nvidia` runtime, listening
+  on `127.0.0.1:11434`, serving `qwen3:14b` and `embeddinggemma:latest`, with the
+  model held resident in VRAM.
 
 - ~~VM → host SSH is blocked by tailnet ACL~~ — **resolved 2026-08-21.** The ACL
   denies SSH *as user `kaiwen-work`*; connecting as `kaiwen@100.68.170.10` from the
