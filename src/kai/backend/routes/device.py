@@ -1,0 +1,104 @@
+"""Device state endpoints — what the device is doing, and who is watching.
+
+Three verbs on one fact. `GET /device` answers "what now", `POST /device`
+changes it, and `GET /device/stream` is the one that matters: a long-lived feed
+that the avatar renderer and the microcontroller both read, so that the gaze on
+the screen and the servo turning the head cannot disagree.
+
+Traffic control only. The rules about what a state means, and what a change to
+one costs, live in `kai/backend/device.py`.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
+
+from kai.backend.deps import DeviceDep
+from kai.backend.device import HEARTBEAT_SECONDS, Device
+from kai.backend.schemas import DeviceStateResponse, DeviceUpdate
+
+router = APIRouter(prefix="/device", tags=["device"])
+
+
+def _frame(event: str, data: dict) -> str:
+    """One Server-Sent Events frame."""
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+async def _events(
+    device: Device, *, heartbeat: float = HEARTBEAT_SECONDS
+) -> AsyncIterator[str]:
+    """The stream: current state first, then every change, with heartbeats.
+
+    The first frame is what is true now rather than the next thing to happen. A
+    renderer that connects mid-conversation must not sit blank waiting for
+    something to change - it has a face to draw immediately.
+
+    A heartbeat is an SSE comment, which is a legal frame that clients ignore.
+    It exists so a dead connection is found by this write failing, rather than
+    by a silence that looks exactly like a device with nothing to say.
+    """
+    async for state in device.subscribe(heartbeat=heartbeat):
+        if state is None:
+            yield ": heartbeat\n\n"
+        else:
+            yield _frame("state", state.as_dict())
+
+
+@router.get("", response_model=DeviceStateResponse, summary="What the device is doing")
+def get_device(device: DeviceDep) -> DeviceStateResponse:
+    return DeviceStateResponse(**device.state.as_dict())
+
+
+@router.post(
+    "",
+    response_model=DeviceStateResponse,
+    summary="Change what the device is doing",
+    responses={422: {"description": "Unknown activity or emotion"}},
+)
+def post_device(update: DeviceUpdate, device: DeviceDep) -> DeviceStateResponse:
+    """Change some fields, leaving the rest alone.
+
+    Partial because the writers are partial: the face tracker knows where you
+    are looking and nothing about emotion, and the voice loop knows it started
+    listening and nothing about gaze. Requiring a whole object would mean every
+    writer having to read first, and two writers racing to overwrite each other
+    with stale fields.
+    """
+    state = device.update(
+        activity=update.activity,
+        emotion=update.emotion,
+        yaw=update.yaw,
+        pitch=update.pitch,
+    )
+    return DeviceStateResponse(**state.as_dict())
+
+
+@router.get(
+    "/stream",
+    summary="Watch the device state",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def stream_device(device: DeviceDep) -> StreamingResponse:
+    """Server-sent events: one `state` frame now, then one per change.
+
+    This is the bus. Everything that expresses the device - the avatar, the LED
+    ring, the servos - reads from here, so they render one fact rather than
+    three opinions. A consumer that polls `GET /device` instead will drift, and
+    drift is what makes a device read as a box of parts.
+    """
+    return StreamingResponse(
+        _events(device),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            # Tell any reverse proxy not to buffer, which would defeat the
+            # entire point by delivering everything at the end.
+            "X-Accel-Buffering": "no",
+        },
+    )

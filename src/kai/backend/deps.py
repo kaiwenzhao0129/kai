@@ -12,6 +12,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from kai.backend.device import Device
 from kai.brain import Brain
 from kai.config import Config
 from kai.diary import Diary
@@ -38,6 +39,10 @@ def get_diary(request: Request) -> Diary:
     return request.app.state.diary
 
 
+def get_device(request: Request) -> Device:
+    return request.app.state.device
+
+
 def get_tools(request: Request) -> ToolManager:
     return request.app.state.tools
 
@@ -58,6 +63,7 @@ ConfigDep = Annotated[Config, Depends(get_config)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
 DiaryDep = Annotated[Diary, Depends(get_diary)]
+DeviceDep = Annotated[Device, Depends(get_device)]
 ToolsDep = Annotated[ToolManager, Depends(get_tools)]
 PersonalityDep = Annotated[Personality, Depends(get_personality)]
 PlannerDep = Annotated[Planner, Depends(get_planner)]
