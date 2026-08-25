@@ -15,10 +15,11 @@ import json
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 
 from kai.backend.deps import DeviceDep
 from kai.backend.device import HEARTBEAT_SECONDS, Device
+from kai.backend.device_page import render
 from kai.backend.schemas import DeviceStateResponse, DeviceUpdate
 
 router = APIRouter(prefix="/device", tags=["device"])
@@ -102,3 +103,20 @@ async def stream_device(device: DeviceDep) -> StreamingResponse:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get(
+    "/view",
+    summary="Watch the device state in a browser",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+def device_view() -> HTMLResponse:
+    """A page that subscribes to the stream and draws what it says.
+
+    Not the avatar - it draws no character and will not ship on the device. It
+    is here because the bus argues that state nobody can see is unusable, and
+    that argument applies to the bus itself; and because it is the only thing
+    that exercises `/device/stream` over real HTTP, which the tests cannot.
+    """
+    return HTMLResponse(render())

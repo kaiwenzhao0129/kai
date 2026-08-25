@@ -25,6 +25,7 @@ from kai.backend.device import (
     Device,
     DeviceState,
 )
+from kai.backend.device_page import render
 from kai.backend.routes.device import _events
 
 
@@ -284,3 +285,36 @@ def test_the_stream_route_is_registered_as_an_event_stream(client) -> None:
     assert "/device" in paths and "/device/stream" in paths
     responses = paths["/device/stream"]["get"]["responses"]
     assert "text/event-stream" in responses["200"]["content"]
+
+
+# -- the live view ------------------------------------------------------------
+
+
+def test_the_view_is_html_and_subscribes_to_the_stream(client) -> None:
+    """The page is the only thing that exercises the stream over real HTTP.
+
+    The tests here drive the generator directly, because TestClient serialises
+    requests through one portal and deadlocks on an open stream. So this
+    asserts the page is served and points at the right endpoint; that the
+    endpoint then works is something a browser has to say.
+    """
+    response = client.get("/device/view")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert 'new EventSource("/device/stream")' in response.text
+
+
+def test_the_view_bakes_in_no_state() -> None:
+    """It renders before it knows anything, and the stream's first frame is the
+    current state precisely so nothing has to guess. Shipping `idle` in the
+    markup would be a lie with a very short life."""
+    page = render()
+    for activity in ("listening", "thinking", "speaking"):
+        # Present as CSS selectors and as the script's data attribute, never as
+        # rendered content.
+        assert f">{activity}<" not in page
+
+
+def test_the_view_is_not_in_the_api_schema(client) -> None:
+    """It is a page for a person, not an endpoint for a client."""
+    assert "/device/view" not in client.get("/openapi.json").json()["paths"]
