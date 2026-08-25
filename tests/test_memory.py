@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta, timezone
+
 import pytest
 
 from kai.config import load_config
 from kai.errors import MemoryNotFoundError
 from kai.memory import Kind, Memory
+from kai.memory.store import _bound
 
 
 @pytest.fixture
@@ -239,3 +242,53 @@ def test_database_is_one_file_and_not_world_readable(tmp_path) -> None:
     memory.close()
     assert path.is_file()
     assert path.stat().st_mode & 0o077 == 0
+
+
+# -- time windows across zones ------------------------------------------------
+
+
+def test_a_window_bound_is_normalised_to_the_stored_spelling() -> None:
+    """Stored timestamps are UTC-spelled, so bounds must be too.
+
+    The comparison is lexicographic - that is the whole reason timestamps are
+    stored as ISO strings. Two spellings of the same instant do not compare:
+
+        2026-08-25T00:00:00-07:00   a bound at local midnight
+        2026-08-25T06:36:04+00:00   a turn seven hours *earlier*
+
+    As strings, "00" < "06", so the earlier turn sorts later and falls outside
+    a window it belongs in. The offsets make the two look comparable while
+    guaranteeing they are not.
+    """
+    instant = datetime(2026, 8, 25, 7, 0, tzinfo=UTC)
+    west = instant.astimezone(timezone(timedelta(hours=-7)))
+
+    assert west.isoformat() == "2026-08-25T00:00:00-07:00"
+    assert _bound(west) == _bound(instant) == "2026-08-25T07:00:00+00:00"
+
+
+def test_a_naive_bound_is_read_as_utc() -> None:
+    """Which is what a bare timestamp means everywhere else in this module."""
+    assert _bound(datetime(2026, 8, 25, 7, 0)) == "2026-08-25T07:00:00+00:00"
+
+
+def test_a_day_window_in_another_zone_still_finds_the_day() -> None:
+    """The bug this guards, end to end.
+
+    The diary builds its day windows at *local* midnight (`kai/diary`), which
+    is how a seven-hour offset reached a comparison that assumed UTC. Every
+    entry captured a window shifted by that offset - year-round, not only in
+    the hours where it happened to show up as a failing test.
+    """
+    memory = Memory.in_memory()
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "what graphics card do I have")
+
+    now = datetime.now(UTC)
+    west = timezone(timedelta(hours=-7))
+    start = (now - timedelta(hours=1)).astimezone(west)
+    end = (now + timedelta(hours=1)).astimezone(west)
+
+    assert start.utcoffset() == timedelta(hours=-7), "the window must be non-UTC"
+    assert len(memory.turns_between(start, end)) == 1
+    memory.close()
