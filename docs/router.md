@@ -1,0 +1,147 @@
+# The router
+
+Module 12. Which model, on which machine, answers a request.
+
+Specification: [`specs/12-router.md`](../specs/12-router.md).
+The measurements it is built on: [`network.md`](network.md).
+
+## What changed
+
+Module 1 made the model swappable. This makes the choice *per request*:
+
+```
+"explain quantum physics"  →  a general model
+"fix my Python"            →  a coding model, if one is present
+"is this spam?"            →  the smallest thing that answers
+"what am I looking at?"    →  nothing, today. Say so.
+```
+
+## It is not a model
+
+Asking a model which model to ask is a second inference before the first, on
+the latency path, to answer a question rules answer exactly. Routing here is
+deterministic — same task, same registry, same route, every time — and every
+route carries a sentence saying why:
+
+```
+qwen3:14b on venus (nearest node that can serve conversation; venus is online at 23ms)
+```
+
+That sentence is not decoration. "Why did it use the small model" is the first
+question anyone asks the first time an answer disappoints them, and a route that
+cannot be explained cannot be debugged.
+
+## The ordering comes from the measurements
+
+`docs/network.md` measured the local node at 1–17 ms and the second machine at
+86–95 ms through a Tailscale relay. They are not peers, so:
+
+> **Prefer the closest node that can do the job. Go further only when the near
+> one cannot.**
+
+No threshold constant, nothing to tune. A merely adequate model on the local
+machine beats a better one across the relay, because that is what the numbers
+say.
+
+**Work leaves this machine only when somebody asks for that.** `Priority.QUALITY`
+inverts the ordering — suitability leads, distance becomes a tiebreak — and it
+is the only path by which a request goes remote:
+
+| task | route |
+|---|---|
+| `CODING` | `qwen3:14b` on **venus** — adequate and near |
+| `CODING`, `QUALITY` | `qwen3-coder:30b` on **gaming-pc** — better and far |
+
+## Hard filters, and one soft ranking
+
+**Hard** — reasons a model *cannot* do the work:
+
+- the capability the task needs, **as reported by the node**, never as configured
+- `tools`, when the request will call tools
+- context length, when both numbers are known
+- a pinned model actually being present
+
+**Soft** — reasons one model is a *better* choice: name preference from the
+rules table, then context, then size.
+
+Rules live in [`rules.py`](../src/kai/router/rules.py) as a table rather than a
+tree of `if` statements, because routing decisions get argued about and a table
+can be read, diffed and tested.
+
+Nothing in that table names a machine. Rules describe what a *model* must do;
+which machine has one is the registry's business. Hard-coding "coding goes to
+the gaming PC" would break the moment that machine is off — which, per
+`docs/network.md`, is most of the time.
+
+## It returns nothing rather than something wrong
+
+If no present model reported the capability, the answer is `None`. Not the
+nearest plausible model in the hope it copes — that turns "no vision model is
+installed" into a confusing answer about an image nobody looked at.
+
+An **unknown** context length is not a failure either, and not permission to
+assume it fits. The router checks what it was told and does not invent a pass.
+
+## A parameter count is not a size hint
+
+The first version of the classification rule preferred model names containing
+`1b`, `3b`, `4b`. `qwen3:14b` contains `4b`, so a rule meant to find the small
+model reliably found the large one.
+
+Sizes now come from the number the node reports. Guessing them from the name is
+worse data, badly parsed.
+
+## Using it
+
+```bash
+curl -X POST localhost:8000/route -d '{"kind": "coding"}'
+curl -X POST localhost:8000/route -d '{"kind": "coding", "priority": "quality"}'
+curl -X POST localhost:8000/route -d '{"kind": "chat", "needs_tools": true}'
+curl localhost:8000/route/capabilities
+```
+
+`POST /route` decides without doing — it does not probe and it sends nothing. A
+routing question should be cheap enough to ask about every request. `chosen` is
+`null` when nothing can serve the task, and `alternatives` is the failover order,
+so a caller whose node dies has somewhere to go.
+
+## What it routes to today
+
+On the real registry, with the second machine at another site:
+
+| task | route |
+|---|---|
+| chat, reasoning, coding, classification | `qwen3:14b` on venus |
+| embedding | `embeddinggemma:latest` on venus |
+| vision | **none** — no vision model is installed |
+
+Every completion task lands on the same model because it is the only one
+installed. That is the router working, not the router being pointless: the
+capability filter is already keeping chat away from the embedding model, and
+the day a second model arrives the table decides between them without any other
+code changing.
+
+## The gap this leaves
+
+**The router can name a destination the brain cannot reach.** `Runtime` includes
+`lm-studio`, because the registry can probe one. `brain.adapters.PROVIDERS` is
+`("ollama", "echo")`. So a route naming an LM Studio node is currently a
+decision nobody can act on.
+
+That is deliberate — Module 12's spec makes transport a non-goal, and the
+adapter belongs to Module 1 — but it means **routing to the gaming PC needs an
+LM Studio adapter before it needs anything else**, on top of the two network
+fixes in `docs/network.md`. A test pins the gap so whoever closes it deletes
+that test rather than discovering the problem at runtime.
+
+## What it does not do yet
+
+- **Nothing consumes it.** Chat still uses the configured brain directly.
+  Wiring the request path through the router is worth doing when there is a
+  second local model to choose between; today it would change no outcome and
+  add a moving part.
+- **No learning.** Performance history needs history. The rules are the whole
+  policy, and they are meant to be edited.
+- **No workload awareness.** A node that is present but already busy looks
+  identical to an idle one. Fixing that needs the runtimes to report queue
+  depth, which neither currently does.

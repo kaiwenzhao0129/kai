@@ -21,6 +21,7 @@ from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import nodes as node_routes
 from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import plans as plan_routes
+from kai.backend.routes import route as route_routes
 from kai.backend.routes import runs as run_routes
 from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tools as tool_routes
@@ -201,6 +202,7 @@ def create_app(
     app.include_router(plan_routes.router)
     app.include_router(run_routes.router)
     app.include_router(node_routes.router)
+    app.include_router(route_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

@@ -17,6 +17,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from kai.router.models import Priority, TaskKind
+
 Role = Literal["system", "user", "assistant"]
 
 
@@ -387,3 +389,34 @@ class NodeResponse(BaseModel):
 
     error: str | None = None
     models: list[NodeModel] = Field(default_factory=list)
+
+
+class RouteRequest(BaseModel):
+    """A task described in the terms the router decides on."""
+
+    kind: TaskKind = TaskKind.CHAT
+    priority: Priority = Priority.LATENCY
+    needs_tools: bool = False
+    context_tokens: int | None = Field(default=None, ge=1)
+    model: str | None = None
+    """Pin a model. The router still checks it is really there."""
+
+
+class RouteChoice(BaseModel):
+    """One destination, and why it was chosen."""
+
+    node: str
+    model: str
+    runtime: str
+    latency_ms: float | None = None
+    reason: str
+
+
+class RouteResponse(BaseModel):
+    """Where a task would go. Nothing has been sent."""
+
+    chosen: RouteChoice | None = None
+    """`null` when nothing present can serve the task. That is an answer."""
+
+    alternatives: list[RouteChoice] = Field(default_factory=list)
+    """Failover order, best first, excluding the chosen one."""
