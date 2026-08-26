@@ -53,12 +53,13 @@ implement one:
 
 ```
 frontend     ->  backend  (HTTP only)
-backend      ->  brain, memory, tools, planner, orchestrator, speech,
-                 vision, diary
+backend      ->  brain, memory, tools, planner, orchestrator, nodes,
+                 speech, vision, diary
 planner      ->  memory, tools
 brain        ->  (nothing but config, logging, errors)
 diary        ->  (nothing but config, logging, errors)
 orchestrator ->  (nothing but config, logging, errors)
+nodes        ->  (nothing but config, logging, errors)
 ```
 
 `diary` is the strictest case: it writes about what memory holds, using the

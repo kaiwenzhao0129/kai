@@ -104,9 +104,7 @@ class Runs:
             raise RunNotFoundError(f"no run with id {run_id}")
         return run
 
-    def list(
-        self, *, status: RunStatus | None = None, limit: int = 20
-    ) -> list[Run]:
+    def list(self, *, status: RunStatus | None = None, limit: int = 20) -> list[Run]:
         return self._store.list_runs(status, limit)
 
     # -- lifecycle --------------------------------------------------------
@@ -129,9 +127,7 @@ class Runs:
     ) -> Run:
         """Write down what one step produced. Does not change the run's status."""
         run = self._require_open(run_id)
-        self._store.add_step(
-            run.id, position, description, answer, tools_used, stopped
-        )
+        self._store.add_step(run.id, position, description, answer, tools_used, stopped)
         return self.get(run.id)
 
     def queue(self, run_id: int, proposals: Iterable[Mapping[str, Any]]) -> Run:
@@ -193,9 +189,7 @@ class Runs:
         self._store.set_run_status(run.id, RunStatus.RUNNING, None)
         return self.get(run.id)
 
-    def finish(
-        self, run_id: int, status: RunStatus, stopped: str | None = None
-    ) -> Run:
+    def finish(self, run_id: int, status: RunStatus, stopped: str | None = None) -> Run:
         if status not in TERMINAL:
             raise ValueError(f"{status.value!r} is not a terminal status")
         run = self.get(run_id)

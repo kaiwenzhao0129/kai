@@ -12,6 +12,7 @@ the brain, and vice versa.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
@@ -80,6 +81,8 @@ class StatusResponse(BaseModel):
     brain_available: bool
     brain_streaming: bool
     memories: int
+    nodes: int = 0
+    nodes_present: int = 0
     tools_enabled: bool
     personality: str
     active_plans: int
@@ -356,3 +359,31 @@ class RunResponse(BaseModel):
     proposals: list[RunProposal]
     awaiting: int
     """How many writes are still waiting on a decision."""
+
+
+class NodeModel(BaseModel):
+    """A model a node reported serving."""
+
+    name: str
+    capabilities: list[str] = Field(default_factory=list)
+    """What the node said it can do. Empty means it did not say, which is not
+    the same as cannot."""
+
+    context_tokens: int | None = None
+    loaded: bool | None = None
+
+
+class NodeResponse(BaseModel):
+    """A machine Kai could use, and how present it was when last probed."""
+
+    name: str
+    base_url: str
+    runtime: str
+    role: str
+    status: str
+    latency_ms: float | None = None
+    last_seen: datetime | None = None
+    """When it last *answered*, not when it was last probed."""
+
+    error: str | None = None
+    models: list[NodeModel] = Field(default_factory=list)

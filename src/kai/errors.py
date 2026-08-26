@@ -89,6 +89,14 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class NodeError(KaiError):
+    """A node could not be read or reached."""
+
+
+class NodeNotFoundError(NodeError):
+    """No node with that name is registered."""
+
+
 class OrchestratorError(KaiError):
     """A run could not be read, written, or advanced."""
 
