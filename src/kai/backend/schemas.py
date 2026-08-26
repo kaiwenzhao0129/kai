@@ -83,6 +83,10 @@ class StatusResponse(BaseModel):
     brain_available: bool
     brain_streaming: bool
     memories: int
+    stopped: bool = False
+    """Whether the emergency stop is engaged. First thing worth knowing."""
+
+    calls_last_minute: int = 0
     nodes: int = 0
     nodes_present: int = 0
     tools_enabled: bool
@@ -420,3 +424,41 @@ class RouteResponse(BaseModel):
 
     alternatives: list[RouteChoice] = Field(default_factory=list)
     """Failover order, best first, excluding the chosen one."""
+
+
+class StopRequest(BaseModel):
+    """Why Kai is being halted, and by whom. Both go in the audit log."""
+
+    reason: str = ""
+    by: str = "user"
+
+
+class StopState(BaseModel):
+    active: bool
+    reason: str | None = None
+    at: datetime | None = None
+    by: str | None = None
+
+
+class GovernanceStatus(BaseModel):
+    """The ceilings, and how close to them Kai currently is."""
+
+    stop: StopState
+    timeout_seconds: float
+    per_minute: int
+    per_minute_per_tool: int
+    calls_last_minute: int
+
+
+class AuditEvent(BaseModel):
+    """One thing Kai did, or was stopped from doing."""
+
+    id: int
+    at: datetime
+    tool: str
+    permission: str
+    outcome: str
+    ok: bool | None = None
+    reason: str | None = None
+    duration_ms: float | None = None
+    arguments: str

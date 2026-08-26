@@ -54,13 +54,15 @@ implement one:
 ```
 frontend     ->  backend  (HTTP only)
 backend      ->  brain, memory, tools, planner, orchestrator, nodes,
-                 router, speech, vision, diary
+                 router, governance, speech, vision, diary
 planner      ->  memory, tools
 brain        ->  (nothing but config, logging, errors)
 diary        ->  (nothing but config, logging, errors)
 orchestrator ->  (nothing but config, logging, errors)
 nodes        ->  (nothing but config, logging, errors)
 router       ->  nodes
+tools        ->  governance  (optional; absent means ungoverned)
+governance   ->  (nothing but config, logging, errors)
 ```
 
 `diary` is the strictest case: it writes about what memory holds, using the
@@ -73,6 +75,11 @@ history, the writes it is holding, which transitions are legal - and imports
 neither the brain that reasons, the tools that act, nor the planner whose steps
 it is working through. `backend/orchestrator.py` holds all four and is the only
 thing that does. See [`orchestrator.md`](orchestrator.md).
+
+`tools -> governance` is the one edge that goes the other way round: the gate
+asks the policy layer for permission rather than the policy layer reaching into
+the gate. It is optional, so a `ToolManager` built without one behaves exactly
+as it did before Module 19 - see [`governance.md`](governance.md).
 
 `router` importing `brain` would be the same bug in a new place. It decides
 *which* model should answer and must not be able to ask one - see

@@ -13,6 +13,7 @@ from kai import __version__
 from kai.backend.deps import (
     BrainDep,
     ConfigDep,
+    GovernorDep,
     MemoryDep,
     NodesDep,
     PersonalityDep,
@@ -35,6 +36,7 @@ def health() -> HealthResponse:
 def status(
     config: ConfigDep,
     brain: BrainDep,
+    governor: GovernorDep,
     memory: MemoryDep,
     nodes: NodesDep,
     tools: ToolsDep,
@@ -60,6 +62,8 @@ def status(
         brain_available=brain.available(),
         brain_streaming=brain.supports_streaming(),
         memories=memory.count(),
+        stopped=governor.stopped,
+        calls_last_minute=governor.rate(),
         nodes=len(nodes.list()),
         nodes_present=len(nodes.present()),
         tools_enabled=tools.enabled,

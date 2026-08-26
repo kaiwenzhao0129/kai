@@ -74,11 +74,16 @@ class ToolManager:
         config: ToolsConfig,
         tools: tuple[Tool, ...] = (),
         dangerous_allowlist: frozenset[str] = frozenset(),
+        governor=None,
         time_source=time.monotonic,
     ) -> None:
         self._config = config
         self._tools: dict[str, Tool] = {}
         self._dangerous_allowlist = dangerous_allowlist
+        # Optional so the gate works standalone. When absent nothing is
+        # governed and nothing is logged, which is the behaviour every caller
+        # had before Module 19 and is still correct for a test.
+        self._governor = governor
         self._pending: dict[str, _Pending] = {}
         self._now = time_source
         for tool in tools:
@@ -128,6 +133,12 @@ class ToolManager:
 
         tool = self.get(name)
 
+        # Policy first, and before any confirmation is consumed: a call refused
+        # for being stopped or rate-limited must not spend a token the user
+        # granted for something they still want to happen.
+        if self._governor is not None:
+            self._governor.authorise(name, tool.permission.value)
+
         if (
             tool.permission is Permission.DANGEROUS
             and tool.name not in self._dangerous_allowlist
@@ -149,7 +160,7 @@ class ToolManager:
             sorted(arguments),
         )
         try:
-            result = tool.run(arguments)
+            result = self._execute(tool, arguments)
         except ToolError:
             raise
         except Exception as exc:
@@ -161,6 +172,17 @@ class ToolManager:
 
         log.info("tool %s finished ok=%s", tool.name, result.ok)
         return result
+
+    def _execute(self, tool: Tool, arguments: Mapping[str, Any]) -> Result:
+        """Run the tool, under the governor's wall clock when there is one."""
+        if self._governor is None:
+            return tool.run(arguments)
+        return self._governor.run(
+            tool.name,
+            tool.permission.value,
+            lambda: tool.run(arguments),
+            self.summarise(tool, arguments),
+        )
 
     def _validate(self, tool: Tool, arguments: Mapping[str, Any]) -> None:
         known = {parameter.name for parameter in tool.parameters}
@@ -234,10 +256,12 @@ class ToolManager:
         return f"Run {tool.name} with {rendered}. {tool.description}"
 
 
-def build_manager(config: Config | ToolsConfig, tools=None) -> ToolManager:
+def build_manager(
+    config: Config | ToolsConfig, tools=None, governor=None
+) -> ToolManager:
     section = config.tools if isinstance(config, Config) else config
     if tools is None:
         from kai.tools.builtin import builtin_tools
 
         tools = builtin_tools(section)
-    return ToolManager(section, tuple(tools))
+    return ToolManager(section, tuple(tools), governor=governor)

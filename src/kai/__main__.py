@@ -27,6 +27,7 @@ IMPLEMENTED = (
     "orchestrator",
     "nodes",
     "router",
+    "governance",
     "speech",
     "diary",
 )
