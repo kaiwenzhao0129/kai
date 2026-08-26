@@ -20,9 +20,7 @@ def registry():
             return Probe(
                 ok=True,
                 latency_ms=1.4,
-                models=(
-                    Model(name="qwen3:14b", capabilities=("completion", "tools")),
-                ),
+                models=(Model(name="qwen3:14b", capabilities=("completion", "tools")),),
             )
         return Probe(ok=False, error="unreachable: Connection refused")
 

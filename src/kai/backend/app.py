@@ -126,9 +126,7 @@ def create_app(
         app.state.planner = (
             planner if planner is not None else Planner.from_config(resolved_config)
         )
-        app.state.runs = (
-            runs if runs is not None else Runs.from_config(resolved_config)
-        )
+        app.state.runs = runs if runs is not None else Runs.from_config(resolved_config)
         app.state.nodes = (
             nodes if nodes is not None else Registry.from_config(resolved_config)
         )

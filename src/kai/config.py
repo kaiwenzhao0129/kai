@@ -514,8 +514,7 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
             continue
         if "=" not in entry or "@" not in entry:
             raise ConfigError(
-                f"KAI_NODES entry {entry!r} is malformed; expected "
-                "name=runtime@url"
+                f"KAI_NODES entry {entry!r} is malformed; expected name=runtime@url"
             )
         name, _, rest = entry.partition("=")
         runtime, _, url = rest.partition("@")
@@ -528,7 +527,9 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
                 f"one of {sorted(VALID_RUNTIMES)}"
             )
         if not url.startswith(("http://", "https://")):
-            raise ConfigError(f"KAI_NODES url {url!r} must start with http:// or https://")
+            raise ConfigError(
+                f"KAI_NODES url {url!r} must start with http:// or https://"
+            )
         if name in seen:
             raise ConfigError(f"KAI_NODES lists {name!r} twice")
         seen.add(name)

@@ -93,7 +93,7 @@ def test_a_slow_node_is_degraded():
 
 
 def test_going_down_keeps_when_it_was_last_seen():
-    """"Down, and it was fine an hour ago" is a different situation from
+    """ "Down, and it was fine an hour ago" is a different situation from
     "down, and never once answered"."""
     prober = _prober(**{"http://x:11434": _up("qwen3:14b")})
     registry = Registry([_node()], prober=prober)

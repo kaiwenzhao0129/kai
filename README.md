@@ -23,8 +23,16 @@ python3 -m venv .venv
 .venv/bin/python -m kai
 ```
 
-Then `.venv/bin/python -m pytest` to run the tests and `.venv/bin/ruff check .`
-to lint. Copy `.env.example` to `.env` to change any setting.
+Before pushing, run what CI runs — **all three**, because they fail
+independently and `ruff check` passing says nothing about formatting:
+
+```bash
+.venv/bin/python -m pytest
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .    # `ruff format .` to fix
+```
+
+Copy `.env.example` to `.env` to change any setting.
 
 Module specifications live in [`specs/`](specs/); the layout and the rules it
 enforces are described in [`docs/architecture.md`](docs/architecture.md).
