@@ -57,14 +57,13 @@ Prioritize long-term maintainability over quick solutions.
 | 9 | [Personality System](09-personality.md) | 1, 5 |
 | 10 | [Diary](10-diary.md) | 2, 5, 9 |
 | 11 | [Distributed Runtime](11-nodes.md) | 1 |
+| 12 | [Intelligent Model Router](12-router.md) | 1, 11 |
 | 13 | [Agent Orchestrator](13-orchestrator.md) | 1, 6, 7 |
 
-Module 12 (the model router) is planned and not yet specified; it needs 11,
-which now exists. 13 was built before 11 deliberately - it needed no hardware
-decision, and both halves of it were already built and merely unconnected.
-
-Module 11's gate was the network between the machines, which is now inspected
-and written down in [`docs/network.md`](../docs/network.md).
+13 was built before 11 and 12 deliberately - it needed no hardware decision,
+and both halves of it were already built and merely unconnected. 11's gate was
+the network between the machines, now inspected and written down in
+[`docs/network.md`](../docs/network.md); 12 is built on those measurements.
 
 Model and runtime choices live in [model-stack.md](model-stack.md).
 

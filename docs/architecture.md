@@ -54,12 +54,13 @@ implement one:
 ```
 frontend     ->  backend  (HTTP only)
 backend      ->  brain, memory, tools, planner, orchestrator, nodes,
-                 speech, vision, diary
+                 router, speech, vision, diary
 planner      ->  memory, tools
 brain        ->  (nothing but config, logging, errors)
 diary        ->  (nothing but config, logging, errors)
 orchestrator ->  (nothing but config, logging, errors)
 nodes        ->  (nothing but config, logging, errors)
+router       ->  nodes
 ```
 
 `diary` is the strictest case: it writes about what memory holds, using the
@@ -72,6 +73,10 @@ history, the writes it is holding, which transitions are legal - and imports
 neither the brain that reasons, the tools that act, nor the planner whose steps
 it is working through. `backend/orchestrator.py` holds all four and is the only
 thing that does. See [`orchestrator.md`](orchestrator.md).
+
+`router` importing `brain` would be the same bug in a new place. It decides
+*which* model should answer and must not be able to ask one - see
+[`router.md`](router.md).
 
 `brain` importing `memory` would be a bug: the brain must not know that memory
 exists. The backend composes them. This is what keeps models swappable.
