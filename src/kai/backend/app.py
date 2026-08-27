@@ -19,6 +19,7 @@ from kai.backend.routes import chat, pending, system
 from kai.backend.routes import device as device_routes
 from kai.backend.routes import diary as diary_routes
 from kai.backend.routes import governance as governance_routes
+from kai.backend.routes import knowledge as knowledge_routes
 from kai.backend.routes import login as login_routes
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import nodes as node_routes
@@ -36,6 +37,7 @@ from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.diary import Diary
 from kai.governance import Governor
+from kai.knowledge import Knowledge
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.nodes import Registry
@@ -101,6 +103,7 @@ def create_app(
     recorder: Recorder | None = None,
     tasks: Tasks | None = None,
     skills: Skills | None = None,
+    knowledge: Knowledge | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -183,6 +186,11 @@ def create_app(
         app.state.diary = (
             diary if diary is not None else Diary.from_config(resolved_config)
         )
+        app.state.knowledge = (
+            knowledge
+            if knowledge is not None
+            else Knowledge.from_config(resolved_config)
+        )
         app.state.tasks = (
             tasks if tasks is not None else Tasks.from_config(resolved_config)
         )
@@ -243,6 +251,8 @@ def create_app(
             app.state.recorder.close()
         if tasks is None:
             app.state.tasks.close()
+        if knowledge is None:
+            app.state.knowledge.close()
         if diary is None:
             app.state.diary.close()
 
@@ -272,6 +282,7 @@ def create_app(
     app.include_router(observability_routes.router)
     app.include_router(task_routes.router)
     app.include_router(skill_routes.router)
+    app.include_router(knowledge_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

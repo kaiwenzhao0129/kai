@@ -17,6 +17,7 @@ from kai.brain import Brain
 from kai.config import Config
 from kai.diary import Diary
 from kai.governance import Governor
+from kai.knowledge import Knowledge
 from kai.memory import Memory
 from kai.nodes import Registry
 from kai.observability import Recorder
@@ -85,6 +86,10 @@ def get_skills(request: Request) -> Skills:
     return request.app.state.skills
 
 
+def get_knowledge(request: Request) -> Knowledge:
+    return request.app.state.knowledge
+
+
 def get_scheduler(request: Request):
     return request.app.state.scheduler
 
@@ -121,6 +126,7 @@ GovernorDep = Annotated[Governor, Depends(get_governor)]
 RecorderDep = Annotated[Recorder, Depends(get_recorder)]
 TasksDep = Annotated[Tasks, Depends(get_tasks)]
 SkillsDep = Annotated[Skills, Depends(get_skills)]
+KnowledgeDep = Annotated[Knowledge, Depends(get_knowledge)]
 SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]

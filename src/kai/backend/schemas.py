@@ -608,3 +608,64 @@ class SkillResponse(BaseModel):
     settings: list[SkillSetting] = Field(default_factory=list)
     tools: list[str] = Field(default_factory=list)
     actions: list[str] = Field(default_factory=list)
+
+
+class NewEntityRequest(BaseModel):
+    """A thing Kai should know about."""
+
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    kind: Literal[
+        "person", "place", "project", "machine", "organisation", "document", "concept"
+    ] = "concept"
+    aliases: list[str] = Field(default_factory=list)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    note: str = ""
+
+
+class RelateRequest(BaseModel):
+    """A claim that two things are connected."""
+
+    subject: str
+    predicate: Annotated[str, Field(min_length=1, max_length=60)]
+    object: str
+    subject_kind: str = "concept"
+    object_kind: str = "concept"
+    detail: str = ""
+
+
+class LearnRequest(BaseModel):
+    text: Annotated[str, Field(min_length=1)]
+    memory_id: int | None = None
+    """The memory record this text came from, so an edge points back at its
+    sentence rather than storing it again."""
+
+
+class EntityResponse(BaseModel):
+    id: int
+    name: str
+    kind: str
+    aliases: list[str] = Field(default_factory=list)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    note: str = ""
+    source: str
+
+
+class RelationResponse(BaseModel):
+    id: int
+    subject: str
+    predicate: str
+    object: str
+    subject_id: int
+    object_id: int
+    source: str
+    detail: str = ""
+    memory_id: int | None = None
+
+
+class NeighbourhoodResponse(BaseModel):
+    root: EntityResponse
+    depth: int
+    entities: list[EntityResponse]
+    relations: list[RelationResponse]
+    rendered: str
+    """The form that goes into a prompt."""

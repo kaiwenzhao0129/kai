@@ -20,6 +20,7 @@ from kai.backend.deps import (
     BrainDep,
     ConfigDep,
     DeviceDep,
+    KnowledgeDep,
     MemoryDep,
     PersonalityDep,
     ToolsDep,
@@ -30,6 +31,7 @@ from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain import Brain
 from kai.brain.messages import Message
 from kai.errors import KaiError
+from kai.knowledge import Knowledge
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
@@ -52,6 +54,14 @@ MEMORY_PREAMBLE = (
     "mention this list.\n"
 )
 
+KNOWLEDGE_PREAMBLE = (
+    "What you know about the things mentioned, as facts rather than recollections:\n"
+)
+"""Kept apart from the memory preamble because the two are different kinds of
+claim. A memory is something that was said; a relation is something Kai holds to
+be true and can name a source for. Blurring them invites the model to treat a
+remembered offhand remark as an established fact."""
+
 
 def _prepare(
     request: ChatRequest,
@@ -59,6 +69,7 @@ def _prepare(
     memory: Memory,
     personality: Personality | None = None,
     want_mood: bool = False,
+    knowledge: Knowledge | None = None,
 ) -> tuple[list[Message], int]:
     """Assemble the messages for a request, and report memories recalled.
 
@@ -93,6 +104,18 @@ def _prepare(
             # stable or it invalidates the server's KV cache every turn. See
             # Brain.build_messages().
             context = f"{MEMORY_PREAMBLE}{remembered}"
+
+        # Structure, after sentences. Memory answers "what did I say about X";
+        # knowledge answers "what is X and what is it part of", and a model
+        # given both can tell that the gaming PC in a sentence is the machine
+        # with the RX 9070 XT in it. Appended to the same block for the same
+        # cache reason: everything that varies per question sits together,
+        # behind everything stable.
+        if knowledge is not None:
+            known = knowledge.context_for(request.prompt)
+            if known:
+                block = f"{KNOWLEDGE_PREAMBLE}{known}"
+                context = f"{context}\n\n{block}" if context else block
 
     if system is None:
         system = _base_prompt(brain, personality)
@@ -145,6 +168,7 @@ def chat(
     personality: PersonalityDep,
     device: DeviceDep,
     config: ConfigDep,
+    knowledge: KnowledgeDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -154,7 +178,7 @@ def chat(
     conversation does.
     """
     messages, recalled = _prepare(
-        request, brain, memory, personality, config.backend.mood
+        request, brain, memory, personality, config.backend.mood, knowledge
     )
 
     used: list[dict] = []
@@ -229,6 +253,7 @@ def _stream_events(
     request: ChatRequest,
     personality: Personality | None = None,
     want_mood: bool = False,
+    knowledge: Knowledge | None = None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -239,7 +264,9 @@ def _stream_events(
     collected: list[str] = []
     stripper = mood_marker.Stripper() if want_mood else None
     try:
-        messages, recalled = _prepare(request, brain, memory, personality, want_mood)
+        messages, recalled = _prepare(
+            request, brain, memory, personality, want_mood, knowledge
+        )
         yield _sse("start", {"recalled": recalled})
         # Held across the whole generation, and released even if the client
         # hangs up mid-stream: closing this generator raises GeneratorExit here,
@@ -314,6 +341,7 @@ def chat_stream(
     personality: PersonalityDep,
     device: DeviceDep,
     config: ConfigDep,
+    knowledge: KnowledgeDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -322,7 +350,13 @@ def chat_stream(
     """
     return StreamingResponse(
         _stream_events(
-            brain, memory, device, request, personality, config.backend.mood
+            brain,
+            memory,
+            device,
+            request,
+            personality,
+            config.backend.mood,
+            knowledge,
         ),
         media_type="text/event-stream",
         headers={
