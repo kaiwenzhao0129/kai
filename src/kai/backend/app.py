@@ -16,6 +16,7 @@ from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import device as device_routes
 from kai.backend.routes import diary as diary_routes
+from kai.backend.routes import governance as governance_routes
 from kai.backend.routes import login as login_routes
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import nodes as node_routes
@@ -28,6 +29,7 @@ from kai.backend.routes import tools as tool_routes
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.diary import Diary
+from kai.governance import Governor
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.nodes import Registry
@@ -85,6 +87,7 @@ def create_app(
     planner: Planner | None = None,
     runs: Runs | None = None,
     nodes: Registry | None = None,
+    governor: Governor | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -118,7 +121,14 @@ def create_app(
         # Ephemeral by design: after a restart the honest answer is `idle`,
         # because nothing is listening and nothing is being said.
         app.state.device = Device()
-        app.state.tools = tools if tools is not None else build_manager(resolved_config)
+        app.state.governor = (
+            governor if governor is not None else Governor.from_config(resolved_config)
+        )
+        app.state.tools = (
+            tools
+            if tools is not None
+            else build_manager(resolved_config, governor=app.state.governor)
+        )
         app.state.personality = (
             personality
             if personality is not None
@@ -178,6 +188,8 @@ def create_app(
             app.state.planner.close()
         if runs is None:
             app.state.runs.close()
+        if governor is None:
+            app.state.governor.close()
         if diary is None:
             app.state.diary.close()
 
@@ -203,6 +215,7 @@ def create_app(
     app.include_router(run_routes.router)
     app.include_router(node_routes.router)
     app.include_router(route_routes.router)
+    app.include_router(governance_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

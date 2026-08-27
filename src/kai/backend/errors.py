@@ -16,10 +16,13 @@ from kai.errors import (
     BrainTimeoutError,
     ConfigError,
     DiaryNotFoundError,
+    EmergencyStopError,
+    ExecutionTimeoutError,
     KaiError,
     ModelNotFoundError,
     ModuleNotReadyError,
     NodeNotFoundError,
+    RateLimitError,
     RunFinishedError,
     RunNotFoundError,
     SpeechError,
@@ -35,6 +38,24 @@ log = get_logger(__name__)
 
 # Order matters: the most specific class must come first.
 STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
+    (
+        EmergencyStopError,
+        503,
+        "Kai is stopped. Release it at POST /governance/resume before anything "
+        "can run.",
+    ),
+    (
+        RateLimitError,
+        429,
+        "Too many tool calls in the last minute. The window is rolling; wait "
+        "and retry.",
+    ),
+    (
+        ExecutionTimeoutError,
+        504,
+        "The tool exceeded its wall clock. Note that it may still be running - "
+        "see docs/governance.md.",
+    ),
     (
         BrainTimeoutError,
         504,

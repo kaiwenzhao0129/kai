@@ -16,6 +16,7 @@ from kai.backend.device import Device
 from kai.brain import Brain
 from kai.config import Config
 from kai.diary import Diary
+from kai.governance import Governor
 from kai.memory import Memory
 from kai.nodes import Registry
 from kai.orchestrator import Runs
@@ -65,6 +66,10 @@ def get_nodes(request: Request) -> Registry:
     return request.app.state.nodes
 
 
+def get_governor(request: Request) -> Governor:
+    return request.app.state.governor
+
+
 def get_orchestrator(request: Request):
     """Built per request, because it is a verb rather than a resource.
 
@@ -93,5 +98,6 @@ PersonalityDep = Annotated[Personality, Depends(get_personality)]
 PlannerDep = Annotated[Planner, Depends(get_planner)]
 RunsDep = Annotated[Runs, Depends(get_runs)]
 NodesDep = Annotated[Registry, Depends(get_nodes)]
+GovernorDep = Annotated[Governor, Depends(get_governor)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]

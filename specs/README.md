@@ -59,6 +59,7 @@ Prioritize long-term maintainability over quick solutions.
 | 11 | [Distributed Runtime](11-nodes.md) | 1 |
 | 12 | [Intelligent Model Router](12-router.md) | 1, 11 |
 | 13 | [Agent Orchestrator](13-orchestrator.md) | 1, 6, 7 |
+| 19 | [Safety & Governance](19-governance.md) | 6, 13 |
 
 13 was built before 11 and 12 deliberately - it needed no hardware decision,
 and both halves of it were already built and merely unconnected. 11's gate was

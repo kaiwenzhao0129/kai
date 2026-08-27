@@ -89,6 +89,23 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class GovernanceError(KaiError):
+    """An action was refused by policy rather than by permission."""
+
+
+class EmergencyStopError(GovernanceError):
+    """Kai is halted. Nothing runs until a human releases it."""
+
+
+class RateLimitError(GovernanceError):
+    """Too much, too fast. Try again shortly."""
+
+
+class ExecutionTimeoutError(GovernanceError):
+    """The wall clock expired. The caller stopped waiting; the work may not
+    have stopped - see docs/governance.md."""
+
+
 class NodeError(KaiError):
     """A node could not be read or reached."""
 
