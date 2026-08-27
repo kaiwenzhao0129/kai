@@ -89,6 +89,22 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class SkillError(KaiError):
+    """A skill could not be read, loaded, or trusted."""
+
+
+class SkillManifestError(SkillError):
+    """The manifest is missing, malformed, or inconsistent."""
+
+
+class SkillNotFoundError(SkillError):
+    """No skill by that name is present or configured."""
+
+
+class SkillLoadError(SkillError):
+    """The skill exists and is enabled, but could not be brought in."""
+
+
 class TaskError(KaiError):
     """A task could not be read, written, or scheduled."""
 

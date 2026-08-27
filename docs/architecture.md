@@ -54,8 +54,8 @@ implement one:
 ```
 frontend     ->  backend  (HTTP only)
 backend      ->  brain, memory, tools, planner, orchestrator, nodes,
-                 router, governance, observability, tasks, speech,
-                 vision, diary
+                 router, governance, observability, tasks, skills,
+                 speech, vision, diary
 planner      ->  memory, tools
 brain        ->  (nothing but config, logging, errors)
 diary        ->  (nothing but config, logging, errors)
@@ -66,6 +66,7 @@ tools        ->  governance  (optional; absent means ungoverned)
 governance   ->  observability  (for the trace id only)
 observability -> (nothing but config, logging, errors)
 tasks        ->  (nothing but config, logging, errors)
+skills       ->  tools  (for Permission, to check its own ceiling)
 ```
 
 `diary` is the strictest case: it writes about what memory holds, using the

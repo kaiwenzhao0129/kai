@@ -25,6 +25,7 @@ from kai.errors import (
     RateLimitError,
     RunFinishedError,
     RunNotFoundError,
+    SkillNotFoundError,
     SpeechError,
     SpeechUnavailableError,
     TaskNotFoundError,
@@ -96,6 +97,7 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
     (DiaryNotFoundError, 404, None),
     (RunNotFoundError, 404, None),
     (TaskNotFoundError, 404, None),
+    (SkillNotFoundError, 404, None),
     (
         UnknownActionError,
         422,
