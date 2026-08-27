@@ -20,6 +20,7 @@ from kai.backend.routes import governance as governance_routes
 from kai.backend.routes import login as login_routes
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import nodes as node_routes
+from kai.backend.routes import observability as observability_routes
 from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import plans as plan_routes
 from kai.backend.routes import route as route_routes
@@ -33,6 +34,7 @@ from kai.governance import Governor
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.nodes import Registry
+from kai.observability import Recorder
 from kai.orchestrator import Runs
 from kai.personality import Personality
 from kai.planner import Planner
@@ -88,6 +90,7 @@ def create_app(
     runs: Runs | None = None,
     nodes: Registry | None = None,
     governor: Governor | None = None,
+    recorder: Recorder | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -101,8 +104,16 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.config = resolved_config
+        app.state.recorder = (
+            recorder if recorder is not None else Recorder.from_config(resolved_config)
+        )
+        # The brain takes an observer callable, never the recorder itself:
+        # `docs/architecture.md` forbids the brain importing anything that
+        # records, for the same reason it must not import memory.
         app.state.brain = (
-            brain if brain is not None else Brain.from_config(resolved_config)
+            brain
+            if brain is not None
+            else Brain.from_config(resolved_config, observer=app.state.recorder.observe)
         )
         # Memory gets the brain's embedder, not the brain: it must not import
         # it. Exactly the arrangement already used for the summariser.
@@ -190,6 +201,8 @@ def create_app(
             app.state.runs.close()
         if governor is None:
             app.state.governor.close()
+        if recorder is None:
+            app.state.recorder.close()
         if diary is None:
             app.state.diary.close()
 
@@ -216,6 +229,7 @@ def create_app(
     app.include_router(node_routes.router)
     app.include_router(route_routes.router)
     app.include_router(governance_routes.router)
+    app.include_router(observability_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

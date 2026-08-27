@@ -35,6 +35,7 @@ def _to_schema(run: Run) -> RunResponse:
         goal=run.goal,
         plan_id=run.plan_id,
         status=run.status.value,
+        trace=run.trace,
         stopped=run.stopped,
         steps=[
             RunStep(

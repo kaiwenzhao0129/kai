@@ -205,6 +205,8 @@ class Governor:
     # -- reading ----------------------------------------------------------
 
     def events(self, **criteria) -> list[Event]:
+        """Filterable by tool, outcome, or `trace_id` - the last being the join
+        `docs/governance.md` said was missing."""
         return self._store.events(**criteria)
 
     def rate(self, tool: str | None = None) -> int:

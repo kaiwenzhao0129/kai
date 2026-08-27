@@ -38,7 +38,14 @@ from kai.backend.agent import WritePolicy
 from kai.brain import Brain, Message
 from kai.errors import PlanNotFoundError, ToolError
 from kai.logging import get_logger
-from kai.orchestrator import MAX_STEPS_PER_RUN, ProposalState, Run, Runs, RunStatus
+from kai.observability import trace
+from kai.orchestrator import (
+    MAX_STEPS_PER_RUN,
+    ProposalState,
+    Run,
+    Runs,
+    RunStatus,
+)
 from kai.planner import Plan, Planner, StepStatus
 from kai.tools import ToolManager
 
@@ -94,9 +101,15 @@ class Orchestrator:
         later - which is also what makes a run resumable rather than a single
         blocking call.
         """
-        plan = self._planner.draft(goal, self._draft)
-        log.info("run planning %r into %d steps", goal, len(plan.steps))
-        return self._runs.start(goal, plan.id)
+        # The trace is minted *before* the plan is drafted, because that draft
+        # is the generation that answers "why did Kai do this" and it happens
+        # before a run id exists. A key derived from the id could never cover
+        # it; a key minted first covers everything.
+        trace_id = trace.new_id("run")
+        with trace.scope(trace_id):
+            plan = self._planner.draft(goal, self._draft)
+            log.info("run planning %r into %d steps", goal, len(plan.steps))
+            return self._runs.start(goal, plan.id, trace=trace_id)
 
     def _draft(self, goal: str) -> str:
         return self._brain.ask(
@@ -108,6 +121,10 @@ class Orchestrator:
 
     def advance(self, run_id: int) -> Run:
         """Work the plan until it needs a person, runs out of steps, or fails."""
+        with trace.scope(self._runs.get(run_id).trace or f"run:{run_id}"):
+            return self._advance(run_id)
+
+    def _advance(self, run_id: int) -> Run:
         run = self._runs.get(run_id)
         if run.finished or run.status is RunStatus.AWAITING_APPROVAL:
             return run
@@ -214,6 +231,10 @@ class Orchestrator:
         these exact arguments, and consumes the token. Nothing here can approve
         anything; it can only present a confirmation that was already issued.
         """
+        with trace.scope(self._runs.get(run_id).trace or f"run:{run_id}"):
+            return self._approve(run_id, approved)
+
+    def _approve(self, run_id: int, approved: Sequence[int]) -> Run:
         run = self._runs.get(run_id)
         if run.status is not RunStatus.AWAITING_APPROVAL:
             log.info("run #%s is %s; nothing to approve", run.id, run.status.value)

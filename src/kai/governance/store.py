@@ -23,6 +23,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from kai.governance.models import Event, Outcome, Stop
+from kai.logging import get_logger
+from kai.observability import trace
+
+log = get_logger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -34,10 +38,12 @@ CREATE TABLE IF NOT EXISTS audit_log (
     ok          INTEGER,
     reason      TEXT,
     duration_ms REAL,
-    arguments   TEXT    NOT NULL DEFAULT ''
+    arguments   TEXT    NOT NULL DEFAULT '',
+    trace       TEXT
 );
 CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log (at DESC);
 CREATE INDEX IF NOT EXISTS audit_log_tool ON audit_log (tool, at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_trace ON audit_log (trace, id);
 
 CREATE TABLE IF NOT EXISTS stop_switch (
     id     INTEGER PRIMARY KEY CHECK (id = 1),
@@ -67,8 +73,37 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self._connection.execute("PRAGMA journal_mode = WAL")
+            # Migrate first. SCHEMA now indexes `trace`, and on a database
+            # written by an older Kai that column does not exist yet - running
+            # the script first fails with "no such column" and takes the whole
+            # backend down on upgrade.
+            self._migrate()
             self._connection.executescript(SCHEMA)
             self._connection.commit()
+
+    def _migrate(self) -> None:
+        """Add columns a database created by an older Kai will not have.
+
+        `CREATE TABLE IF NOT EXISTS` does nothing to a table that already
+        exists, so a schema edit is invisible to every deployment that has run
+        before. Additive only, never a rewrite: this table is append-only, and
+        a migration that rewrote rows would be the exact thing that rule
+        forbids.
+        """
+        present = self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            ("audit_log",),
+        ).fetchone()
+        if present is None:
+            return  # A fresh database. SCHEMA is about to create it correctly.
+
+        columns = {
+            row["name"]
+            for row in self._connection.execute("PRAGMA table_info(audit_log)")
+        }
+        if "trace" not in columns:
+            log.info("adding audit_log.trace to an existing database")
+            self._connection.execute("ALTER TABLE audit_log ADD COLUMN trace TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -100,8 +135,8 @@ class Store:
         with self._write() as connection:
             cursor = connection.execute(
                 "INSERT INTO audit_log "
-                "(at, tool, permission, outcome, ok, reason, duration_ms, arguments) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "(at, tool, permission, outcome, ok, reason, duration_ms, arguments, "
+                " trace) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     _now(),
                     tool,
@@ -111,6 +146,7 @@ class Store:
                     reason,
                     duration_ms,
                     arguments,
+                    trace.current(),
                 ),
             )
         return int(cursor.lastrowid)
@@ -120,6 +156,7 @@ class Store:
         *,
         tool: str | None = None,
         outcome: Outcome | None = None,
+        trace_id: str | None = None,
         limit: int = 100,
     ) -> list[Event]:
         """Most recent first, because that is the question people ask."""
@@ -127,6 +164,9 @@ class Store:
         if tool is not None:
             clauses.append("tool = ?")
             params.append(tool)
+        if trace_id is not None:
+            clauses.append("trace = ?")
+            params.append(trace_id)
         if outcome is not None:
             clauses.append("outcome = ?")
             params.append(outcome.value)
@@ -148,6 +188,7 @@ class Store:
                 reason=row["reason"],
                 duration_ms=row["duration_ms"],
                 arguments=row["arguments"],
+                trace=row["trace"],
             )
             for row in rows
         ]

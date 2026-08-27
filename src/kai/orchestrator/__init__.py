@@ -109,9 +109,9 @@ class Runs:
 
     # -- lifecycle --------------------------------------------------------
 
-    def start(self, goal: str, plan_id: int) -> Run:
+    def start(self, goal: str, plan_id: int, trace: str = "") -> Run:
         """Open a run against a plan that already exists."""
-        run_id = self._store.create_run(goal.strip(), plan_id)
+        run_id = self._store.create_run(goal.strip(), plan_id, trace)
         log.info("run #%s started for plan #%s", run_id, plan_id)
         return self.get(run_id)
 

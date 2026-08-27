@@ -77,7 +77,14 @@ class Event:
     """Why it was refused, or how it failed. `None` when it simply worked."""
 
     duration_ms: float | None
-    arguments: str
+    trace: str | None = None
+    """Which run or request this belonged to.
+
+    The join `docs/governance.md` said was missing. Without it an auditor can
+    see that a file was written and never learn what wanted it written.
+    """
+
+    arguments: str = ""
     """The arguments, rendered for reading rather than for replay.
 
     Deliberately a summary string and not the original mapping: an audit log is

@@ -1,0 +1,203 @@
+"""What Kai did, and whether Kai still works.
+
+The dashboard is the point of this module. Everything Kai knows about itself was
+already available before, in four places that a person had to visit separately
+and join in their head. One view is not a feature on top of that - it is the
+difference between the information existing and being used.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Query
+
+from kai.backend.deps import (
+    BrainDep,
+    ConfigDep,
+    GovernorDep,
+    MemoryDep,
+    NodesDep,
+    PersonalityDep,
+    RecorderDep,
+    RunsDep,
+    ToolsDep,
+)
+from kai.backend.schemas import (
+    CheckOutcome,
+    Dashboard,
+    DashboardNode,
+    GenerationRecord,
+    ModelUsage,
+    TraceView,
+)
+from kai.orchestrator import RunStatus
+
+router = APIRouter(prefix="/observability", tags=["observability"])
+
+
+@router.get("/generations", response_model=list[GenerationRecord])
+def generations(
+    recorder: RecorderDep,
+    trace: str | None = None,
+    model: str | None = None,
+    limit: int = Query(default=100, ge=1, le=1000),
+) -> list[GenerationRecord]:
+    """Every call to a model, newest first."""
+    return [
+        GenerationRecord(
+            id=g.id,
+            at=g.at,
+            trace=g.trace,
+            node=g.node,
+            model=g.model,
+            duration_ms=round(g.duration_ms, 1) if g.duration_ms else None,
+            tokens=g.tokens,
+            prompt_tokens=g.prompt_tokens,
+            ok=g.ok,
+            error=g.error,
+        )
+        for g in recorder.generations(trace=trace, model=model, limit=limit)
+    ]
+
+
+@router.get("/traces/{trace_id}", response_model=TraceView, summary="One whole story")
+def show_trace(
+    trace_id: str, recorder: RecorderDep, governor: GovernorDep
+) -> TraceView:
+    """Every generation and every tool call that belonged to one trace.
+
+    This is the join. A run id gives `run:5`; ask for it and you get what the
+    model was asked, what it decided to call, and what happened - in one place,
+    which was the thing Module 19 could not do.
+    """
+    events = governor.events(trace_id=trace_id, limit=1000)
+    calls = recorder.generations(trace=trace_id, limit=1000)
+    return TraceView(
+        trace=trace_id,
+        generations=[
+            GenerationRecord(
+                id=g.id,
+                at=g.at,
+                trace=g.trace,
+                node=g.node,
+                model=g.model,
+                duration_ms=round(g.duration_ms, 1) if g.duration_ms else None,
+                tokens=g.tokens,
+                prompt_tokens=g.prompt_tokens,
+                ok=g.ok,
+                error=g.error,
+            )
+            for g in calls
+        ],
+        tools=[
+            {
+                "tool": e.tool,
+                "permission": e.permission,
+                "outcome": e.outcome.value,
+                "ok": e.ok,
+                "reason": e.reason,
+                "duration_ms": e.duration_ms,
+                "at": e.at.isoformat(),
+            }
+            for e in events
+        ],
+    )
+
+
+@router.get("/checks", response_model=list[CheckOutcome], summary="Past check results")
+def checks(
+    recorder: RecorderDep,
+    name: str | None = None,
+    limit: int = Query(default=100, ge=1, le=1000),
+) -> list[CheckOutcome]:
+    return [_check(c) for c in recorder.checks(name=name, limit=limit)]
+
+
+@router.post("/checks/run", response_model=list[CheckOutcome], summary="Evaluate now")
+def evaluate(
+    recorder: RecorderDep,
+    brain: BrainDep,
+    memory: MemoryDep,
+    tools: ToolsDep,
+    nodes: NodesDep,
+    personality: PersonalityDep,
+    name: str | None = None,
+) -> list[CheckOutcome]:
+    """Ask Kai whether it still works. Slow: this uses the real model.
+
+    Not a health check. `/health` answers whether the process is up; this
+    answers whether the assembled thing still behaves, which takes seconds and
+    a live generation.
+    """
+    parts = {
+        "brain": brain,
+        "memory": memory,
+        "tools": tools,
+        "nodes": nodes,
+        "personality": personality,
+    }
+    return [_check(c) for c in recorder.evaluate(parts, only=name)]
+
+
+@router.get("", response_model=Dashboard, summary="Everything, in one place")
+def dashboard(
+    config: ConfigDep,
+    recorder: RecorderDep,
+    governor: GovernorDep,
+    nodes: NodesDep,
+    memory: MemoryDep,
+    runs: RunsDep,
+    tools: ToolsDep,
+) -> Dashboard:
+    """The present tense, assembled from the parts that already knew it.
+
+    Deliberately does not probe the nodes. A dashboard that health-checks the
+    world on every render turns a dead node into a slow page - the same reason
+    `GET /nodes` does not.
+    """
+    waiting = runs.list(status=RunStatus.AWAITING_APPROVAL, limit=100)
+    running = runs.list(status=RunStatus.RUNNING, limit=100)
+    stop = governor.stop_state()
+    return Dashboard(
+        stopped=stop.active,
+        stop_reason=stop.reason,
+        environment=config.env,
+        tools_enabled=tools.enabled,
+        memories=memory.count(),
+        runs_active=len(running),
+        runs_awaiting_approval=len(waiting),
+        calls_last_minute=governor.rate(),
+        refusals_last_hour=len(
+            [e for e in governor.events(limit=500) if e.outcome.value == "refused"]
+        ),
+        models=[
+            ModelUsage(
+                model=row["model"],
+                calls=row["calls"],
+                avg_ms=round(row["avg_ms"], 1) if row["avg_ms"] else None,
+                max_ms=round(row["max_ms"], 1) if row["max_ms"] else None,
+                failures=row["failures"],
+            )
+            for row in recorder.summary(minutes=60)
+        ],
+        nodes=[
+            DashboardNode(
+                name=n.name,
+                status=n.status.value,
+                latency_ms=round(n.latency_ms, 1) if n.latency_ms else None,
+                models=len(n.models),
+            )
+            for n in nodes.list()
+        ],
+        checks=[_check(c) for c in recorder.latest_checks()],
+    )
+
+
+def _check(result) -> CheckOutcome:
+    return CheckOutcome(
+        name=result.name,
+        verdict=result.verdict.value,
+        expected=result.expected,
+        observed=result.observed,
+        at=result.at,
+        duration_ms=round(result.duration_ms, 1) if result.duration_ms else None,
+    )
