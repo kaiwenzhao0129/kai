@@ -27,10 +27,12 @@ from kai.errors import (
     RunNotFoundError,
     SpeechError,
     SpeechUnavailableError,
+    TaskNotFoundError,
     ToolInputError,
     ToolNotFoundError,
     ToolPermissionError,
     ToolsDisabledError,
+    UnknownActionError,
 )
 from kai.logging import get_logger
 
@@ -93,6 +95,12 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
     (SpeechError, 422, None),
     (DiaryNotFoundError, 404, None),
     (RunNotFoundError, 404, None),
+    (TaskNotFoundError, 404, None),
+    (
+        UnknownActionError,
+        422,
+        "A task may only name a registered action. See GET /tasks/actions.",
+    ),
     (NodeNotFoundError, 404, None),
     (
         RunFinishedError,

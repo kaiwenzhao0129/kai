@@ -89,6 +89,18 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class TaskError(KaiError):
+    """A task could not be read, written, or scheduled."""
+
+
+class TaskNotFoundError(TaskError):
+    """No task with that id."""
+
+
+class UnknownActionError(TaskError):
+    """The task names an action that is not registered."""
+
+
 class GovernanceError(KaiError):
     """An action was refused by policy rather than by permission."""
 

@@ -1,0 +1,171 @@
+# Tasks
+
+Module 17. What Kai does later, and again.
+
+Specification: [`specs/17-tasks.md`](../specs/17-tasks.md).
+
+## Not the planner
+
+| | planner | tasks |
+|---|---|---|
+| answers | what should I do | when should it happen |
+| lifetime | until the goal is met | until somebody deletes it |
+| repeats | no | usually |
+| exists without a goal | no | yes — "back up nightly" is not a goal |
+
+A plan is a decomposition. A task is an alarm clock attached to one.
+
+## A task names an action, never code
+
+`action` is a key into a registry the backend owns. Nothing evaluates a string
+and nothing is handed a callable. That matters more than it looks: after Module
+13 a model can, indirectly, cause a task to be written — so "a task may name
+arbitrary code" would mean "a model may run arbitrary code with one level of
+indirection".
+
+```bash
+curl localhost:8000/tasks/actions
+# ["noop", "refresh_nodes", "run_goal", "self_check", "write_diary"]
+```
+
+An unknown action is refused **at creation**, not at first run. A task naming a
+missing action would otherwise sit in the list looking scheduled and fail
+silently at three in the morning.
+
+### `run_goal` and the sentence that matters
+
+It hands a goal to the orchestrator, so every existing gate applies. A scheduled
+run that wants to write **queues the writes and stops**, exactly as an
+interactive one does, and a person approves them later at `/runs`.
+
+> **Unattended is not unsupervised.** Kai does the reading, the reasoning and
+> the proposing while nobody is watching. The deciding still waits for somebody
+> who is.
+
+## Schedules
+
+```bash
+curl -X POST localhost:8000/tasks -d '{"name":"nightly-backup","action":"run_goal",
+  "trigger":"daily","daily_at":"03:00","arguments":{"goal":"back up Kai and verify it"}}'
+
+curl -X POST localhost:8000/tasks -d '{"name":"watch-nodes","action":"refresh_nodes",
+  "trigger":"every","every_minutes":15}'
+
+curl -X POST localhost:8000/tasks -d '{"name":"on-gaming-pc","action":"run_goal",
+  "trigger":"on_event","event":"node-online","arguments":{"goal":"benchmark the new node"}}'
+```
+
+| trigger | when |
+|---|---|
+| `once` | at one moment, then it disables itself |
+| `every` | on an interval, minimum one minute |
+| `daily` | at a local time of day |
+| `on_event` | when something named happens; no clock at all |
+
+**Local, not UTC.** "Back up at 3am" means 3am where the machine is, and
+following the clock through a daylight-saving change is what a person expects.
+
+**No cron syntax** — five positional fields nobody can read without a reference
+page, to express schedules you will write twice.
+
+An `every` interval is measured **from the scheduled time**, not from when the
+last run finished. Measuring from completion turns a ten-minute schedule into a
+fourteen-minute one as soon as the job takes four minutes.
+
+### Catching up, once
+
+The hard case is a machine that was off. Closed on Friday, opened on Monday, an
+hourly task missed seventy-two occurrences.
+
+Kai runs it **once**. The occurrences in between are gone, deliberately —
+running seventy-two times is never what anybody wanted; it is a thundering herd
+caused by a laptop lid.
+
+A task that genuinely must account for every interval should look at what it
+last processed rather than trusting how often it was called. That is what the
+diary already does with `catch_up`.
+
+## Failure and retry
+
+Three attempts by default, backing off 30s, 60s, 120s. Then the task is marked
+`failing` — and **keeps its schedule**. A nightly backup that failed tonight
+should try again tomorrow rather than stay broken until somebody notices. A
+successful run clears the state.
+
+The retry counter is derived from recorded attempts rather than held in memory,
+so a restart mid-backoff does not hand out a fresh budget. `last_run` is the
+boundary between occurrences, and **getting that wrong is not cosmetic**: an
+earlier version counted every failure ever recorded, which left a task that
+exhausted its retries once permanently at attempt four — it would give up
+instantly on every future occurrence, having never retried again. Found by
+running it; there is a test named after the property.
+
+## What the stop switch does
+
+If Kai is stopped, no task runs. Three things follow, and the third is the one
+worth reading twice:
+
+1. A tick does nothing at all — no work, no records.
+2. `POST /tasks/{id}/run` is refused too, and records the refusal. The scheduler
+   checks in `run` itself rather than trusting its caller: a halt that one entry
+   point can walk around is not a halt.
+3. **`next_due` does not move.** A stopped Kai that kept advancing schedules
+   would silently skip every occurrence of every task for as long as it was
+   halted. Quietly losing work is a worse failure than obviously not doing it.
+
+So a task due during a stop waits, and runs **once** on resume — not once for
+each occurrence it slept through. A refusal never spends a retry either; being
+blocked is not the task failing.
+
+## Cancellation, stated honestly
+
+`POST /tasks/{id}/disable` stops **future** runs. It does not stop a run already
+in flight — Python cannot kill a thread ([`governance.md`](governance.md)), and
+the governor's wall clock is what bounds what is currently executing. Saying
+otherwise would be a comfortable lie about a switch somebody reaches for when
+they are worried.
+
+To stop something happening *right now*, use the emergency stop. To stop it
+happening *again*, disable the task.
+
+## Every run is traced
+
+```bash
+curl localhost:8000/tasks/3/attempts
+```
+
+Each attempt carries a `trace`. Hand it to
+`/observability/traces/{trace}` and you get every generation and every tool call
+that task made — which is why Module 17 came after Module 20 rather than before.
+
+## Limits
+
+| | |
+|---|---|
+| tick interval | 30 s |
+| minimum `every` interval | 1 minute |
+| concurrency | **one task at a time** |
+| default retries | 3, backing off from 30 s |
+
+**Sequential on purpose.** Kai's realistic task count is single digits, and a
+pool buys parallelism nobody needs in exchange for two tasks racing on the same
+file with no way to reason about it. The cost is real and stated: a long task
+delays the next one. A task still running when its next occurrence falls due is
+skipped rather than overlapped — the alternative is how a backup corrupts what
+it is backing up.
+
+The tick interval is not schedule precision; it is the granularity of lateness.
+At 30 s it sits well below the one-minute floor a schedule may specify, so no
+schedule can be missed by rounding.
+
+## Not done here
+
+- **No distributed scheduling.** One machine owns the clock.
+- **No alerting on failure.** A `failing` task is visible at `GET /tasks` and in
+  the dashboard, and nothing tells you about it. Deciding something is worth
+  interrupting somebody for is a policy question Module 19 declined to answer
+  and this module does not reopen.
+- **`nightly.py` still runs the diary on its own thread.** The `write_diary`
+  action exists, so the diary *could* become an ordinary task, but migrating a
+  working nightly job to prove a point is how a working nightly job stops
+  working.
