@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from kai import __version__
 from kai.backend import nightly
+from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
 from kai.backend.device import Device
 from kai.backend.errors import install_handlers
@@ -26,7 +27,9 @@ from kai.backend.routes import plans as plan_routes
 from kai.backend.routes import route as route_routes
 from kai.backend.routes import runs as run_routes
 from kai.backend.routes import speech as speech_routes
+from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
+from kai.backend.scheduler import Scheduler, build_context
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.diary import Diary
@@ -39,6 +42,7 @@ from kai.orchestrator import Runs
 from kai.personality import Personality
 from kai.planner import Planner
 from kai.speech import Speech
+from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
 
 log = get_logger(__name__)
@@ -91,6 +95,7 @@ def create_app(
     nodes: Registry | None = None,
     governor: Governor | None = None,
     recorder: Recorder | None = None,
+    tasks: Tasks | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -158,6 +163,18 @@ def create_app(
         app.state.diary = (
             diary if diary is not None else Diary.from_config(resolved_config)
         )
+        app.state.tasks = (
+            tasks if tasks is not None else Tasks.from_config(resolved_config)
+        )
+        # Built after everything it might reach, because its context is a
+        # snapshot of the assembled parts.
+        app.state.scheduler = Scheduler(
+            app.state.tasks,
+            ActionRegistry(),
+            build_context(app.state),
+            governor=app.state.governor,
+        )
+        app.state.scheduler.start()
         if resolved_config.tools.enabled:
             log.warning(
                 "tools are ENABLED: %s can act on this machine within %s",
@@ -201,8 +218,11 @@ def create_app(
             app.state.runs.close()
         if governor is None:
             app.state.governor.close()
+        app.state.scheduler.shutdown()
         if recorder is None:
             app.state.recorder.close()
+        if tasks is None:
+            app.state.tasks.close()
         if diary is None:
             app.state.diary.close()
 
@@ -230,6 +250,7 @@ def create_app(
     app.include_router(route_routes.router)
     app.include_router(governance_routes.router)
     app.include_router(observability_routes.router)
+    app.include_router(task_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

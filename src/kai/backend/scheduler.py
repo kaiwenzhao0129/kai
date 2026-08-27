@@ -1,0 +1,274 @@
+"""The loop that notices a task is due and runs it.
+
+Follows `nightly.py`, which proved the shape: a daemon thread, `Event.wait`
+rather than `sleep`, and a loop in which nothing may take the backend down.
+
+## Sequential, on purpose
+
+One task at a time. Kai's realistic task count is single digits and the
+alternative - a pool - buys parallelism nobody needs in exchange for two tasks
+racing on the same file with no way to reason about it. The cost is honest and
+written down: a long task delays the next one.
+
+## What the stop switch does here
+
+If Kai is stopped, the tick does nothing at all. No task runs, nothing is
+recorded, and **`next_due` does not move**. That last part is the important one:
+a stopped Kai that kept advancing schedules would silently skip every occurrence
+of every task for as long as it was halted, and quietly losing work is a worse
+failure than obviously not doing it.
+
+So a task due during a stop simply waits, and runs **once** when Kai resumes -
+not once for each occurrence it slept through.
+"""
+
+from __future__ import annotations
+
+import threading
+import time as clock
+from datetime import datetime
+from typing import Any
+
+from kai.backend.actions import Context, Registry
+from kai.errors import KaiError
+from kai.logging import get_logger
+from kai.observability import trace
+from kai.tasks import Outcome, Task, Tasks, scheduling
+
+log = get_logger(__name__)
+
+TICK_SECONDS = 30.0
+"""How often the clock is consulted.
+
+Not how precise a schedule is - it is the granularity of lateness. Thirty
+seconds is far below the one-minute floor a schedule may specify, so no schedule
+can be missed by rounding, and it is high enough that an idle Kai is not waking
+up constantly to learn there is nothing to do.
+"""
+
+
+class Scheduler:
+    """Runs due tasks. Owns no state - `Tasks` holds all of it."""
+
+    def __init__(
+        self,
+        tasks: Tasks,
+        registry: Registry,
+        context: Context,
+        governor=None,
+        tick_seconds: float = TICK_SECONDS,
+    ) -> None:
+        self._tasks = tasks
+        self._registry = registry
+        self._context = context
+        self._governor = governor
+        self._tick = tick_seconds
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._running: set[int] = set()
+        self._warned_stopped = False
+
+    @property
+    def registry(self) -> Registry:
+        """The actions a task may name. Read by the routes, so a task can be
+        refused at creation rather than at three in the morning."""
+        return self._registry
+
+    # -- the loop ---------------------------------------------------------
+
+    def start(self) -> threading.Event:
+        """Begin ticking in the background. Returns the switch that stops it."""
+        if self._thread is not None:
+            return self._stop
+
+        def loop() -> None:
+            while not self._stop.is_set():
+                try:
+                    self.tick()
+                except Exception:  # pragma: no cover - defensive
+                    log.exception("a scheduler tick failed; carrying on")
+                if self._stop.wait(self._tick):
+                    return
+
+        self._thread = threading.Thread(target=loop, name="kai-scheduler", daemon=True)
+        self._thread.start()
+        log.info("scheduler started, ticking every %.0fs", self._tick)
+        return self._stop
+
+    def shutdown(self) -> None:
+        self._stop.set()
+
+    def tick(self, now: datetime | None = None) -> list[Task]:
+        """Run whatever is due. Returns the tasks that were attempted."""
+        if self._halted():
+            return []
+        self._warned_stopped = False
+
+        now = now or scheduling.local_now()
+        attempted = []
+        for task in self._tasks.due(now):
+            if task.id in self._running:
+                # Still going from a previous tick. Skipping is right: the
+                # alternative is two copies of a slow task overlapping, which is
+                # how a backup corrupts what it is backing up.
+                self._tasks.record(
+                    task.id,
+                    attempt=1,
+                    outcome=Outcome.SKIPPED,
+                    detail="the previous run has not finished",
+                )
+                continue
+            attempted.append(self.run(task))
+        return attempted
+
+    def _halted(self) -> bool:
+        if self._governor is None or not self._governor.stopped:
+            return False
+        if not self._warned_stopped:
+            log.warning("Kai is stopped; no scheduled task will run")
+            self._warned_stopped = True
+        return True
+
+    # -- one task ---------------------------------------------------------
+
+    def run(self, task: Task) -> Task:
+        """Execute one task once, record it, and move its schedule.
+
+        Checks the stop switch itself rather than trusting its caller to have
+        done it. `tick` and `fire` check first as an optimisation - they skip a
+        query - but "run this now" arrives straight from a route, and a halt
+        that any one entry point can walk around is not a halt. Defence in depth
+        is the correct shape for a switch somebody reaches for when worried.
+
+        A refusal is recorded and the schedule does **not** move, so the task
+        stays due and runs when Kai resumes.
+        """
+        if self._governor is not None and self._governor.stopped:
+            state = self._governor.stop_state()
+            self._tasks.record(
+                task.id,
+                attempt=_attempt_number(task),
+                outcome=Outcome.REFUSED,
+                detail=f"Kai is stopped: {state.reason or 'no reason given'}",
+            )
+            log.warning("task %r not run: Kai is stopped", task.name)
+            return self._tasks.get(task.id)
+
+        attempt = _attempt_number(task)
+        trace_id = trace.new_id("task")
+        started = clock.monotonic()
+        self._running.add(task.id)
+
+        try:
+            with trace.scope(trace_id):
+                action = self._registry.get(task.action)
+                detail = action(task.arguments, self._context)
+            outcome, detail = Outcome.OK, str(detail)
+        except KaiError as exc:
+            outcome, detail = Outcome.FAILED, f"{type(exc).__name__}: {exc}"
+            log.warning("task %r attempt %d failed: %s", task.name, attempt, exc)
+        except Exception as exc:  # noqa: BLE001 - a task is arbitrary work
+            outcome, detail = Outcome.FAILED, f"{type(exc).__name__}: {exc}"
+            log.exception("task %r attempt %d raised", task.name, attempt)
+        finally:
+            self._running.discard(task.id)
+
+        elapsed = (clock.monotonic() - started) * 1000
+        self._tasks.record(
+            task.id,
+            attempt=attempt,
+            outcome=outcome,
+            detail=detail,
+            duration_ms=elapsed,
+            trace=trace_id,
+        )
+
+        if outcome is Outcome.FAILED and attempt < task.retry.attempts:
+            delay = task.retry.delay_for(attempt)
+            log.info(
+                "task %r retrying in %.0fs (attempt %d of %d)",
+                task.name,
+                delay,
+                attempt + 1,
+                task.retry.attempts,
+            )
+            return self._tasks.defer(task.id, delay)
+
+        log.info("task %r %s: %s", task.name, outcome.value, detail[:120])
+        return self._tasks.reschedule(task.id, outcome)
+
+    # -- events -----------------------------------------------------------
+
+    def fire(self, event: str) -> list[Task]:
+        """Run every task waiting on a named event.
+
+        Events are raised by whatever noticed - a node coming back, a run
+        finishing. Nothing polls for them, which is why an event task has no
+        `next_due` and never appears in "what is coming up".
+        """
+        if self._halted():
+            return []
+        listeners = self._tasks.for_event(event)
+        if listeners:
+            log.info("event %r fired, waking %d task(s)", event, len(listeners))
+        return [self.run(task) for task in listeners if task.id not in self._running]
+
+
+def _attempt_number(task: Task) -> int:
+    """Which attempt at the *current occurrence* this is, counting from one.
+
+    Derived from the recorded attempts rather than held in memory, so a restart
+    mid-backoff does not hand somebody a fresh retry budget and start the whole
+    sequence again.
+
+    `last_run` is the boundary between occurrences, and getting that wrong is
+    not cosmetic. Counting every failure ever recorded means a task that
+    exhausted its retries once is permanently at attempt four - it would give up
+    instantly on every future occurrence, having never retried again. `defer`
+    deliberately does not touch `last_run`, so a backoff stays inside its own
+    occurrence while a reschedule closes it.
+
+    A REFUSED attempt never counts. Being blocked by the stop switch is not the
+    task failing, and spending a retry on it would let a five-minute halt
+    exhaust a budget the task never got to use.
+    """
+    boundary = task.last_run
+    used = 0
+    for record in task.attempts:  # newest first
+        if boundary is not None and record.at <= boundary:
+            break  # belongs to an occurrence that is already closed
+        if record.outcome is Outcome.REFUSED:
+            continue
+        if record.outcome is not Outcome.FAILED:
+            break
+        used += 1
+    return used + 1
+
+
+def build_context(app_state: Any) -> Context:
+    """Gather the parts an action might want out of the application state."""
+    from kai.backend.orchestrator import Orchestrator
+
+    def part(name: str):
+        return getattr(app_state, name, None)
+
+    parts = {
+        name: part(name)
+        for name in (
+            "brain",
+            "memory",
+            "tools",
+            "nodes",
+            "personality",
+            "diary",
+            "recorder",
+            "governor",
+            "planner",
+            "runs",
+        )
+    }
+    if parts["brain"] and parts["tools"] and parts["planner"] and parts["runs"]:
+        parts["orchestrator"] = Orchestrator(
+            parts["brain"], parts["tools"], parts["planner"], parts["runs"]
+        )
+    return Context(parts)

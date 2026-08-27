@@ -29,6 +29,7 @@ IMPLEMENTED = (
     "router",
     "governance",
     "observability",
+    "tasks",
     "speech",
     "diary",
 )

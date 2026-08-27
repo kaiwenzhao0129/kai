@@ -533,3 +533,47 @@ class Dashboard(BaseModel):
     models: list[ModelUsage]
     nodes: list[DashboardNode]
     checks: list[CheckOutcome]
+
+
+class CreateTaskRequest(BaseModel):
+    """Something to do later. Exactly one schedule field applies."""
+
+    name: Annotated[str, Field(min_length=1, max_length=80)]
+    action: str
+    """Must already be registered - see GET /tasks/actions."""
+
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    trigger: Literal["once", "every", "daily", "on_event"]
+    at: datetime | None = None
+    every_minutes: Annotated[float | None, Field(default=None, ge=1)] = None
+    daily_at: str | None = None
+    """Local time as HH:MM. Local because "back up at 3am" means 3am here."""
+
+    event: str | None = None
+    retry_attempts: Annotated[int, Field(default=3, ge=1, le=10)] = 3
+    retry_backoff_seconds: Annotated[float, Field(default=30.0, gt=0)] = 30.0
+
+
+class TaskAttemptRecord(BaseModel):
+    at: datetime
+    attempt: int
+    outcome: str
+    detail: str
+    duration_ms: float | None = None
+    trace: str | None = None
+    """Ask /observability/traces/{trace} what it actually did."""
+
+
+class TaskResponse(BaseModel):
+    id: int
+    name: str
+    action: str
+    arguments: dict[str, Any]
+    schedule: str
+    trigger: str
+    state: str
+    next_due: datetime | None = None
+    last_run: datetime | None = None
+    last_outcome: str | None = None
+    retry_attempts: int
+    attempts: list[TaskAttemptRecord] = Field(default_factory=list)
