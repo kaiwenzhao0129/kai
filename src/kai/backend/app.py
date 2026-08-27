@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from kai import __version__
 from kai.backend import nightly
+from kai.backend.actions import BUILTIN as BUILTIN_ACTIONS
 from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
 from kai.backend.device import Device
@@ -26,6 +27,7 @@ from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import plans as plan_routes
 from kai.backend.routes import route as route_routes
 from kai.backend.routes import runs as run_routes
+from kai.backend.routes import skills as skill_routes
 from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
@@ -41,9 +43,11 @@ from kai.observability import Recorder
 from kai.orchestrator import Runs
 from kai.personality import Personality
 from kai.planner import Planner
+from kai.skills import Skills
 from kai.speech import Speech
 from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
+from kai.tools.builtin import builtin_tools
 
 log = get_logger(__name__)
 
@@ -96,6 +100,7 @@ def create_app(
     governor: Governor | None = None,
     recorder: Recorder | None = None,
     tasks: Tasks | None = None,
+    skills: Skills | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -140,10 +145,25 @@ def create_app(
         app.state.governor = (
             governor if governor is not None else Governor.from_config(resolved_config)
         )
+        # Before the tool manager: a skill contributes tools, and they must go
+        # into the same registry as the built-ins so they meet the same
+        # permission gate, the same confirmation tokens and the same audit log.
+        # A skill with its own execution path would be a second front door.
+        app.state.skills = (
+            skills if skills is not None else Skills.from_config(resolved_config)
+        )
+        app.state.skills.load_enabled()
         app.state.tools = (
             tools
             if tools is not None
-            else build_manager(resolved_config, governor=app.state.governor)
+            else build_manager(
+                resolved_config,
+                tools=(
+                    *builtin_tools(resolved_config.tools),
+                    *app.state.skills.tools(),
+                ),
+                governor=app.state.governor,
+            )
         )
         app.state.personality = (
             personality
@@ -170,7 +190,7 @@ def create_app(
         # snapshot of the assembled parts.
         app.state.scheduler = Scheduler(
             app.state.tasks,
-            ActionRegistry(),
+            ActionRegistry(BUILTIN_ACTIONS | app.state.skills.actions()),
             build_context(app.state),
             governor=app.state.governor,
         )
@@ -251,6 +271,7 @@ def create_app(
     app.include_router(governance_routes.router)
     app.include_router(observability_routes.router)
     app.include_router(task_routes.router)
+    app.include_router(skill_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

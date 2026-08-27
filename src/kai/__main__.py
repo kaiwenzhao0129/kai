@@ -30,6 +30,7 @@ IMPLEMENTED = (
     "governance",
     "observability",
     "tasks",
+    "skills",
     "speech",
     "diary",
 )

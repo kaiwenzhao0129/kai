@@ -23,6 +23,7 @@ from kai.observability import Recorder
 from kai.orchestrator import Runs
 from kai.personality import Personality
 from kai.planner import Planner
+from kai.skills import Skills
 from kai.speech import Speech
 from kai.tasks import Tasks
 from kai.tools import ToolManager
@@ -80,6 +81,10 @@ def get_tasks(request: Request) -> Tasks:
     return request.app.state.tasks
 
 
+def get_skills(request: Request) -> Skills:
+    return request.app.state.skills
+
+
 def get_scheduler(request: Request):
     return request.app.state.scheduler
 
@@ -115,6 +120,7 @@ NodesDep = Annotated[Registry, Depends(get_nodes)]
 GovernorDep = Annotated[Governor, Depends(get_governor)]
 RecorderDep = Annotated[Recorder, Depends(get_recorder)]
 TasksDep = Annotated[Tasks, Depends(get_tasks)]
+SkillsDep = Annotated[Skills, Depends(get_skills)]
 SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]

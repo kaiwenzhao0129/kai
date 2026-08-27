@@ -1,0 +1,17 @@
+name = "media"
+version = "0.1.0"
+description = "Search a media library and find likely duplicates. Read-only."
+
+provides = ["search_media", "identify_duplicate"]
+
+# The highest permission any tool here uses. Kai refuses to load a skill whose
+# tools exceed what it declares, so understating this is caught rather than
+# believed.
+max_permission = "read"
+
+# Importable module names. Kai checks these and never installs them.
+requires = []
+
+[settings.library]
+description = "Absolute path to the media library to search."
+required = true

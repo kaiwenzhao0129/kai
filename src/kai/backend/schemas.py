@@ -577,3 +577,34 @@ class TaskResponse(BaseModel):
     last_outcome: str | None = None
     retry_attempts: int
     attempts: list[TaskAttemptRecord] = Field(default_factory=list)
+
+
+class SkillSetting(BaseModel):
+    """Something a skill must or may be configured with."""
+
+    name: str
+    description: str = ""
+    required: bool = False
+    env_key: str
+    """Where to put the value. Never the value itself."""
+
+
+class SkillResponse(BaseModel):
+    """A skill, whether or not it is running."""
+
+    name: str
+    state: str
+    """available | loaded | failed | broken."""
+
+    enabled: bool
+    loaded: bool
+    error: str | None = None
+    description: str = ""
+    version: str = ""
+    max_permission: str = ""
+    provides: list[str] = Field(default_factory=list)
+    requires: list[str] = Field(default_factory=list)
+    missing_requirements: list[str] = Field(default_factory=list)
+    settings: list[SkillSetting] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list)
+    actions: list[str] = Field(default_factory=list)

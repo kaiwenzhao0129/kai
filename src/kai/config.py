@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
 from typing import Final
@@ -414,6 +414,22 @@ class PersonalityConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SkillsConfig:
+    """Where skills live, and which of them may actually run.
+
+    Two settings rather than one, because they answer different questions.
+    `path` is where to look; `enabled` is what may execute. A skill on the path
+    and not in `enabled` is visible and inert, which is the property that makes
+    it safe to point Kai at a directory it does not own.
+    """
+
+    path: Path | None = None
+    enabled: frozenset[str] = frozenset()
+    settings: dict[str, dict[str, str]] = field(default_factory=dict)
+    """Per-skill values, read from KAI_SKILL_<NAME>_<KEY>."""
+
+
+@dataclass(frozen=True, slots=True)
 class NodeSpec:
     """One remote machine Kai may use, as declared in configuration."""
 
@@ -480,6 +496,7 @@ class Config:
     speech: SpeechConfig
     diary: DiaryConfig
     nodes: NodesConfig = NodesConfig()
+    skills: SkillsConfig = SkillsConfig()
     """Last, and defaulted, because a Kai with no nodes declared still has
     one: the machine it is running on, derived from the brain settings."""
 
@@ -535,6 +552,28 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
         seen.add(name)
         specs.append(NodeSpec(name=name, runtime=runtime, base_url=url.rstrip("/")))
     return tuple(specs)
+
+
+def _skill_settings(
+    environ: Mapping[str, str], file_values: Mapping[str, str]
+) -> dict[str, dict[str, str]]:
+    """Collect KAI_SKILL_<NAME>_<KEY> into {skill: {key: value}}.
+
+    Per-skill rather than one shared bag so a skill cannot read another's
+    configuration by guessing a key - which matters because a skill's
+    configuration is where its credentials would live.
+    """
+    collected: dict[str, dict[str, str]] = {}
+    for source in (file_values, environ):
+        for key, value in source.items():
+            if not key.startswith("KAI_SKILL_") or not value:
+                continue
+            remainder = key[len("KAI_SKILL_") :]
+            skill, _, setting = remainder.partition("_")
+            if not skill or not setting:
+                continue
+            collected.setdefault(skill.lower(), {})[setting.lower()] = value
+    return collected
 
 
 def load_config(
@@ -731,6 +770,15 @@ def load_config(
         allowed_paths=allowed_paths,
     )
 
+    raw_skills_path = get("KAI_SKILLS_PATH", "")
+    skills = SkillsConfig(
+        path=Path(raw_skills_path).expanduser() if raw_skills_path else None,
+        enabled=frozenset(
+            part.strip() for part in get("KAI_SKILLS", "").split(",") if part.strip()
+        ),
+        settings=_skill_settings(environ, file_values),
+    )
+
     nodes = NodesConfig(
         local_name=get("KAI_NODE_NAME", "local").strip() or "local",
         remote=parse_nodes(get("KAI_NODES", "")),
@@ -761,6 +809,7 @@ def load_config(
         memory=memory,
         tools=tools,
         nodes=nodes,
+        skills=skills,
         personality=personality,
         speech=speech,
         diary=diary,
