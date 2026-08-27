@@ -104,6 +104,13 @@ class Run:
     updated_at: datetime
     steps: tuple[StepRecord, ...] = field(default_factory=tuple)
     proposals: tuple[Proposal, ...] = field(default_factory=tuple)
+    trace: str = ""
+    """Ties every generation and tool call made for this run together.
+
+    Its own value rather than `run:{id}`, because the plan is drafted before the
+    run exists and that generation is the one that answers *why*. A key derived
+    from the id could not cover it; a key minted first can.
+    """
 
     @property
     def queued(self) -> tuple[Proposal, ...]:

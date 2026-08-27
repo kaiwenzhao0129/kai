@@ -1,0 +1,163 @@
+# Observability
+
+Module 20. What Kai did, which model did it, and whether Kai still works.
+
+Specification: [`specs/20-observability.md`](../specs/20-observability.md).
+
+## The gap it closed
+
+Three places already knew part of the story and none joined up. `/governance/audit`
+had the actions, `/runs` had the intentions, `/nodes` had the machines.
+[`governance.md`](governance.md) stated the consequence: *an auditor looking at a
+`write_file` in the log cannot tell which run asked for it.*
+
+Now they do join. One trace id, set at the boundary and carried out of band,
+stamped on every audited action and every generation:
+
+```bash
+curl localhost:8000/observability/traces/run:c4807adf
+```
+
+```
+generations (5):
+   qwen3:14b      900ms   12 tok      <- the plan draft: this is the "why"
+   qwen3:14b      300ms    5 tok
+   qwen3:14b      200ms    4 tok
+   qwen3:14b      300ms    6 tok
+   qwen3:14b      400ms    7 tok
+tool calls (2):
+   allowed  read_file    read    0.4ms
+   allowed  write_file   write   1.1ms
+```
+
+## Why a context variable
+
+The join has to reach code that never asked for it. `ToolManager.execute`
+records an action and has no idea which run wanted it — giving it one would mean
+a `trace` parameter on the tool manager, the agent loop, every route, and
+eventually on `Tool.run`. That is a large change to many signatures for a value
+none of them use.
+
+A `ContextVar` carries it instead. Set it once, and anything underneath reads it
+without having been told.
+
+**The one place it does not follow:** `ContextVar` values do not propagate into
+`ThreadPoolExecutor` workers, and the governor runs tools in a pool. That is why
+`Governor.run` reads the trace in the *calling* thread before submitting.
+Anything else that moves work to a thread must do the same. Asyncio tasks do
+inherit it, which is what makes request-scoped tracing work at all.
+
+## A run's trace is its own value, not its id
+
+`run:c4807adf`, not `run:5`. This looks like a detail and is not.
+
+The plan is drafted **before** the run exists, and that draft is the generation
+that answers *why Kai did this*. A key derived from the run id cannot cover it —
+there is no id yet. A key minted first covers everything.
+
+This was caught by running it: the first version used `run:{id}` and orphaned
+exactly one generation per run, every time, and it happened to be the most
+important one. `tests/test_observability.py` pins it.
+
+## Generations
+
+`Completion` always carried the model, the duration, the token count and the
+backend's own prompt measurement, and every one was discarded once the response
+was sent. "Which model answered, and is it getting slower" had no answer.
+
+```bash
+curl localhost:8000/observability/generations
+curl 'localhost:8000/observability/generations?model=qwen3:14b'
+```
+
+The brain does **not** import this module. It takes an observer callable — the
+same shape memory uses for its summariser and the diary for its sources — and
+the backend wires `Recorder.observe` in. `docs/architecture.md` forbids the
+brain importing anything that records for the same reason it must not import
+memory.
+
+Recording never raises. Measurement that can break the thing it measures is a
+liability, and a lost data point is a far smaller problem than a lost answer.
+
+## The dashboard
+
+```bash
+curl localhost:8000/observability
+```
+
+Everything Kai knows about its present tense, assembled from the parts that
+already knew it: whether it is stopped, memories held, runs active and runs
+waiting on a person, calls in the last minute, per-model call counts and
+latency, node status, and the latest result of every behavioural check.
+
+It deliberately **does not probe the nodes** — a dashboard that health-checks the
+world on every render turns a dead node into a slow page, the same reason
+`GET /nodes` does not.
+
+## Self-evaluation
+
+```bash
+curl -X POST localhost:8000/observability/checks/run
+curl -X POST 'localhost:8000/observability/checks/run?name=memory-recall'
+```
+
+A unit test asks whether a *function* behaved. These ask whether *Kai* behaved,
+which is a different question with different failure modes: a model swapped for
+a smaller one, a system prompt edited, an embedding model changed underneath a
+memory full of vectors from the old one. No unit test notices any of those,
+because nothing about the Python changed.
+
+| check | what breaks silently without it |
+|---|---|
+| `brain-answers` | the model backend is up but returning nothing |
+| `personality-reaches-model` | the prompt is assembled far from where it is used |
+| `memory-recall` | an embedding model changed under existing vectors |
+| `tools-reachable` | the registry is empty and nothing says so |
+| `writes-need-confirmation` | **the invariant the whole tool system rests on** |
+| `node-present` | every machine is offline |
+
+Three verdicts, not two. `skipped` exists because a check reporting FAIL when it
+was never able to look is worse than one that says nothing — it trains people to
+ignore red.
+
+A check that raises is a FAIL, not an exception. The suite exists to report on a
+system that may be broken, so it has to survive one.
+
+**These are slow, need a live model, and never run inside `pytest`.**
+
+### What a failing check does and does not prove
+
+It proves the named behaviour is not happening **now**. It does not say why, and
+it is not a bug report — a model that has legitimately been swapped will fail
+checks written for the old one, and the right response is to change the check.
+
+The value is not in any single run. It is in the row before it: one FAIL says
+something is wrong, and yesterday's PASS says when it broke. That is why results
+are stored rather than printed.
+
+## What still cannot be reconstructed
+
+Stated plainly, because the spec asks for it.
+
+- **Prompts and responses are not stored.** Only their shape — model, tokens,
+  duration. Storing the text would make this a transcript of everything ever
+  said to Kai, which is a much larger promise about privacy than a metrics
+  table should quietly make. The conversation lives in memory (`docs/memory.md`)
+  where it can be deleted.
+- **A chat turn has no trace unless something sets one.** Runs mint their own;
+  an ordinary `/chat` request currently records a generation with a null trace.
+  Joining those would mean a middleware, and a request id that means nothing to
+  anybody is not obviously worth the ceremony.
+- **Nothing links a trace to the *person* who caused it.** Kai has one user.
+- **Node attribution is the configured local name**, not discovered per call.
+  When Module 12 starts actually executing on a chosen node rather than
+  advising, this becomes wrong and will need the route to carry it.
+
+## Deliberate non-goals
+
+- **No metrics backend.** No Prometheus, no time-series database. A counter
+  nobody reads is not observability.
+- **No alerting.** Deciding something is worth waking somebody for is a policy
+  question this module does not have the standing to answer.
+- **No retention policy.** Kai's scale is one person. If these tables ever grow
+  enough to matter, that is a good problem and a later one.

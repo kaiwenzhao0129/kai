@@ -16,7 +16,7 @@ Specification: `specs/01-brain.md`
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 
 from kai.brain import prompts
 from kai.brain.adapters import Adapter, build_adapter
@@ -33,6 +33,7 @@ from kai.logging import get_logger
 
 __all__ = [
     "Brain",
+    "Observer",
     "Budget",
     "Completion",
     "Message",
@@ -49,6 +50,10 @@ SPEC = "specs/01-brain.md"
 
 log = get_logger(__name__)
 
+Observer = Callable[[Completion], None]
+"""Told about every completion. Supplied by the caller; the brain never learns
+what it is for. The backend wires `Recorder.observe` in."""
+
 
 class Brain:
     """A model-independent interface to a language model."""
@@ -58,15 +63,19 @@ class Brain:
         adapter: Adapter,
         system_prompt: str | None = None,
         budget: Budget | None = None,
+        observer: Observer | None = None,
     ) -> None:
         self._adapter = adapter
         self._system_prompt = (
             system_prompt if system_prompt is not None else prompts.load()
         )
         self._budget = budget
+        self._observer = observer
 
     @classmethod
-    def from_config(cls, config: Config | BrainConfig) -> Brain:
+    def from_config(
+        cls, config: Config | BrainConfig, observer: Observer | None = None
+    ) -> Brain:
         """Build a Brain from configuration.
 
         Accepts the whole `Config` or just its `brain` section, so callers are
@@ -83,6 +92,7 @@ class Brain:
         )
         return cls(
             adapter,
+            observer=observer,
             budget=Budget(
                 context_tokens=generation.context_tokens,
                 reserve_tokens=generation.reserve_tokens,
@@ -171,7 +181,26 @@ class Brain:
             f" ({speed:.1f} tok/s)" if speed else "",
         )
         self._check_estimate(estimated, completion.prompt_tokens)
+        self._observe(completion)
         return completion
+
+    def _observe(self, completion: Completion) -> None:
+        """Hand the completion to whoever is watching, if anyone is.
+
+        The brain does not know what an observer does with it and must not -
+        `docs/architecture.md` forbids the brain importing anything that
+        records. This is the same shape memory uses for its summariser.
+
+        Failures here are swallowed: measurement that can break the thing it
+        measures is a liability, and a lost data point is a far smaller problem
+        than a lost answer.
+        """
+        if self._observer is None:
+            return
+        try:
+            self._observer(completion)
+        except Exception:  # noqa: BLE001 - see the docstring
+            log.exception("brain observer raised; the answer is unaffected")
 
     def _fit(self, messages: Sequence[Message]) -> Sequence[Message]:
         """Trim a conversation to the context window, if there is one.

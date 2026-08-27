@@ -28,6 +28,7 @@ IMPLEMENTED = (
     "nodes",
     "router",
     "governance",
+    "observability",
     "speech",
     "diary",
 )

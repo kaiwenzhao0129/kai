@@ -360,6 +360,9 @@ class RunResponse(BaseModel):
     goal: str
     plan_id: int
     status: str
+    trace: str = ""
+    """Ask /observability/traces/{trace} for everything this run did."""
+
     stopped: str | None = None
     steps: list[RunStep]
     proposals: list[RunProposal]
@@ -462,3 +465,71 @@ class AuditEvent(BaseModel):
     reason: str | None = None
     duration_ms: float | None = None
     arguments: str
+
+
+class GenerationRecord(BaseModel):
+    """One call to a model, and what it cost."""
+
+    id: int
+    at: datetime
+    trace: str | None = None
+    node: str
+    model: str
+    duration_ms: float | None = None
+    tokens: int | None = None
+    prompt_tokens: int | None = None
+    ok: bool
+    error: str | None = None
+
+
+class TraceView(BaseModel):
+    """Everything that happened for one reason."""
+
+    trace: str
+    generations: list[GenerationRecord]
+    tools: list[dict[str, Any]]
+
+
+class CheckOutcome(BaseModel):
+    """What one behavioural check found."""
+
+    name: str
+    verdict: str
+    expected: str
+    observed: str
+    at: datetime
+    duration_ms: float | None = None
+
+
+class ModelUsage(BaseModel):
+    model: str
+    calls: int
+    avg_ms: float | None = None
+    max_ms: float | None = None
+    failures: int = 0
+
+    model_config = {"protected_namespaces": ()}
+
+
+class DashboardNode(BaseModel):
+    name: str
+    status: str
+    latency_ms: float | None = None
+    models: int = 0
+
+
+class Dashboard(BaseModel):
+    """The present tense, assembled from the parts that already knew it."""
+
+    stopped: bool
+    stop_reason: str | None = None
+    environment: str
+    tools_enabled: bool
+    memories: int
+    runs_active: int
+    runs_awaiting_approval: int
+    calls_last_minute: int
+    refusals_last_hour: int
+    models: list[ModelUsage]
+    nodes: list[DashboardNode]
+    checks: list[CheckOutcome]

@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS runs (
     status     TEXT NOT NULL DEFAULT 'running',
     stopped    TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    trace      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS runs_status ON runs (status, id DESC);
 
@@ -95,8 +96,26 @@ class Store:
         with self._lock:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA journal_mode = WAL")
+            # Before the script: SCHEMA has gained a column, and on a database
+            # written by an older Kai it does not exist yet.
+            self._migrate()
             self._connection.executescript(SCHEMA)
             self._connection.commit()
+
+    def _migrate(self) -> None:
+        """Add columns a database from an earlier Kai will not have."""
+        present = self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'runs'"
+        ).fetchone()
+        if present is None:
+            return
+        columns = {
+            row["name"] for row in self._connection.execute("PRAGMA table_info(runs)")
+        }
+        if "trace" not in columns:
+            self._connection.execute(
+                "ALTER TABLE runs ADD COLUMN trace TEXT NOT NULL DEFAULT ''"
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -118,13 +137,13 @@ class Store:
 
     # -- runs -------------------------------------------------------------
 
-    def create_run(self, goal: str, plan_id: int) -> int:
+    def create_run(self, goal: str, plan_id: int, trace: str = "") -> int:
         stamp = _now()
         with self._write() as connection:
             cursor = connection.execute(
-                "INSERT INTO runs (goal, plan_id, status, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (goal, plan_id, RunStatus.RUNNING.value, stamp, stamp),
+                "INSERT INTO runs (goal, plan_id, status, created_at, updated_at, "
+                " trace) VALUES (?, ?, ?, ?, ?, ?)",
+                (goal, plan_id, RunStatus.RUNNING.value, stamp, stamp, trace),
             )
         return int(cursor.lastrowid)
 
@@ -162,6 +181,7 @@ class Store:
             plan_id=int(row["plan_id"]),
             status=RunStatus(row["status"]),
             stopped=row["stopped"],
+            trace=row["trace"] or "",
             created_at=_parse(row["created_at"]),
             updated_at=_parse(row["updated_at"]),
             steps=self._steps(run_id),

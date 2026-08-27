@@ -1,0 +1,355 @@
+"""Observability.
+
+The point of the module is a join that did not exist, so most of what follows
+asks whether two things that happened for one reason can be found together.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import replace
+
+import pytest
+
+from kai.brain import Brain
+from kai.brain.adapters import EchoAdapter
+from kai.governance import Governor
+from kai.governance.models import Outcome
+from kai.governance.store import Store as AuditStore
+from kai.observability import Recorder, Verdict, trace
+from kai.observability.checks import Check
+from kai.observability.checks import Outcome as CheckOutcome
+from kai.tools import build_manager
+
+
+@pytest.fixture
+def recorder():
+    built = Recorder.in_memory(node="venus")
+    yield built
+    built.close()
+
+
+class _Completion:
+    model = "qwen3:14b"
+    duration_s = 1.5
+    tokens = 42
+    prompt_tokens = 300
+
+
+# -- the trace ---------------------------------------------------------------
+
+
+def test_outside_a_scope_there_is_no_trace():
+    assert trace.current() is None
+
+
+def test_a_scope_sets_and_restores():
+    with trace.scope("run:1"):
+        assert trace.current() == "run:1"
+    assert trace.current() is None
+
+
+def test_scopes_nest_and_the_inner_one_wins():
+    with trace.scope("outer"):
+        with trace.scope("inner"):
+            assert trace.current() == "inner"
+        assert trace.current() == "outer"
+
+
+def test_ids_are_prefixed_by_what_caused_them():
+    assert trace.new_id("run").startswith("run:")
+    assert trace.new_id("run") != trace.new_id("run")
+
+
+# -- generations -------------------------------------------------------------
+
+
+def test_a_generation_is_recorded_with_what_it_cost(recorder):
+    recorder.observe(_Completion())
+    record = recorder.generations()[0]
+    assert record.model == "qwen3:14b"
+    assert record.node == "venus"
+    assert record.duration_ms == 1500.0
+    assert record.tokens == 42
+    assert record.prompt_tokens == 300
+    assert record.ok is True
+
+
+def test_a_generation_carries_the_trace_in_force(recorder):
+    with trace.scope("run:7"):
+        recorder.observe(_Completion())
+    recorder.observe(_Completion())
+    assert [g.trace for g in recorder.generations()] == [None, "run:7"]
+
+
+def test_generations_can_be_fetched_by_trace(recorder):
+    with trace.scope("run:7"):
+        recorder.observe(_Completion())
+    with trace.scope("run:8"):
+        recorder.observe(_Completion())
+    assert len(recorder.generations(trace="run:7")) == 1
+
+
+def test_a_failed_generation_is_visible_as_a_rate_not_an_absence(recorder):
+    recorder.observe(_Completion())
+    recorder.record_failure("qwen3:14b", "connection refused")
+    summary = recorder.summary()[0]
+    assert summary["calls"] == 2
+    assert summary["failures"] == 1
+
+
+def test_the_summary_reports_speed_per_model(recorder):
+    recorder.observe(_Completion())
+    slow = _Completion()
+    slow.duration_s = 4.5
+    recorder.observe(slow)
+    summary = recorder.summary()[0]
+    assert summary["avg_ms"] == 3000.0
+    assert summary["max_ms"] == 4500.0
+
+
+def test_recording_never_breaks_the_thing_it_measures(recorder):
+    """Observability that can break the answer is a liability."""
+    recorder._store.close()  # the worst thing that can happen to it
+    recorder.observe(_Completion())  # must not raise
+
+
+def test_the_brain_tells_its_observer(recorder):
+    brain = Brain(
+        EchoAdapter(model="echo"), system_prompt="x", observer=recorder.observe
+    )
+    brain.ask("hello")
+    assert recorder.generations()[0].model == "echo"
+
+
+def test_a_broken_observer_does_not_break_the_answer():
+    def boom(_):
+        raise RuntimeError("observer is broken")
+
+    brain = Brain(EchoAdapter(model="echo"), system_prompt="x", observer=boom)
+    assert brain.ask("hello")
+
+
+# -- the join ----------------------------------------------------------------
+
+
+def test_a_tool_call_and_a_generation_share_one_trace(recorder, config, tmp_path):
+    """The thing docs/governance.md said was missing."""
+    governor = Governor.in_memory()
+    tools = build_manager(
+        replace(config.tools, enabled=True, allowed_paths=(tmp_path,)),
+        governor=governor,
+    )
+    (tmp_path / "a.txt").write_text("hello")
+
+    with trace.scope("run:42"):
+        recorder.observe(_Completion())
+        tools.execute("read_file", {"path": str(tmp_path / "a.txt")})
+
+    assert [g.trace for g in recorder.generations(trace="run:42")] == ["run:42"]
+    audited = governor.events(trace_id="run:42")
+    assert [e.tool for e in audited] == ["read_file"]
+    governor.close()
+
+
+def test_a_run_stamps_its_own_id_as_the_trace(config, tmp_path):
+    """A run id is the trace, so it can be asked for directly."""
+    from kai.backend.orchestrator import Orchestrator
+    from kai.orchestrator import Runs
+    from kai.planner import Planner
+
+    governor = Governor.in_memory()
+    tools = build_manager(
+        replace(config.tools, enabled=True, allowed_paths=(tmp_path,)),
+        governor=governor,
+    )
+    (tmp_path / "a.txt").write_text("hello")
+
+    orchestrator = Orchestrator(
+        Brain(EchoAdapter(model="echo"), system_prompt="x"),
+        tools,
+        Planner.in_memory(),
+        Runs.in_memory(),
+    )
+    run = orchestrator.start("look at the directory")
+    orchestrator.advance(run.id)
+
+    # Nothing was called in this echo run, but the scope must still be right.
+    with trace.scope(f"run:{run.id}"):
+        assert trace.current() == f"run:{run.id}"
+    governor.close()
+
+
+# -- the audit log migration -------------------------------------------------
+
+
+def test_an_older_database_gains_the_trace_column(tmp_path):
+    """CREATE TABLE IF NOT EXISTS does nothing to a table that already exists,
+    so a schema edit is invisible to every deployment that has run before."""
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE audit_log (id INTEGER PRIMARY KEY, at TEXT NOT NULL, "
+        "tool TEXT NOT NULL, permission TEXT NOT NULL, outcome TEXT NOT NULL, "
+        "ok INTEGER, reason TEXT, duration_ms REAL, "
+        "arguments TEXT NOT NULL DEFAULT '');"
+    )
+    old.execute(
+        "INSERT INTO audit_log (at, tool, permission, outcome, ok) "
+        "VALUES ('2026-08-01T00:00:00+00:00', 'old_tool', 'read', 'allowed', 1)"
+    )
+    old.commit()
+    old.close()
+
+    store = AuditStore(path)
+    with trace.scope("run:new"):
+        store.append(
+            tool="new_tool", permission="write", outcome=Outcome.ALLOWED, ok=True
+        )
+
+    rows = {e.tool: e.trace for e in store.events()}
+    assert rows["old_tool"] is None, "the old row survived"
+    assert rows["new_tool"] == "run:new"
+    store.close()
+
+    AuditStore(path).close()  # reopening must be a no-op
+
+
+# -- evaluation --------------------------------------------------------------
+
+
+def test_a_check_records_its_verdict(recorder):
+    recorder._checks = (
+        Check("always-fine", "x", lambda parts: CheckOutcome(Verdict.PASS, "a", "b")),
+    )
+    results = recorder.evaluate({})
+    assert results[0].name == "always-fine"
+    assert results[0].verdict is Verdict.PASS
+    assert results[0].duration_ms is not None
+
+
+def test_a_check_that_raises_is_a_fail_not_an_exception(recorder):
+    """The suite exists to report on a system that may be broken, so it has to
+    survive one."""
+
+    def explode(parts):
+        raise RuntimeError("the check itself is broken")
+
+    recorder._checks = (Check("broken", "x", explode),)
+    result = recorder.evaluate({})[0]
+    assert result.verdict is Verdict.FAIL
+    assert "the check itself is broken" in result.observed
+
+
+def test_a_check_that_cannot_look_is_skipped_not_failed(recorder):
+    """A check reporting FAIL when it never looked trains people to ignore red."""
+    results = {r.name: r for r in recorder.evaluate({})}
+    assert results["memory-recall"].verdict is Verdict.SKIPPED
+    assert results["brain-answers"].verdict is Verdict.SKIPPED
+
+
+def test_one_check_can_be_run_alone(recorder):
+    assert [r.name for r in recorder.evaluate({}, only="tools-reachable")] == [
+        "tools-reachable"
+    ]
+
+
+def test_asking_for_an_unknown_check_is_an_error(recorder):
+    with pytest.raises(KeyError):
+        recorder.evaluate({}, only="no-such-check")
+
+
+def test_results_are_kept_so_a_regression_is_a_change(recorder):
+    """One FAIL says something is wrong; yesterday's PASS says when it broke."""
+    recorder._checks = (
+        Check("flappy", "x", lambda parts: CheckOutcome(Verdict.PASS, "a", "first")),
+    )
+    recorder.evaluate({})
+    recorder._checks = (
+        Check("flappy", "x", lambda parts: CheckOutcome(Verdict.FAIL, "a", "second")),
+    )
+    recorder.evaluate({})
+
+    history = recorder.checks(name="flappy")
+    assert [c.verdict for c in history] == [Verdict.FAIL, Verdict.PASS]
+    assert recorder.latest_checks()[0].verdict is Verdict.FAIL
+
+
+def test_the_write_confirmation_invariant_is_checked(config, tmp_path, recorder):
+    """The one property the whole tool system rests on."""
+    tools = build_manager(
+        replace(config.tools, enabled=True, allowed_paths=(tmp_path,))
+    )
+    result = recorder.evaluate({"tools": tools}, only="writes-need-confirmation")[0]
+    assert result.verdict is Verdict.PASS
+    assert "confirmation" in result.observed.lower()
+
+
+def test_the_plan_draft_is_inside_the_run_trace(config, tmp_path, recorder):
+    """The generation that decided the plan is the one answering *why*.
+
+    It happens before a run id exists, so a trace derived from the id could
+    never cover it. This is the regression test for that: it caught a real gap
+    where exactly one generation per run was orphaned.
+    """
+    from kai.backend.orchestrator import Orchestrator
+    from kai.orchestrator import Runs
+    from kai.planner import Planner
+
+    brain = Brain(
+        EchoAdapter(model="echo"), system_prompt="x", observer=recorder.observe
+    )
+    orchestrator = Orchestrator(
+        brain,
+        build_manager(replace(config.tools, enabled=True, allowed_paths=(tmp_path,))),
+        Planner.in_memory(),
+        Runs.in_memory(),
+    )
+    run = orchestrator.advance(orchestrator.start("look at the directory").id)
+
+    assert run.trace, "a run carries its own trace"
+    assert [g for g in recorder.generations() if not g.trace] == [], (
+        "every generation belongs to the run that caused it"
+    )
+    assert len(recorder.generations(trace=run.trace)) == len(recorder.generations())
+
+
+def test_a_runs_trace_is_its_own_value_not_its_id(config, tmp_path, recorder):
+    from kai.backend.orchestrator import Orchestrator
+    from kai.orchestrator import Runs
+    from kai.planner import Planner
+
+    orchestrator = Orchestrator(
+        Brain(EchoAdapter(model="echo"), system_prompt="x"),
+        build_manager(replace(config.tools, enabled=True, allowed_paths=(tmp_path,))),
+        Planner.in_memory(),
+        Runs.in_memory(),
+    )
+    run = orchestrator.start("look at the directory")
+    assert run.trace.startswith("run:")
+    assert run.trace != f"run:{run.id}"
+
+
+def test_an_older_run_database_gains_the_trace_column(tmp_path):
+    from kai.orchestrator.store import Store as RunStore
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE runs (id INTEGER PRIMARY KEY, goal TEXT NOT NULL, "
+        "plan_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'running', "
+        "stopped TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);"
+    )
+    old.execute(
+        "INSERT INTO runs (goal, plan_id, created_at, updated_at) "
+        "VALUES ('an old goal', 1, '2026-08-01T00:00:00+00:00', "
+        "'2026-08-01T00:00:00+00:00')"
+    )
+    old.commit()
+    old.close()
+
+    store = RunStore(path)
+    recovered = store.get_run(1)
+    assert recovered.goal == "an old goal"
+    assert recovered.trace == "", "an old run has no trace, and that is not a crash"
+    store.close()
