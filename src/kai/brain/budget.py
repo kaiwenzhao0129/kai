@@ -26,12 +26,35 @@ Accuracy is checkable rather than assumed: Ollama reports `prompt_eval_count`,
 the real token count, on every response. `Completion.prompt_tokens` carries it
 back, and the brain logs estimate against actual, so drift shows up in a log
 rather than in behaviour.
+
+## What that check actually found
+
+It worked, and the answer was that the estimate erred *low* — the one direction
+the module exists to avoid. Sixteen measurements against qwen3:14b, taken during
+an orchestrator run:
+
+    guessed ~249 tokens, backend counted 659
+    guessed ~405 tokens, backend counted 866
+    guessed ~787 tokens, backend counted 1195
+
+The gap was near-constant at 380-460 tokens regardless of prompt size, which is
+the signature of a fixed block of content nobody was counting rather than a
+wrong rate. It was the **tool schemas**: five tools serialise to ~415 tokens,
+they are sent on every tool-enabled call, and `estimate_messages` never saw
+them, because they travel beside the messages rather than inside one.
+
+Counting them removes the bias. What is left is ±5% of ordinary tokenizer
+noise, still landing under in ten of the sixteen — so `SAFETY_FACTOR` converts
+"approximately right" into "reliably high", which is what the first paragraph
+promises.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from kai.brain.messages import Message
 from kai.logging import get_logger
@@ -46,6 +69,24 @@ MESSAGE_OVERHEAD_TOKENS = 4
 """Every message costs more than its text. The chat template wraps each turn in
 role markers and separators — a handful of tokens that are invisible in the
 content but real in the window."""
+
+TOOL_OVERHEAD_TOKENS = 8
+"""Per tool, on top of its serialised schema.
+
+The template renders each function definition with its own scaffolding, and the
+JSON we serialise here is not byte-for-byte what the server builds — it is the
+same information, formatted differently. Eight tokens a tool covers the
+difference in the safe direction."""
+
+SAFETY_FACTOR = 1.10
+"""Applied to the final total, so the estimate is reliably high rather than
+merely close.
+
+Not a fudge factor covering a bug — the bug was the uncounted tool schemas and
+that is fixed. This covers what remains: tokenization is not a linear function
+of character count, and measured against qwen3:14b the residual error was ±5%
+in both directions. A margin that only *nearly* always holds is not a margin,
+because the failure it prevents is silent."""
 
 CJK_RANGES: tuple[tuple[int, int], ...] = (
     (0x3040, 0x30FF),  # hiragana, katakana
@@ -80,12 +121,34 @@ def estimate_tokens(text: str) -> int:
     return cjk + round((len(text) - cjk) / CHARS_PER_TOKEN)
 
 
-def estimate_messages(messages: Sequence[Message]) -> int:
-    """Approximate the token cost of a whole message list."""
-    return sum(
+def estimate_tools(tools: Sequence[Mapping[str, Any]]) -> int:
+    """Approximate what offering these tools costs.
+
+    Tool definitions are the largest thing in a prompt that does not look like
+    part of one: they arrive beside the messages, the chat template folds them
+    in, and they are invisible to anything counting message content. Five
+    built-in tools are ~415 tokens, which was most of a 660-token prompt that
+    had been estimated at 249.
+    """
+    if not tools:
+        return 0
+    serialised = json.dumps(list(tools), separators=(",", ":"), default=str)
+    return estimate_tokens(serialised) + TOOL_OVERHEAD_TOKENS * len(tools)
+
+
+def estimate_messages(
+    messages: Sequence[Message], tools: Sequence[Mapping[str, Any]] = ()
+) -> int:
+    """Approximate the token cost of a whole request, erring high.
+
+    `tools` is part of the prompt even though it is not part of a message.
+    Leaving it out is what made this under-count by two and a half times.
+    """
+    content = sum(
         estimate_tokens(message.content) + MESSAGE_OVERHEAD_TOKENS
         for message in messages
     )
+    return round((content + estimate_tools(tools)) * SAFETY_FACTOR)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,11 +168,20 @@ class Budget:
         """The most a prompt may estimate at. At least one token, always."""
         return max(1, self.context_tokens - self.reserve_tokens)
 
-    def fits(self, messages: Sequence[Message]) -> bool:
-        return estimate_messages(messages) <= self.prompt_limit
+    def fits(
+        self, messages: Sequence[Message], tools: Sequence[Mapping[str, Any]] = ()
+    ) -> bool:
+        return estimate_messages(messages, tools) <= self.prompt_limit
 
-    def fit(self, messages: Sequence[Message]) -> list[Message]:
+    def fit(
+        self, messages: Sequence[Message], tools: Sequence[Mapping[str, Any]] = ()
+    ) -> list[Message]:
         """Return the largest recent slice of `messages` that fits.
+
+        `tools` are charged before a single turn is kept. Trimming to exactly
+        the limit and *then* adding four hundred tokens of schemas would
+        overflow the window by precisely the amount this is supposed to
+        prevent.
 
         What is protected, in order: every system message, then the final
         message — the question actually being asked. Conversation turns between
@@ -120,8 +192,13 @@ class Budget:
         """
         if not messages:
             return []
-        if self.fits(messages):
+        if self.fits(messages, tools):
             return list(messages)
+
+        # Everything below works in pre-margin tokens against a limit that has
+        # had the margin and the tool cost taken out of it, rather than
+        # re-applying the factor on every candidate turn.
+        budget = round(self.prompt_limit / SAFETY_FACTOR) - estimate_tools(tools)
 
         kept_indices = {
             index for index, message in enumerate(messages) if message.role == "system"
@@ -132,7 +209,7 @@ class Budget:
             for index in kept_indices
         )
 
-        if used > self.prompt_limit:
+        if used > budget:
             # The system prompt and the question alone overflow the window.
             # Trimming further would mean dropping one of them, and a Kai that
             # answers a truncated question is worse than one that is slow, so
@@ -140,10 +217,13 @@ class Budget:
             # configuration: a larger KAI_BRAIN_CONTEXT or a shorter prompt.
             log.warning(
                 "system prompt and question estimate at %d tokens, over the "
-                "%d-token prompt limit; sending anyway - the backend will "
-                "truncate. Raise KAI_BRAIN_CONTEXT or shorten the personality.",
+                "%d available once %d tokens of tool schemas are charged; "
+                "sending anyway - the backend will truncate. Raise "
+                "KAI_BRAIN_CONTEXT, shorten the personality, or offer fewer "
+                "tools.",
                 used,
-                self.prompt_limit,
+                max(0, budget),
+                estimate_tools(tools),
             )
             return [messages[index] for index in sorted(kept_indices)]
 
@@ -157,7 +237,7 @@ class Budget:
             if index in kept_indices:
                 continue
             cost = estimate_tokens(messages[index].content) + MESSAGE_OVERHEAD_TOKENS
-            if used + cost > self.prompt_limit:
+            if used + cost > budget:
                 break
             kept_indices.add(index)
             used += cost
@@ -168,6 +248,6 @@ class Budget:
             len(kept),
             len(messages),
             used,
-            self.prompt_limit,
+            budget,
         )
         return kept

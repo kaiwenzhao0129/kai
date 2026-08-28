@@ -170,8 +170,8 @@ class Brain:
         `tools` are *descriptions*, never callables. The model can name one;
         it cannot reach one.
         """
-        messages = self._fit(messages)
-        estimated = estimate_messages(messages)
+        messages = self._fit(messages, tools)
+        estimated = estimate_messages(messages, tools)
         completion = self._adapter.complete(messages, tools)
         speed = completion.tokens_per_second
         log.info(
@@ -202,7 +202,9 @@ class Brain:
         except Exception:  # noqa: BLE001 - see the docstring
             log.exception("brain observer raised; the answer is unaffected")
 
-    def _fit(self, messages: Sequence[Message]) -> Sequence[Message]:
+    def _fit(
+        self, messages: Sequence[Message], tools: Sequence[dict] = ()
+    ) -> Sequence[Message]:
         """Trim a conversation to the context window, if there is one.
 
         Done here rather than in `build_messages()` because this is the only
@@ -211,22 +213,32 @@ class Brain:
         per iteration (`kai/backend/agent.py`), so a check that lived in
         message assembly would miss the largest single source of overflow in
         the codebase.
+
+        `tools` are passed on because they are part of the prompt. Trimming
+        without charging for them is what let a 249-token estimate become a
+        659-token request.
         """
         if self._budget is None:
             return messages
-        return self._budget.fit(messages)
+        return self._budget.fit(messages, tools)
 
     def _check_estimate(self, estimated: int, actual: int | None) -> None:
         """Compare the guess against what the backend actually counted.
 
         The budget is enforced against an estimate (`kai.brain.budget`), and an
         estimate nobody checks is a number that drifts until it is wrong. This
-        does not correct anything - it makes the drift visible, and only
-        complains when it is large enough to matter.
+        does not correct anything - it makes the drift visible.
+
+        The threshold is *any* under-estimate, not a tolerance around one. The
+        contract `budget.py` states is that the number errs high; a request that
+        came in over it has broken that contract, however narrowly, and the
+        failure it guards against - silently dropping the system prompt - gives
+        no other warning. An earlier version allowed 25% slack and sat quietly
+        while every single call under-counted by more than half.
         """
         if not actual or not estimated:
             return
-        if actual > estimated * 1.25:
+        if actual > estimated:
             log.warning(
                 "prompt estimate was low: guessed ~%d tokens, backend counted "
                 "%d. Trimming is running against an optimistic number.",
