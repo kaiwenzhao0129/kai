@@ -132,10 +132,47 @@ the signature of a fixed block nobody was counting rather than a wrong rate. It
 was the tool schemas. An earlier 25% tolerance meant the warning fired on every
 call and was read as noise rather than as the bug it was.
 
-Counting them removes the bias; a 10% `SAFETY_FACTOR` covers the ±5% of
-tokenizer noise that remains. Re-derived against all sixteen: **no
-under-estimates, erring high by 4–14%** — a few dropped turns, which is the
-cheap direction.
+Counting them removed that bias. Running it live afterwards found a second one.
+
+### Characters were the wrong unit
+
+With the schemas counted, one short call still came in over. Measuring content
+types against `qwen3:14b` showed why:
+
+| content | chars/token |
+|---|---|
+| prose | 5.00 |
+| python source | 4.33 |
+| indented JSON | 3.12 |
+| **file listing** | **1.91** |
+
+`CHARS_PER_TOKEN` was 3.5, so a directory listing under-counted by nearly half —
+and that content is not exotic. It is what `list_directory` returns and what the
+agent loop feeds straight back into the conversation.
+
+A tokenizer splits on *boundaries*, not characters: `the` and `assistant` cost
+one token each. So the estimate now counts word runs, long-word continuations,
+digits, symbols, newlines (a line break is its own token, unlike a space), CJK,
+and the whitespace that is not absorbed. `REQUEST_OVERHEAD_TOKENS` covers the 17
+tokens of template scaffolding every request carries whatever is in it — a
+proportional margin cannot cover a fixed cost.
+
+Measured against the live model across prose, a file listing, indented JSON,
+Python source, log lines, Chinese and a mixture: **no under-estimates, and the
+tightest margin is 1.15x.** A fourteen-call orchestrator run produced no
+under-estimates either.
+
+### What it costs
+
+Erring high is not free. Tool-bearing agent turns estimate at roughly **1.5x**
+their real size, mostly because tool schemas are JSON and JSON is where symbols
+over-price worst. On a 16k window that leaves perhaps a third of the context
+unused before trimming starts.
+
+That is accepted rather than tuned away. Symbols genuinely cost about a token
+each in path-like text and about 0.6 in JSON, and no cheap feature separates the
+two — so the choice is over-pricing JSON or under-pricing directory listings.
+The first drops a turn; the second silently drops the system prompt.
 
 Trimming happens in `complete()` and `complete_stream()` rather than in
 `build_messages()`, because those are the only places every request passes
