@@ -127,8 +127,8 @@ world on every render turns a dead node into a slow page.
 | probing | sequential |
 
 The probe timeout is deliberately not `BrainConfig.timeout`, which is 120 s. That
-is right for generation — a cold 9.5 GB model takes ~50 s to load before it says
-anything — and completely wrong for a health check. A question that takes two
+is right for generation — a long answer takes as long as it takes, and a cold
+model spends ~7 s loading before it says anything — and completely wrong for a health check. A question that takes two
 minutes to answer "no" is useless to a caller deciding where to send work.
 
 750 ms is not trying to exclude the gaming PC on latency; the relay path is

@@ -97,13 +97,18 @@ def test_the_context_window_has_a_deliberate_default() -> None:
     16384 is bounded by VRAM rather than by the model, which handles 40960, and
     it only holds with a quantized KV cache on the server - measured on the
     host, 16384 runs at 65.7 tok/s with q8_0 and 15.1 tok/s without, because
-    the card runs out of room and spills across a PCIe x2 link. See the
-    comment on DEFAULT_BRAIN_CONTEXT before changing this number."""
+    the card runs out of room and spills across the eGPU link. That the link
+    loads a model at 2.4 GB/s does not save it: bulk transfer and per-token
+    random access are different problems. See the comment on
+    DEFAULT_BRAIN_CONTEXT before changing this number."""
     assert _generation().context_tokens == 16384
 
 
 def test_residency_is_requested_by_default() -> None:
-    """Reloading 9.5 GB across PCIe x2 costs about 50 s."""
+    """Reloading costs ~7 s, measured - not the ~50 s this once claimed.
+
+    Still worth avoiding. Seven seconds of silence before the first word is the
+    difference between a conversation and a form submission."""
     assert _generation().keep_alive == "-1"
 
 

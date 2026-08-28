@@ -214,8 +214,7 @@ def _self_check(client) -> dict:
 
 def test_the_self_check_does_not_run_during_startup(client):
     """A health check that runs while the backend is still starting measures a
-    system that is not up yet. A cold model takes ~50s to answer its first
-    question, so an immediate check records FAIL on every boot - the habit that
+    system that is not up yet, and records FAIL on every boot - the habit that
     teaches people to ignore red."""
     task = _self_check(client)
     assert task["attempts"] == []
@@ -251,3 +250,18 @@ def test_the_scheduler_can_be_told_not_to_run_anything(config, tasks):
     with TestClient(app) as client:
         assert client.get("/tasks").status_code == 200, "the API still works"
     assert app.state.scheduler._thread is None, "and it was shut down cleanly"
+
+
+def test_the_first_self_check_waits_a_minute_not_an_interval(client):
+    """It once deferred by the whole interval, on the strength of a "~50 s to
+    load a cold model" figure that turned out to be ~7 s. Waiting half an hour
+    for the first health signal was buying safety at a price that was never
+    real."""
+    from datetime import UTC, datetime
+
+    from kai.backend.scheduler import FIRST_RUN_DELAY_SECONDS
+
+    task = _self_check(client)
+    due = datetime.fromisoformat(task["next_due"])
+    seconds = (due - datetime.now(UTC)).total_seconds()
+    assert 0 < seconds <= FIRST_RUN_DELAY_SECONDS + 5

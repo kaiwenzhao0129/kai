@@ -148,12 +148,17 @@ silently re-enables something you turned off is a setting nobody can trust.
 Deleting is the exception: a deleted task is absent, so it returns on the next
 restart. Disable it to keep it gone.
 
-**The first run is deferred by one interval.** An interval task normally fires
+**The first run is deferred by a minute.** An interval task normally fires
 immediately, and for this one that would be wrong: a health check running during
-startup measures a system that is still starting. The model has not loaded — a
-cold 9.5 GB model takes ~50 s to answer its first question — so an immediate
-check records `FAIL` on every boot, which is precisely the habit that teaches
-people to ignore red. `POST /tasks/{id}/run` is there if you want it now.
+startup measures a system that is still starting, and a boot-time `FAIL` on
+every restart is precisely the habit that teaches people to ignore red.
+
+A minute, not a full interval. The first version waited the whole interval on
+the strength of a "cold models take ~50 s to load" figure that turned out to be
+wrong — it is ~7 s, measured twice. Waiting half an hour for the first health
+signal was buying safety at a price that was never real.
+
+`POST /tasks/{id}/run` is there if you want it sooner.
 
 It gets one retry attempt, not three. A failing check is the *result*, not an
 error to retry; retrying "the model did not answer" with backoff would record

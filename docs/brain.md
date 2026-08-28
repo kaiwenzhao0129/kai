@@ -78,7 +78,9 @@ on the host (RTX 3080 12 GB, `qwen3:14b` Q4_K_M, generating 230 tokens):
 | 32768 | — | 10.2 tok/s · 10898 MiB |
 
 The collapse to 15 tok/s is not gradual degradation. It is the card running out
-of room and spilling to the host, and across a PCIe x2 link spilling is ruinous.
+of room and spilling to the host, and across an external link that is ruinous.
+The link loads a model at 2.4 GB/s; that does not help, because bulk transfer
+and per-token random access are different problems.
 So the window is bounded by VRAM rather than by the model, which handles 40960.
 
 Quantizing the cache roughly halves what a token costs to hold — 157 KB

@@ -60,7 +60,7 @@ DEFAULT_BRAIN_THINK: Final[str] = "false"
 #   num_ctx=32768  -                      10.2 tok/s  10898 MiB
 #
 # The collapse to 15 tok/s is not gradual degradation, it is the card running
-# out of room and spilling to the host - and on a PCIe x2 link, spilling is
+# out of room and spilling to the host - and across an external link, spilling is
 # ruinous. So the window is bounded by VRAM rather than by the model, which
 # handles 40960. Quantizing the cache roughly halves its cost (157 KB/token
 # measured at fp16, 86 KB/token at q8_0) and is what moves 16384 from
