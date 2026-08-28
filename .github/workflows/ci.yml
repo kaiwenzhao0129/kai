@@ -30,6 +30,8 @@ jobs:
         run: ruff check --output-format=github .
       - name: ruff format
         run: ruff format --check .
+      - name: mypy
+        run: mypy
 
   test:
     name: test (py${{ matrix.python }})

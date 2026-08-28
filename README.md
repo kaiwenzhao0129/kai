@@ -30,6 +30,7 @@ independently and `ruff check` passing says nothing about formatting:
 .venv/bin/python -m pytest
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .    # `ruff format .` to fix
+.venv/bin/mypy
 ```
 
 Copy `.env.example` to `.env` to change any setting.

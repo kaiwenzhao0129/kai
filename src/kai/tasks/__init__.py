@@ -29,6 +29,7 @@ Specification: `specs/17-tasks.md`
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -99,14 +100,14 @@ class Tasks:
     def by_name(self, name: str) -> Task | None:
         return self._store.by_name(name)
 
-    def list(self, *, state: TaskState | None = None) -> list[Task]:
+    def list(self, *, state: TaskState | None = None) -> builtins.list[Task]:
         """Soonest first, with the clockless event tasks last."""
         return self._store.list(state)
 
-    def due(self, now: datetime | None = None) -> list[Task]:
+    def due(self, now: datetime | None = None) -> builtins.list[Task]:
         return self._store.due(now or scheduling.local_now())
 
-    def for_event(self, event: str) -> list[Task]:
+    def for_event(self, event: str) -> builtins.list[Task]:
         return self._store.for_event(event)
 
     # -- writing ----------------------------------------------------------

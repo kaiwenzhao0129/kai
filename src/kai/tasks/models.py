@@ -95,16 +95,43 @@ class Schedule:
             # tick interval means it could not be honoured anyway.
             raise ValueError("an interval schedule must be at least a minute")
 
+    @property
+    def interval(self) -> timedelta:
+        """The interval of an `every` schedule.
+
+        `__post_init__` guarantees this is set for the trigger that uses it, but
+        a guarantee living in a constructor is invisible to everything reading
+        the field afterwards - which is why every use of `self.every` had to be
+        written as if it might be None while knowing it could not be. These
+        accessors put the invariant where the reader is.
+        """
+        if self.every is None:
+            raise ValueError(f"a {self.trigger.value!r} schedule has no interval")
+        return self.every
+
+    @property
+    def moment(self) -> datetime:
+        """The one moment a `once` schedule fires at."""
+        if self.at is None:
+            raise ValueError(f"a {self.trigger.value!r} schedule has no moment")
+        return self.at
+
+    @property
+    def time_of_day(self) -> time:
+        """The local time a `daily` schedule fires at."""
+        if self.daily_at is None:
+            raise ValueError(f"a {self.trigger.value!r} schedule has no time of day")
+        return self.daily_at
+
     def describe(self) -> str:
         """One line, for a person reading a list of tasks."""
         match self.trigger:
             case Trigger.ONCE:
-                return f"once at {self.at:%Y-%m-%d %H:%M}"
+                return f"once at {self.moment:%Y-%m-%d %H:%M}"
             case Trigger.EVERY:
-                minutes = self.every.total_seconds() / 60
-                return f"every {minutes:g} minutes"
+                return f"every {self.interval.total_seconds() / 60:g} minutes"
             case Trigger.DAILY:
-                return f"daily at {self.daily_at:%H:%M} local"
+                return f"daily at {self.time_of_day:%H:%M} local"
             case _:
                 return f"when {self.event!r} happens"
 

@@ -12,6 +12,7 @@ setting, and settings change.
 
 from __future__ import annotations
 
+import builtins
 import json
 import sqlite3
 import threading
@@ -80,6 +81,47 @@ def _parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value).astimezone() if value else None
 
 
+def _required(value: str | None, column: str) -> datetime:
+    """Parse a column the schema declares NOT NULL.
+
+    Separate from `_parse` because the two describe different columns. A NULL
+    here means the row is corrupt, and building an object around it hides that
+    until something much further away trips over it.
+    """
+    parsed = _parse(value)
+    if parsed is None:
+        raise sqlite3.IntegrityError(f"{column} is NULL but declared NOT NULL")
+    return parsed
+
+
+def _time_of_day(value: str | None) -> time | None:
+    """Parse `HH:MM`. `None` passes through; anything else is a fault.
+
+    Splatting a generator into `time()` hid the arity: three colon-separated
+    parts would have been an unrelated TypeError about `tzinfo`, a long way
+    from the malformed string that caused it.
+    """
+    if not value:
+        return None
+    parts = value.split(":")
+    if len(parts) != 2:
+        raise ValueError(f"a time of day must be HH:MM, got {value!r}")
+    hour, minute = (int(part) for part in parts)
+    return time(hour, minute)
+
+
+def _inserted(cursor: sqlite3.Cursor) -> int:
+    """The id of the row just inserted.
+
+    `lastrowid` is `int | None`, and None means the insert did not happen -
+    returning a made-up id from that would hand the caller a handle to a row
+    that does not exist.
+    """
+    if cursor.lastrowid is None:  # pragma: no cover - sqlite always sets it
+        raise sqlite3.IntegrityError("the insert reported no row id")
+    return cursor.lastrowid
+
+
 class Store:
     def __init__(self, path: Path | str) -> None:
         self.path = Path(path)
@@ -141,7 +183,7 @@ class Store:
                     _iso(next_due),
                 ),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def get(self, task_id: int) -> Task | None:
         rows = self._query("SELECT * FROM tasks WHERE id = ?", (task_id,))
@@ -151,7 +193,7 @@ class Store:
         rows = self._query("SELECT * FROM tasks WHERE name = ?", (name,))
         return self._hydrate(rows[0]) if rows else None
 
-    def list(self, state: TaskState | None = None) -> list[Task]:
+    def list(self, state: TaskState | None = None) -> builtins.list[Task]:
         if state is None:
             rows = self._query(
                 "SELECT * FROM tasks ORDER BY next_due IS NULL, next_due"
@@ -164,7 +206,7 @@ class Store:
             )
         return [self._hydrate(row) for row in rows]
 
-    def due(self, now: datetime) -> list[Task]:
+    def due(self, now: datetime) -> builtins.list[Task]:
         rows = self._query(
             "SELECT * FROM tasks WHERE state != ? AND next_due IS NOT NULL "
             "AND next_due <= ? ORDER BY next_due",
@@ -172,7 +214,7 @@ class Store:
         )
         return [self._hydrate(row) for row in rows]
 
-    def for_event(self, event: str) -> list[Task]:
+    def for_event(self, event: str) -> builtins.list[Task]:
         rows = self._query(
             "SELECT * FROM tasks WHERE event = ? AND state != ?",
             (event, TaskState.DISABLED.value),
@@ -238,7 +280,7 @@ class Store:
                     trace,
                 ),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def attempts(self, task_id: int, limit: int = 20) -> tuple[Attempt, ...]:
         rows = self._query(
@@ -249,7 +291,7 @@ class Store:
             Attempt(
                 id=int(row["id"]),
                 task_id=task_id,
-                at=_parse(row["at"]),
+                at=_required(row["at"], "at"),
                 attempt=int(row["attempt"]),
                 outcome=Outcome(row["outcome"]),
                 detail=row["detail"],
@@ -261,7 +303,7 @@ class Store:
 
     # -- internals --------------------------------------------------------
 
-    def _query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+    def _query(self, sql: str, params: tuple = ()) -> builtins.list[sqlite3.Row]:
         with self._lock:
             return self._connection.execute(sql, params).fetchall()
 
@@ -270,15 +312,14 @@ class Store:
         daily = row["daily_at"]
         schedule = Schedule(
             trigger=Trigger(row["trigger"]),
+            # Nullable by design: only a `once` schedule has a moment.
             at=_parse(row["at"]),
             every=(
                 timedelta(seconds=row["every_seconds"])
                 if row["every_seconds"]
                 else None
             ),
-            daily_at=(
-                time(*(int(part) for part in daily.split(":"))) if daily else None
-            ),
+            daily_at=_time_of_day(daily),
             event=row["event"],
         )
         return Task(
@@ -292,7 +333,7 @@ class Store:
                 attempts=int(row["retry_attempts"]),
                 backoff_seconds=row["retry_backoff"],
             ),
-            created_at=_parse(row["created_at"]),
+            created_at=_required(row["created_at"], "created_at"),
             next_due=_parse(row["next_due"]),
             last_run=_parse(row["last_run"]),
             last_outcome=(

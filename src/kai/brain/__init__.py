@@ -156,11 +156,15 @@ class Brain:
         messages - the backend does, because it splices in recalled memories.
         """
         messages = self._fit(messages)
-        if not self.supports_streaming():
+        # Bound to a local so the capability check narrows it. `supports_*` are
+        # TypeGuards over their argument, and an attribute reached through a
+        # wrapper method is not the argument.
+        adapter = self._adapter
+        if not supports_streaming(adapter):
             log.debug("%s cannot stream; emitting one fragment", self.provider)
-            yield self._adapter.complete(messages).text
+            yield adapter.complete(messages).text
             return
-        yield from self._adapter.stream(messages)
+        yield from adapter.stream(messages)
 
     def complete(
         self, messages: Sequence[Message], tools: Sequence[dict] = ()
@@ -305,12 +309,13 @@ class Brain:
         this as a plain callable, the same way it receives a summariser, and
         stays unaware that a model exists at all.
         """
-        if not self.supports_embedding():
+        adapter = self._adapter
+        if not supports_embedding(adapter):
             raise BrainError(
                 f"{self.provider} has no embedding model configured; "
                 "set KAI_BRAIN_EMBED_MODEL"
             )
-        return self._adapter.embed(texts)
+        return adapter.embed(texts)
 
     def warm(self) -> bool:
         """Get the model loaded and resident before anyone asks it anything.
@@ -318,10 +323,11 @@ class Brain:
         Returns False when the backend has nothing to preload, which is not a
         failure - `EchoAdapter` has no weights to load. Never raises.
         """
-        if not supports_warm(self._adapter):
+        adapter = self._adapter
+        if not supports_warm(adapter):
             log.debug("%s has nothing to preload", self.provider)
             return False
-        return self._adapter.warm()
+        return adapter.warm()
 
     @property
     def budget(self) -> Budget | None:

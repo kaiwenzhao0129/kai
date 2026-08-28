@@ -14,6 +14,7 @@ module's entire migration story.
 
 from __future__ import annotations
 
+import builtins
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -77,7 +78,7 @@ class Store:
                 self._connection.rollback()
                 raise DiaryError(str(exc)) from exc
 
-    def _query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+    def _query(self, sql: str, params: tuple = ()) -> builtins.list[sqlite3.Row]:
         with self._lock:
             try:
                 return self._connection.execute(sql, params).fetchall()

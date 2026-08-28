@@ -44,7 +44,7 @@ def first_due(schedule: Schedule, now: datetime | None = None) -> datetime | Non
     now = now or local_now()
     match schedule.trigger:
         case Trigger.ONCE:
-            return schedule.at
+            return schedule.moment
         case Trigger.EVERY:
             # Immediately. A task created as "every ten minutes" that waits ten
             # minutes before its first run looks broken for ten minutes.
@@ -69,12 +69,13 @@ def next_due(
         case Trigger.ONCE:
             return None  # It happened. The caller disables the task.
         case Trigger.EVERY:
-            nxt = after + schedule.every
+            interval = schedule.interval
+            nxt = after + interval
             if nxt <= now:
                 # Missed one or more. Collapse to the next future occurrence
                 # rather than replaying the backlog - see the module docstring.
-                behind = (now - nxt) // schedule.every + 1
-                nxt += schedule.every * behind
+                behind = (now - nxt) // interval + 1
+                nxt += interval * behind
             return nxt
         case Trigger.DAILY:
             return _next_daily(schedule, now)
@@ -84,9 +85,10 @@ def next_due(
 
 def _next_daily(schedule: Schedule, now: datetime) -> datetime:
     """The next local occurrence of a time of day, today or tomorrow."""
+    wanted = schedule.time_of_day
     candidate = now.replace(
-        hour=schedule.daily_at.hour,
-        minute=schedule.daily_at.minute,
+        hour=wanted.hour,
+        minute=wanted.minute,
         second=0,
         microsecond=0,
     )

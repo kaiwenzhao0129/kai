@@ -21,8 +21,12 @@ class MessageBubble(QFrame):
 
         self._label = QLabel(text)
         self._label.setWordWrap(True)
-        self._label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self._label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self._label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._label.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum
+        )
 
         inner = QVBoxLayout(self)
         inner.setContentsMargins(12, 8, 12, 8)

@@ -19,6 +19,7 @@ them - and the proposals are marked `expired` rather than silently retried.
 
 from __future__ import annotations
 
+import builtins
 import json
 import sqlite3
 import threading
@@ -86,6 +87,18 @@ def _parse(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
+def _inserted(cursor: sqlite3.Cursor) -> int:
+    """The id of the row just inserted.
+
+    `lastrowid` is `int | None`, and None means the insert did not happen -
+    returning a made-up id from that would hand the caller a handle to a row
+    that does not exist.
+    """
+    if cursor.lastrowid is None:  # pragma: no cover - sqlite always sets it
+        raise sqlite3.IntegrityError("the insert reported no row id")
+    return cursor.lastrowid
+
+
 class Store:
     def __init__(self, path: Path | str) -> None:
         self.path = Path(path)
@@ -145,7 +158,7 @@ class Store:
                 self._connection.rollback()
                 raise
 
-    def _query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+    def _query(self, sql: str, params: tuple = ()) -> builtins.list[sqlite3.Row]:
         with self._lock:
             return self._connection.execute(sql, params).fetchall()
 
@@ -159,7 +172,7 @@ class Store:
                 " trace) VALUES (?, ?, ?, ?, ?, ?)",
                 (goal, plan_id, RunStatus.RUNNING.value, stamp, stamp, trace),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def set_run_status(
         self, run_id: int, status: RunStatus, stopped: str | None = None
@@ -228,7 +241,7 @@ class Store:
                     _now(),
                 ),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def _steps(self, run_id: int) -> tuple[StepRecord, ...]:
         rows = self._query(
@@ -278,7 +291,7 @@ class Store:
                     target,
                 ),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def set_proposal_state(
         self, proposal_id: int, state: ProposalState, detail: str | None = None

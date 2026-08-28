@@ -17,6 +17,22 @@ from kai.tasks import Retry, Schedule, Task, TaskState, Trigger
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
+def _time_of_day(value: str | None) -> time | None:
+    """Parse `HH:MM`. `None` passes through; anything else is a fault.
+
+    Splatting a generator into `time()` hid the arity: three colon-separated
+    parts would have been an unrelated TypeError about `tzinfo`, a long way
+    from the malformed string that caused it.
+    """
+    if not value:
+        return None
+    parts = value.split(":")
+    if len(parts) != 2:
+        raise ValueError(f"a time of day must be HH:MM, got {value!r}")
+    hour, minute = (int(part) for part in parts)
+    return time(hour, minute)
+
+
 def _to_schema(task: Task) -> TaskResponse:
     return TaskResponse(
         id=task.id,
@@ -61,11 +77,7 @@ def _schedule_from(request: CreateTaskRequest) -> Schedule:
             if request.every_minutes is not None
             else None
         ),
-        daily_at=(
-            time(*(int(p) for p in request.daily_at.split(":")))
-            if request.daily_at
-            else None
-        ),
+        daily_at=_time_of_day(request.daily_at),
         event=request.event,
     )
 

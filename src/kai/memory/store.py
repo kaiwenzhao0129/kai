@@ -11,6 +11,7 @@ dependency-free; embeddings can come later without changing the interface.
 
 from __future__ import annotations
 
+import builtins
 import sqlite3
 import struct
 import threading
@@ -199,7 +200,7 @@ class Store:
                 self._connection.rollback()
                 raise KaiMemoryError(str(exc)) from exc
 
-    def _query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+    def _query(self, sql: str, params: tuple = ()) -> builtins.list[sqlite3.Row]:
         with self._lock:
             try:
                 return self._connection.execute(sql, params).fetchall()

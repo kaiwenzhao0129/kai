@@ -11,6 +11,7 @@ a row saying it passed yesterday tells you when it broke.
 
 from __future__ import annotations
 
+import builtins
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -55,6 +56,31 @@ def _now() -> str:
 
 def _parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+def _required(value: str | None, column: str) -> datetime:
+    """Parse a column the schema declares NOT NULL.
+
+    Separate from `_parse` because the two describe different columns. A NULL
+    here means the row is corrupt, and building an object around it hides that
+    until something much further away trips over it.
+    """
+    parsed = _parse(value)
+    if parsed is None:
+        raise sqlite3.IntegrityError(f"{column} is NULL but declared NOT NULL")
+    return parsed
+
+
+def _inserted(cursor: sqlite3.Cursor) -> int:
+    """The id of the row just inserted.
+
+    `lastrowid` is `int | None`, and None means the insert did not happen -
+    returning a made-up id from that would hand the caller a handle to a row
+    that does not exist.
+    """
+    if cursor.lastrowid is None:  # pragma: no cover - sqlite always sets it
+        raise sqlite3.IntegrityError("the insert reported no row id")
+    return cursor.lastrowid
 
 
 class Store:
@@ -115,12 +141,13 @@ class Store:
                     error,
                 ),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def generations(
         self, *, trace: str | None = None, model: str | None = None, limit: int = 100
     ) -> list[Generation]:
-        clauses, params = [], []
+        clauses: builtins.list[str] = []
+        params: builtins.list[object] = []
         if trace is not None:
             clauses.append("trace = ?")
             params.append(trace)
@@ -137,7 +164,7 @@ class Store:
         return [
             Generation(
                 id=int(row["id"]),
-                at=_parse(row["at"]),
+                at=_required(row["at"], "at"),
                 trace=row["trace"],
                 node=row["node"],
                 model=row["model"],
@@ -186,10 +213,11 @@ class Store:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (_now(), name, verdict.value, expected, observed, duration_ms),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def checks(self, *, name: str | None = None, limit: int = 100) -> list[CheckResult]:
-        where, params = ("WHERE name = ?", [name]) if name else ("", [])
+        where = "WHERE name = ?" if name else ""
+        params: builtins.list[object] = [name] if name else []
         params.append(limit)
         with self._lock:
             rows = self._connection.execute(
@@ -238,7 +266,7 @@ class Store:
     def _to_check(row: sqlite3.Row) -> CheckResult:
         return CheckResult(
             id=int(row["id"]),
-            at=_parse(row["at"]),
+            at=_required(row["at"], "at"),
             name=row["name"],
             verdict=Verdict(row["verdict"]),
             expected=row["expected"],

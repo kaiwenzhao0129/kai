@@ -113,13 +113,51 @@ until something proves otherwise.
 
 Named honestly, so it is a decision rather than a surprise:
 
-- **No CI.** Tests and lint run only when someone remembers. A GitHub Actions
-  workflow running `pytest` and `ruff` is a small, obvious next step.
-- **No type checking.** Annotations are present but nothing verifies them; mypy
-  or pyright is not wired up.
-- **`Config` is flat.** It holds four keys. Once modules add their own, it should
-  probably become nested sections rather than one growing dataclass.
-- **Stub packages are near-identical.** If they drift, the shared shape
-  (`NAME`, `SPEC`, `not_ready()`) is an informal convention, not an enforced one.
+- ~~**No CI.**~~ Resolved. `.github/workflows/ci.yml` runs `ruff check`,
+  `ruff format --check`, `mypy` and `pytest` on 3.12 and 3.13, plus a headless
+  Qt job. All four are separate steps because they fail independently.
+- ~~**No type checking.**~~ Resolved, and it paid for itself immediately — see
+  below.
+- ~~**`Config` is flat.**~~ Resolved. It is nested sections now, one per module.
+- ~~**Stub packages are near-identical.**~~ Moot. Only `vision` is still a stub.
 - **The dev VM has no `python3-venv`.** The venv here was bootstrapped by hand.
   Installing `python3-venv` and `python3-pip` would make setup a one-liner.
+
+## What type checking found
+
+Worth recording, because "the annotations were already there" is the argument
+for not bothering.
+
+**Two protocols required members their own docstrings called optional.**
+`Adapter` declared `stream`, `embed` and `warm` while documenting that "an
+adapter that cannot stream should not define this" — so `EchoAdapter` had never
+structurally matched `Adapter` at all, and the `supports_*` helpers existed
+precisely because somebody knew. `Tool` acquired the same flaw a fortnight later
+when `target` was added for conflicting-write detection: every READ tool
+silently stopped matching. Both are now split into a required surface and
+separate optional protocols, and the `supports_*` helpers are `TypeGuard`s so a
+caller that asks the question may use the answer.
+
+**A protocol attribute is mutable, and mutable means invariant.** `Tool`
+declared `parameters: tuple[Parameter, ...]`; a tool with one parameter has type
+`tuple[Parameter]`, which is not the same type. They are read-only properties
+now, which is also what they should always have been — nothing reassigns a
+tool's description of itself.
+
+**`list` was shadowed in every class with a `list()` method.** `-> list[Node]`
+inside `Registry` resolved to the method, not the builtin. Harmless at runtime,
+meaningless to a reader, and now written `builtins.list[Node]`.
+
+**Invariants living in constructors are invisible.** `Schedule.__post_init__`
+guarantees that an `every` schedule has an interval, so every use was written as
+if it might be `None` while knowing it could not be. They are accessors now, and
+the guarantee sits where the reader is.
+
+**NULL handling was assumed rather than stated.** `int(cursor.lastrowid)` where
+`None` means the insert did not happen; NOT NULL columns parsed through a helper
+that admits `None`. Both are explicit, and making them explicit immediately
+caught two columns that really are nullable and had been converted by mistake.
+
+It is deliberately not `--strict`. Kai is built on injected callables, and
+`disallow_untyped_defs` on those boundaries would demand a Protocol per callback
+for no benefit.

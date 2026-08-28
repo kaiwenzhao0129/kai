@@ -8,14 +8,24 @@ protocol, never on a concrete adapter.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeGuard, runtime_checkable
 
 from kai.brain.messages import Completion, Message
 
 
 @runtime_checkable
 class Adapter(Protocol):
-    """Structural interface — implementations need not inherit from this."""
+    """The surface every backend must have.
+
+    Deliberately small. `stream`, `embed` and `warm` are *optional* - the
+    docstrings said so from the start, and declaring them here contradicted
+    that: a protocol member is required, so an adapter without `embed` did not
+    structurally match `Adapter` at all. The type checker found the
+    contradiction; `EchoAdapter` had been failing it silently.
+
+    They are separate protocols below, which is what the `supports_*` helpers
+    were always testing for.
+    """
 
     name: str
     model: str
@@ -39,30 +49,39 @@ class Adapter(Protocol):
         """Model names the backend can serve."""
         ...
 
+
+@runtime_checkable
+class Streaming(Protocol):
+    """An adapter that can yield fragments as they are generated."""
+
     def stream(self, messages: Sequence[Message]) -> Iterator[str]:
         """Yield text fragments as they are generated.
 
-        Optional. An adapter that cannot stream should not define this; callers
-        detect absence with `supports_streaming()` and fall back to `complete()`.
         Raises the same errors as `complete()`.
         """
         ...
 
+
+@runtime_checkable
+class Embedding(Protocol):
+    """An adapter that can turn text into vectors."""
+
+    embed_model: str | None
+
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """Turn text into vectors, one per input.
 
-        Optional, and only meaningful on a backend that serves an embedding
-        model. Callers detect absence with `supports_embedding()`. Raises the
-        same errors as `complete()`.
+        Raises the same errors as `complete()`.
         """
         ...
 
+
+@runtime_checkable
+class Warmable(Protocol):
+    """An adapter where being ready costs something worth paying in advance."""
+
     def warm(self) -> bool:
         """Get the model ready to answer, and report whether it worked.
-
-        Optional, and meaningful only for a backend where readiness costs
-        something — loading weights across a slow link, typically. An adapter
-        with nothing to prepare should not define it.
 
         Must never raise: a backend that cannot be warmed is a slower first
         answer, not a failure worth stopping a startup for.
@@ -70,22 +89,26 @@ class Adapter(Protocol):
         ...
 
 
-def supports_streaming(adapter: object) -> bool:
+def supports_streaming(adapter: object) -> TypeGuard[Streaming]:
     """Whether an adapter implements real streaming.
 
-    Checked explicitly rather than with `hasattr`, because `Protocol` members
-    are visible on any structural match and would make every adapter look
-    streamable.
+    A `TypeGuard`, so a caller that has asked the question may then use the
+    answer: the whole point of these helpers is that the optional half of the
+    interface is reached only after checking for it, and the return type is
+    what tells a checker the check happened.
+
+    Checked with `getattr` rather than `isinstance`, because a `runtime_checkable`
+    protocol matches on method *names* and would call almost anything streamable.
     """
     return callable(getattr(adapter, "stream", None))
 
 
-def supports_warm(adapter: object) -> bool:
+def supports_warm(adapter: object) -> TypeGuard[Warmable]:
     """Whether an adapter has anything to preload. Same check, same reason."""
     return callable(getattr(adapter, "warm", None))
 
 
-def supports_embedding(adapter: object) -> bool:
+def supports_embedding(adapter: object) -> TypeGuard[Embedding]:
     """Whether an adapter can embed text *and* has been told which model to use.
 
     Two conditions rather than one: an adapter can implement `embed` and still

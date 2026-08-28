@@ -24,10 +24,14 @@ __all__ = [
 
 
 def builtin_tools(config: ToolsConfig) -> tuple[Tool, ...]:
-    return (
+    # Annotated rather than returned directly: each of these satisfies `Tool`,
+    # but mypy infers a heterogeneous fixed-length tuple and will not widen the
+    # element type on its own.
+    tools: tuple[Tool, ...] = (
         SystemStatus(),
         DiskUsage(),
         ListDirectory(config.allowed_paths),
         ReadFile(config.allowed_paths),
         WriteFile(config.allowed_paths),
     )
+    return tools

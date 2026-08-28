@@ -26,6 +26,7 @@ Specification: `specs/07-planner.md`
 
 from __future__ import annotations
 
+import builtins
 import re
 from collections.abc import Callable
 
@@ -148,7 +149,7 @@ class Planner:
 
     def list(
         self, *, status: PlanStatus | None = PlanStatus.ACTIVE, limit: int = 20
-    ) -> list[Plan]:
+    ) -> builtins.list[Plan]:
         return self._store.list_plans(status, limit)
 
     # -- advancing --------------------------------------------------------
