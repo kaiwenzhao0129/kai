@@ -122,6 +122,12 @@ class AgentOutcome:
     messages: list[Message]
     executed: list[dict[str, Any]] = field(default_factory=list)
     """Read-only tools that ran, with their output."""
+    withheld: tuple[str, ...] = ()
+    """Tools that exist and were not offered this turn.
+
+    Reported rather than silent: a model that was never told a tool exists does
+    not try to use it, and nothing else would show that selection was the
+    reason Kai did not do something."""
     pending: dict[str, Any] | None = None
     """A tool the model asked for that needs a human. The loop stopped here."""
     proposals: list[Proposal] = field(default_factory=list)
@@ -176,14 +182,26 @@ def run(
     messages: Sequence[Message],
     max_iterations: int = MAX_ITERATIONS,
     write_policy: WritePolicy = WritePolicy.STOP,
+    select_for: str | None = None,
 ) -> AgentOutcome:
     """Let the model use read-only tools, then answer.
 
     Under `WritePolicy.COLLECT` the loop also gathers the writes the model asked
     for, without running any of them. See the module docstring.
+
+    `select_for` is the text to choose tools against. This is where offering
+    every schema costs most - they are re-sent on every iteration of the loop,
+    not once per request - so a run of five steps pays for the full registry
+    twenty times over. Left `None`, everything is offered, which is what every
+    caller did before Module 14.
     """
     conversation = list(messages)
     schemas = tool_schemas(tools)
+    withheld: tuple[str, ...] = ()
+    if select_for is not None:
+        from kai.backend.context import ContextBuilder
+
+        schemas, withheld = ContextBuilder().select_tools(select_for, schemas)
     executed: list[dict[str, Any]] = []
     proposals: list[Proposal] = []
     seen: set[tuple] = set()
@@ -197,6 +215,7 @@ def run(
                 messages=conversation,
                 executed=executed,
                 proposals=proposals,
+                withheld=withheld,
             )
 
         for call in completion.tool_calls:
@@ -226,6 +245,7 @@ def run(
                         messages=conversation,
                         executed=executed,
                         proposals=proposals,
+                        withheld=withheld,
                         pending={
                             "tool": call.name,
                             "arguments": dict(call.arguments),
@@ -276,6 +296,7 @@ def run(
                     messages=conversation,
                     executed=executed,
                     proposals=proposals,
+                    withheld=withheld,
                     stopped="repeated_call",
                 )
             seen.add(key)
@@ -303,6 +324,7 @@ def run(
         messages=conversation,
         executed=executed,
         proposals=proposals,
+        withheld=withheld,
         stopped="max_iterations",
     )
 

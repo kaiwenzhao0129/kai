@@ -59,6 +59,7 @@ Prioritize long-term maintainability over quick solutions.
 | 11 | [Distributed Runtime](11-nodes.md) | 1 |
 | 12 | [Intelligent Model Router](12-router.md) | 1, 11 |
 | 13 | [Agent Orchestrator](13-orchestrator.md) | 1, 6, 7 |
+| 14 | [Context & Memory Intelligence](14-context.md) | 5, 13, 15, 16 |
 | 15 | [Knowledge System](15-knowledge.md) | 5 |
 | 16 | [Skills](16-skills.md) | 6, 17, 19 |
 | 17 | [Automation & Task Engine](17-tasks.md) | 13, 19, 20 |

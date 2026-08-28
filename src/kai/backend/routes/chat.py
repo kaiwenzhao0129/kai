@@ -15,6 +15,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from kai.backend import agent
+from kai.backend import context as context_builder
 from kai.backend import mood as mood_marker
 from kai.backend.deps import (
     BrainDep,
@@ -23,6 +24,8 @@ from kai.backend.deps import (
     KnowledgeDep,
     MemoryDep,
     PersonalityDep,
+    PlannerDep,
+    RunsDep,
     ToolsDep,
 )
 from kai.backend.device import Device
@@ -38,29 +41,13 @@ from kai.personality import Personality
 
 log = get_logger(__name__)
 
-HISTORY_TURNS = 20
+HISTORY_TURNS = context_builder.HISTORY_TURNS
 """How much of a conversation is replayed to the model.
 
 A turn count, which is a cheap first bound and not the real one: twenty long
 turns can still exceed the context window. The window itself is enforced by the
-brain, which measures the assembled prompt and drops the oldest turns if it does
-not fit (`kai/brain/budget.py`). This number decides how much history is worth
-*reading from the database*; the brain decides how much of it fits."""
-
-RECALL_LIMIT = 5
-
-MEMORY_PREAMBLE = (
-    "Things you remember about this user. Use them when relevant; do not "
-    "mention this list.\n"
-)
-
-KNOWLEDGE_PREAMBLE = (
-    "What you know about the things mentioned, as facts rather than recollections:\n"
-)
-"""Kept apart from the memory preamble because the two are different kinds of
-claim. A memory is something that was said; a relation is something Kai holds to
-be true and can name a source for. Blurring them invites the model to treat a
-remembered offhand remark as an established fact."""
+brain (`kai/brain/budget.py`). This decides how much history is worth *reading
+from the database*; the brain decides how much of it fits."""
 
 
 def _prepare(
@@ -70,12 +57,15 @@ def _prepare(
     personality: Personality | None = None,
     want_mood: bool = False,
     knowledge: Knowledge | None = None,
+    runs=None,
+    planner=None,
 ) -> tuple[list[Message], int]:
     """Assemble the messages for a request, and report memories recalled.
 
-    This is the backend earning its name: it joins memory and brain, neither of
-    which may import the other. All the composition lives here so `/chat` and
-    `/chat/stream` cannot drift apart.
+    Thin now: the assembly itself is `backend/context.py`, so a scheduled task
+    or a run step gets the same context this route does. What is left here is
+    the part that is genuinely about an HTTP request - reconciling
+    `conversation_id` against a client-supplied history.
     """
     if request.conversation_id is not None:
         if request.history:
@@ -91,32 +81,19 @@ def _prepare(
     else:
         history = [Message(role=t.role, content=t.content) for t in request.history]
 
-    recalled = 0
-    context = None
+    builder = context_builder.ContextBuilder(
+        memory=memory if request.recall else None,
+        knowledge=knowledge if request.recall else None,
+        runs=runs,
+        planner=planner,
+    )
+    # Deliberately not folded into the system prompt: recall varies per
+    # question, and anything that varies must sit behind everything stable or
+    # it invalidates the server's KV cache every turn. See
+    # Brain.build_messages().
+    context, recalled = builder.recall(request.prompt)
+
     system = request.system
-    if request.recall:
-        records = memory.context_for(request.prompt, limit=RECALL_LIMIT)
-        recalled = len(records)
-        if records:
-            remembered = "\n".join(f"- ({r.kind.value}) {r.content}" for r in records)
-            # Deliberately not folded into the system prompt: recall varies per
-            # question, and anything that varies must sit behind everything
-            # stable or it invalidates the server's KV cache every turn. See
-            # Brain.build_messages().
-            context = f"{MEMORY_PREAMBLE}{remembered}"
-
-        # Structure, after sentences. Memory answers "what did I say about X";
-        # knowledge answers "what is X and what is it part of", and a model
-        # given both can tell that the gaming PC in a sentence is the machine
-        # with the RX 9070 XT in it. Appended to the same block for the same
-        # cache reason: everything that varies per question sits together,
-        # behind everything stable.
-        if knowledge is not None:
-            known = knowledge.context_for(request.prompt)
-            if known:
-                block = f"{KNOWLEDGE_PREAMBLE}{known}"
-                context = f"{context}\n\n{block}" if context else block
-
     if system is None:
         system = _base_prompt(brain, personality)
     if want_mood:
@@ -169,6 +146,8 @@ def chat(
     device: DeviceDep,
     config: ConfigDep,
     knowledge: KnowledgeDep,
+    runs: RunsDep,
+    planner: PlannerDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -178,7 +157,14 @@ def chat(
     conversation does.
     """
     messages, recalled = _prepare(
-        request, brain, memory, personality, config.backend.mood, knowledge
+        request,
+        brain,
+        memory,
+        personality,
+        config.backend.mood,
+        knowledge,
+        runs,
+        planner,
     )
 
     used: list[dict] = []
@@ -254,6 +240,8 @@ def _stream_events(
     personality: Personality | None = None,
     want_mood: bool = False,
     knowledge: Knowledge | None = None,
+    runs=None,
+    planner=None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -265,7 +253,7 @@ def _stream_events(
     stripper = mood_marker.Stripper() if want_mood else None
     try:
         messages, recalled = _prepare(
-            request, brain, memory, personality, want_mood, knowledge
+            request, brain, memory, personality, want_mood, knowledge, runs, planner
         )
         yield _sse("start", {"recalled": recalled})
         # Held across the whole generation, and released even if the client
@@ -342,6 +330,8 @@ def chat_stream(
     device: DeviceDep,
     config: ConfigDep,
     knowledge: KnowledgeDep,
+    runs: RunsDep,
+    planner: PlannerDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -357,6 +347,8 @@ def chat_stream(
             personality,
             config.backend.mood,
             knowledge,
+            runs,
+            planner,
         ),
         media_type="text/event-stream",
         headers={
