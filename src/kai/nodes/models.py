@@ -83,7 +83,7 @@ class Model:
     loaded: bool | None = None
     """Whether it is resident. `None` when the runtime does not say.
 
-    Worth knowing because loading a 9.5 GB model over PCIe x2 costs ~50 s
+    Worth knowing because loading a 9.5 GB model costs ~7 s
     (`specs/model-stack.md`), which dwarfs any routing decision made above it.
     """
 

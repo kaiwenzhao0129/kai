@@ -6,12 +6,12 @@ means adding a function here and a line in `PROBES`.
 
 ## Why the timeout is short and separate
 
-`BrainConfig.timeout` defaults to 120 s, which is right for generation - a cold
-9.5 GB model takes ~50 s to load before it says anything. It is completely wrong
-for a health check. A probe exists to answer "is this thing there", and a
-question that takes two minutes to answer "no" is useless to a caller deciding
-where to send work. Two seconds is generous for a listing endpoint on a machine
-that is actually up.
+`BrainConfig.timeout` defaults to 120 s, which is right for generation - a long
+answer takes as long as it takes, and a cold model spends ~7 s loading before it
+says anything at all. It is completely wrong for a health check. A probe exists
+to answer "is this thing there", and a question that takes two minutes to answer
+"no" is useless to a caller deciding where to send work. Two seconds is generous
+for a listing endpoint on a machine that is actually up.
 """
 
 from __future__ import annotations

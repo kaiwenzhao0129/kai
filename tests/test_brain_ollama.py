@@ -274,7 +274,7 @@ def test_no_generation_config_sends_no_options() -> None:
 
 def test_keep_alive_is_sent_with_every_request() -> None:
     """Residency is worth more than every sampling knob combined: reloading
-    9.5 GB across PCIe x2 costs about 50 s."""
+    9.5 GB costs about 7 s, measured - long enough to be worth avoiding."""
     seen, transport = _recording()
     adapter = OllamaAdapter(
         model="m",

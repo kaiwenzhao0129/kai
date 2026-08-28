@@ -22,9 +22,22 @@ Re-verified 2026-08-25: container `ollama` (image `ollama/ollama`) up, listening
 on `127.0.0.1:11434`, serving `qwen3:14b` and `embeddinggemma:latest`, with
 `llama-server` holding **10210 MiB** of VRAM — the model is resident, as intended.
 
-The one number that shapes design: the eGPU is on **PCIe 4.0 x2**, so loading a
-9.5 GB model takes ~50 s. Keep the model resident; do not design anything that
-loads models on demand.
+The one number that shapes design: loading `qwen3:14b` takes **~7 s**, sustaining
+about 2.4 GB/s over the eGPU link. Keep the model resident anyway — seven
+seconds of silence before the first word of an answer is still the difference
+between a conversation and a form submission — but the link is not the reason.
+
+A previous version of this file said ~50 s and blamed PCIe 4.0 x2. Both halves
+were wrong. Measured 2026-08-28: 6.6 s, confirmed independently at 6.5 s. The
+old figure works out to ~190 MB/s, which is spinning-disk speed and consistent
+with the models having lived on the HDD when it was taken; they are on the NVMe
+now. And x2 is not a downgrade here: USB4 can only tunnel ~3.4-4 GB/s to PCIe,
+so a x4 link would carry no more (`CLAUDE.md`).
+
+**What that changes.** "Do not design anything that loads models on demand" was
+this file's rule and it no longer follows. A 7 s swap is a real cost and not a
+prohibitive one, which is what makes Module 12 routing between two models on one
+node worth considering rather than dismissing.
 
 ## Where Kai runs
 
@@ -47,7 +60,7 @@ RAM, MS-01 workstation"*. Measured on the box, 2026-08-21 and re-verified
 
 | | Assumed | **Actual** |
 |---|---|---|
-| GPU | 3080 10 GB, maybe 12 | **RTX 3080 12 GB** (driver 595.84, eGPU, PCIe 4.0 x2) |
+| GPU | 3080 10 GB, maybe 12 | **RTX 3080 12 GB** (driver 595.84, eGPU over USB4, gen 4 x2 = 3.94 GB/s) |
 | RAM | 64 GB | **32 GB** (30 GiB usable) |
 | CPU | — | **i5-12600H**, 16 threads |
 | Disks | — | 931.5 GB NVMe + 1.8 TB `sda` + 2.7 TB `sdb` |

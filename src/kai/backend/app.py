@@ -73,8 +73,8 @@ def _start_up(brain: Brain, memory: Memory) -> None:
     Two jobs, both of which the backend is better off doing before anyone asks
     it anything, and neither of which it should wait for:
 
-    **Loading the model.** About 7 seconds of PCIe x2 transfer on this host,
-    and there is no version of paying it that is free - only a choice about who
+    **Loading the model.** About 7 seconds on this host, measured, and there is
+    no version of paying it that is free - only a choice about who
     waits, this thread or the person asking the first question. Doing it in the
     lifespan directly would hold `/health` down for the duration, which is long
     enough for a supervisor to conclude the service had failed to start.

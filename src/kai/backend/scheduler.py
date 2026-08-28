@@ -297,6 +297,15 @@ def build_context(app_state: Any) -> Context:
     return Context(parts)
 
 
+FIRST_RUN_DELAY_SECONDS = 60.0
+"""How long after startup the first self-check waits.
+
+Long enough that it measures a running system rather than a starting one - the
+model loads in ~7 s and the nodes are probed on demand - and short enough that a
+backend which came up with no brain says so within the minute rather than within
+the interval.
+"""
+
 SELF_CHECK_TASK = "self-check"
 """The name Kai's own health task is registered under.
 
@@ -341,17 +350,21 @@ def ensure_self_check(tasks: Tasks, every_minutes: float) -> Task | None:
     )
 
     # Not immediately, which is what an interval task normally does. A health
-    # check that runs during startup measures a system that is still starting:
-    # the model has not been loaded, the nodes have not been probed, and a cold
-    # 9.5 GB model takes ~50 s to answer its first question
-    # (`specs/model-stack.md`). Recording FAIL on every boot is exactly the
-    # habit that teaches people to ignore red.
+    # check running during startup measures a system that is still starting,
+    # and a boot-time FAIL on every restart is the habit that teaches people to
+    # ignore red.
     #
-    # `POST /tasks/self-check/run` is there for anyone who wants it now.
-    task = tasks.defer(task.id, every_minutes * 60)
+    # A minute, not a full interval. The first version deferred by the whole
+    # interval on the strength of a "~50 s to load a cold model" figure that
+    # turned out to be wrong - it is ~7 s, measured twice. Waiting half an hour
+    # for the first health signal was buying safety at a price that was never
+    # real.
+    #
+    # `POST /tasks/{id}/run` is there for anyone who wants it sooner.
+    task = tasks.defer(task.id, FIRST_RUN_DELAY_SECONDS)
     log.info(
-        "self-check scheduled every %g minutes, first run in %g",
+        "self-check scheduled every %g minutes, first run in %gs",
         every_minutes,
-        every_minutes,
+        FIRST_RUN_DELAY_SECONDS,
     )
     return task

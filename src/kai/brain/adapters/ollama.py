@@ -127,7 +127,7 @@ class OllamaAdapter:
 
     Note on model loading: on a machine where the GPU sits behind a narrow PCIe
     link, the first request after the model is evicted pays a large load cost
-    (about 50 s for a 9.5 GB model at PCIe x2). That is why `timeout` defaults
+    (about 7 s for a 9.5 GB model, measured). That is why `timeout` defaults
     generously and why the server should be configured to keep models resident.
     """
 
@@ -323,8 +323,8 @@ class OllamaAdapter:
         """Load the model into VRAM without generating anything.
 
         Ollama loads on demand, so the first question after a restart pays the
-        full load cost - about 50 s here, across a PCIe x2 link. This is the
-        documented way to pay it deliberately: `/api/chat` with no messages
+        full load cost - about 7 s here, measured. This is the documented way
+        to pay it deliberately: `/api/chat` with no messages
         loads the model and returns.
 
         Never raises. A failed preload is a slow first answer, not a broken
@@ -338,8 +338,8 @@ class OllamaAdapter:
         if self.options:
             # Load with the window Kai will actually use. Ollama reloads the
             # model when num_ctx changes, so preloading at a different size
-            # would pay the 50 s twice and leave the second one in the user's
-            # first request anyway.
+            # would pay the load cost twice and leave the second one in the
+            # user's first request anyway.
             payload["options"] = dict(self.options)
 
         started = time.monotonic()
