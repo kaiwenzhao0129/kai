@@ -89,6 +89,14 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class KnowledgeError(KaiError):
+    """The knowledge graph could not be read or written."""
+
+
+class EntityNotFoundError(KnowledgeError):
+    """No entity with that id."""
+
+
 class SkillError(KaiError):
     """A skill could not be read, loaded, or trusted."""
 
