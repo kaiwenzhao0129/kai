@@ -137,22 +137,41 @@ than by convention.
 **Local AI.** Ollama runs as a Docker container using the pre-existing `nvidia`
 runtime — no host packages, no sudo, removable with `docker rm -f ollama`.
 
-- bound to `127.0.0.1:11434` only, never the LAN
-- models on `/srv/ai/models/ollama` (the 1.8 TB disk), not the NVMe
+- bound to `127.0.0.1:11434` only, never the LAN. The container sets
+  `OLLAMA_HOST=0.0.0.0`, but Docker publishes the port to loopback only, so the
+  effective binding is what this line says
+- models on `/var/lib/ollama-models`, bind-mounted to `/root/.ollama` — **on the
+  NVMe**, which is where they should be and where they already are
 - `--restart unless-stopped`, so it survives reboot
-- `OLLAMA_KEEP_ALIVE=1h`
-- `qwen3:14b` (9.3 GB) pulled and verified
+- `OLLAMA_KEEP_ALIVE=-1` (resident indefinitely), `OLLAMA_FLASH_ATTENTION=1`,
+  `OLLAMA_KV_CACHE_TYPE=q8_0`
+- `qwen3:14b` (9.3 GB) pulled and verified; resident at 16384 context
 
-**Measured performance.** Warm generation **75.6 tok/s**, 100% GPU, 9.5 GB VRAM
-of 11.6 GB.
+**Measured performance.** Warm generation **75.6 tok/s**, 100% GPU. Resident at
+16384 context, `qwen3:14b` holds **10.2 GB of 12 GB** VRAM.
 
-**The eGPU runs at PCIe 4.0 x2, not x16.** This is the single most important
-performance fact about this machine. Inference is unaffected because it happens
-on-GPU, but *loading* a 9.5 GB model across two lanes takes ~50 s. A cold
-request therefore measures ~2.5 tok/s end-to-end while a warm one measures 75.
-Hence the long keep-alive: pay the load cost once, not per conversation.
+**The eGPU link, measured 2026-08-28.** The enclosure is an ADT-Link UT3G
+(ASMedia ASM2464PD) on **USB4, not Thunderbolt 4**. The USB4 link itself runs at
+full spec — 2 lanes x 20 Gb/s each way, **40 Gb/s**, per
+`/sys/bus/thunderbolt/devices/0-1`. Nothing there is degraded.
 
-Tradeoff worth knowing: a resident model holds ~9.5 GB of VRAM, and this machine
+PCIe negotiates **gen 4 x2 = 3.94 GB/s**, and that is correct rather than a
+fault: USB4 can only tunnel roughly 3.4-4 GB/s to PCIe, so a x4 link would carry
+no more. A Thunderbolt 3 dock reaching the same speed reports it as gen3 x4 —
+the same 3.94 GB/s with twice the lanes, because gen3 is half the per-lane rate.
+So "x2" here is not the downgrade from "x4" it looks like. At idle the GPU
+downtrains to gen 1 and returns to gen 4 under load; read the link *while*
+something is moving data or the number is meaningless.
+
+**Loading a model takes ~7 s, not ~50 s.** Measured 2026-08-28: 6.6 s to load
+`qwen3:14b` at 16384 context, sustaining **~2.4 GB/s** inbound (peak 2,507 MB/s,
+about 63% of theoretical — normal for USB4 PCIe tunnelling). The previous ~50 s
+figure works out to ~190 MB/s, which is spinning-disk speed and consistent with
+the models having lived on a HDD when it was taken; they are on the NVMe now.
+**The link was never the bottleneck.** The long keep-alive is still worth having,
+but it buys about seven seconds, not fifty.
+
+Tradeoff worth knowing: a resident model holds ~10.2 GB of VRAM, and this machine
 also runs Sunshine for game streaming. Lower `OLLAMA_KEEP_ALIVE` if the GPU is
 wanted for games.
 
@@ -165,13 +184,27 @@ trust this table; it is a snapshot, not a contract.
 
 | Device | Size | FS | Mount | State |
 |---|---|---|---|---|
-| `nvme0n1p2` | 930 GB | ext4 | `/` | 78 GB used, 792 GB free (9%) |
-| `nvme0n1p1` | 1 GB | vfat | `/boot/efi` | — |
-| `sda` (OOS2000G) | 1.8 TB | ext4 | `/srv/ai` | in fstab (`nofail`), effectively empty (56 KB) |
-| `sdb` (HUS724030ALS641) | 2.7 TB | ext4 | **not mounted** | not in fstab; contents unknown |
+Re-checked 2026-08-28. **The device letters swapped since the first survey**, so
+identify these by UUID and not by `sd?`:
 
-`/srv/ai` already has an intended layout: `cache/`, `datasets/`, `embeddings/`,
-plus older `Archive/`, `Concerts/`, `Music/` directories that are empty.
+| Device | Size | UUID prefix | Mount | State |
+|---|---|---|---|---|
+| `nvme0n1p2` | 930 GB | — | `/` | 123 GB used, 746 GB free (15%) |
+| `nvme0n1p1` | 1 GB | — | `/boot/efi` | — |
+| `sdb` (OOS2000G) | 1.8 TB | `c6b3cf71` | `/srv/ai` in fstab | **not mounted** |
+| `sda` (HUS724030ALS641) | 2.7 TB | `f81ed801` | — | not mounted; Jellyfin's disk |
+
+**`/srv/ai` is not a mount point.** The fstab entry names UUID `c6b3cf71` (the
+1.8 TB disk) with `nofail`, and it is not mounting — `nofail` is doing its job of
+hiding that at boot. So `/srv/ai` is an ordinary directory on the root NVMe
+holding 40 KB: a leftover `models/` tree from before Ollama moved to
+`/var/lib/ollama-models`.
+
+**This is a trap, not a curiosity.** The host `.env` puts `KAI_DATA_DIR` at
+`/srv/ai/kai`, so Kai's runtime data is currently landing on the NVMe. If that
+mount is ever repaired, the disk mounts *over* the directory and Kai's data
+silently disappears behind it. Decide which disk Kai's data lives on before
+fixing the mount, not after.
 
 **Compute** — i5-12600H, 16 threads, 30 GiB RAM. RTX 3080 12 GB on driver 595.84.
 No CUDA toolkit installed (`nvcc` absent, zero cuda/cudnn packages) — but that is
@@ -199,8 +232,10 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
 - **The host is on Wi-Fi, not ethernet.** For an always-on runtime intended to
   serve models to other machines, this is a reliability and throughput question
   that has not been considered.
-- **Docker data lives on `/`** (the 930 GB NVMe), not on either bulk disk. Model
-  images are large; this will need a decision before step 9.
+- **Docker data and the Ollama models both live on `/`** (the 930 GB NVMe), not
+  on either bulk disk. This is now the intended arrangement, not an accident —
+  the NVMe is the fast disk and models belong there. 746 GB free, so there is
+  room. Revisit only if that runs short.
 - **Backups are explicitly declined** (owner decision, 2026-08-21). Git covers
   code only; models, databases, secrets and runtime state are gitignored and
   unprotected, and that is accepted. The consequence to be aware of: Kai's
