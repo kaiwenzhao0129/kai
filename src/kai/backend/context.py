@@ -1,0 +1,307 @@
+"""Deciding what goes in front of the model for this particular question.
+
+Kai now knows a great deal - conversation turns, distilled memories, a knowledge
+graph, unfinished runs, active plans, and a tool registry a skill can extend.
+None of that is useful if all of it arrives on every request. This is the thing
+that chooses.
+
+It lives in the backend for the reason `agent.py` does: assembling context needs
+memory, knowledge, the planner and the orchestrator at once, and no module may
+import another's dependencies. It was previously `_prepare()` inside the chat
+route, which meant a scheduled task or a run step got none of it.
+
+## Order is not cosmetic
+
+Everything that varies per question sits **behind** everything stable. The
+system prompt and the personality are identical turn after turn, so a server
+that caches prompt prefixes can skip re-evaluating them; slipping today's recall
+in front invalidates that cache on every single turn. `Brain.build_messages`
+documents the mechanism, and this is the module that has to respect it.
+
+## What withholding a tool must not look like
+
+A model that asks for a tool it was not offered gets an error it can act on. A
+model never told the tool exists simply does not try, and there is no signal
+anywhere that it would have. That asymmetry is why selection here is
+conservative by construction rather than clever: under a threshold nothing is
+withheld at all, and anything dropped is logged.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from kai.logging import get_logger
+
+log = get_logger(__name__)
+
+HISTORY_TURNS = 20
+RECALL_LIMIT = 5
+
+MEMORY_PREAMBLE = (
+    "Things you remember about this user. Use them when relevant; do not "
+    "mention this list.\n"
+)
+
+KNOWLEDGE_PREAMBLE = (
+    "What you know about the things mentioned, as facts rather than recollections:\n"
+)
+"""Kept apart from the memory preamble because the two are different kinds of
+claim. A memory is something that was said; a relation is something Kai holds to
+be true and can name a source for."""
+
+WORKING_PREAMBLE = "What you are in the middle of:\n"
+"""The third kind. Not what was said and not what is true, but what is
+*unfinished* - and the only one of the three with something waiting on the
+user."""
+
+MIN_TOOLS_TO_SELECT = 8
+"""Below this, every tool is offered and selection does nothing.
+
+The built-ins are five, and choosing among five saves a couple of hundred tokens
+while introducing a way for Kai to be unable to do something it can do. Once a
+skill or two is loaded the count grows and the arithmetic changes: measured
+against qwen3:14b, tool schemas cost about 415 tokens for five, on every turn of
+every agent loop, whether or not the question is about files."""
+
+MAX_TOOLS = 12
+"""The most that are ever offered at once, once selection is active."""
+
+_WORDS = re.compile(r"[a-z0-9]+")
+
+STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "can",
+        "do",
+        "for",
+        "from",
+        "get",
+        "how",
+        "if",
+        "in",
+        "is",
+        "it",
+        "its",
+        "me",
+        "my",
+        "of",
+        "on",
+        "or",
+        "please",
+        "that",
+        "the",
+        "then",
+        "there",
+        "this",
+        "to",
+        "use",
+        "want",
+        "was",
+        "what",
+        "when",
+        "where",
+        "which",
+        "will",
+        "with",
+        "you",
+        "your",
+    }
+)
+
+
+def _stem(word: str) -> str:
+    """Crude singular form, applied to both sides of every comparison.
+
+    `files` and `file` must match: without this, "summarise the files in my
+    notes directory" does not select `read_file`, which is the exact flow the
+    orchestrator runs. Over-stemming is harmless because it is symmetric -
+    `status` becomes `statu` on both sides and still matches itself. Getting it
+    *wrong* the same way twice costs nothing; getting it right only sometimes
+    would.
+    """
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _terms(text: str) -> set[str]:
+    return {
+        _stem(word)
+        for word in _WORDS.findall(text.lower())
+        if word not in STOPWORDS and len(word) > 2
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class Assembled:
+    """A prompt's worth of context, and what went into it."""
+
+    system: str
+    context: str | None
+    history: list[Any] = field(default_factory=list)
+    recalled: int = 0
+    tools: list[dict[str, Any]] = field(default_factory=list)
+    withheld: tuple[str, ...] = ()
+    """Tools that exist and were not offered. Reported so a caller can say why
+    Kai did not do something, rather than leaving it a mystery."""
+
+
+class ContextBuilder:
+    """Assembles what the model sees. Owns nothing; reads everything."""
+
+    def __init__(
+        self,
+        *,
+        memory=None,
+        knowledge=None,
+        runs=None,
+        planner=None,
+        history_turns: int = HISTORY_TURNS,
+        recall_limit: int = RECALL_LIMIT,
+        min_tools_to_select: int = MIN_TOOLS_TO_SELECT,
+        max_tools: int = MAX_TOOLS,
+    ) -> None:
+        self._memory = memory
+        self._knowledge = knowledge
+        self._runs = runs
+        self._planner = planner
+        self._history_turns = history_turns
+        self._recall_limit = recall_limit
+        self._min_tools = min_tools_to_select
+        self._max_tools = max_tools
+
+    # -- the per-question block -------------------------------------------
+
+    def recall(self, prompt: str) -> tuple[str | None, int]:
+        """Memories, knowledge and unfinished work, as one block.
+
+        Returns the block and how many memories it drew on. `None` when nothing
+        is known, so a caller can pass it straight through without checking.
+        """
+        blocks: list[str] = []
+        recalled = 0
+
+        if self._memory is not None:
+            records = self._memory.context_for(prompt, limit=self._recall_limit)
+            recalled = len(records)
+            if records:
+                remembered = "\n".join(
+                    f"- ({r.kind.value}) {r.content}" for r in records
+                )
+                blocks.append(f"{MEMORY_PREAMBLE}{remembered}")
+
+        if self._knowledge is not None:
+            known = self._knowledge.context_for(prompt)
+            if known:
+                blocks.append(f"{KNOWLEDGE_PREAMBLE}{known}")
+
+        working = self.working()
+        if working:
+            blocks.append(f"{WORKING_PREAMBLE}{working}")
+
+        return ("\n\n".join(blocks) or None), recalled
+
+    def working(self) -> str:
+        """What Kai is in the middle of.
+
+        The gap this module was written for. A run can be sitting in
+        `awaiting_approval` with three writes queued while the model, asked
+        "what were we doing", has no idea - the orchestrator knew and the prompt
+        never did.
+
+        Deliberately terse. This is status, not history: enough for the model to
+        refer to it and for the user to be reminded, not a transcript.
+        """
+        lines: list[str] = []
+
+        if self._runs is not None:
+            from kai.orchestrator import RunStatus
+
+            for run in self._runs.list(status=RunStatus.AWAITING_APPROVAL, limit=5):
+                lines.append(
+                    f"- run #{run.id} ({run.goal}) is waiting for you to approve "
+                    f"{len(run.queued)} change(s)"
+                )
+            for run in self._runs.list(status=RunStatus.RUNNING, limit=5):
+                done = len(run.steps)
+                lines.append(
+                    f"- run #{run.id} ({run.goal}) is in progress, {done} step(s) done"
+                )
+
+        if self._planner is not None:
+            for plan in self._planner.list(limit=5):
+                nxt = plan.next_step
+                if nxt is not None:
+                    done, total = plan.progress
+                    lines.append(
+                        f"- plan #{plan.id} ({plan.goal}) is at {done}/{total}, "
+                        f"next: {nxt.description}"
+                    )
+
+        return "\n".join(lines)
+
+    # -- tools -------------------------------------------------------------
+
+    def select_tools(
+        self, prompt: str, schemas: Sequence[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
+        """Choose which tools to offer. Returns what is offered and what is not.
+
+        Term overlap against each tool's name and description, no model
+        involved - the same principle as Module 12's router.
+
+        Under `min_tools_to_select` everything is offered. Choosing among five
+        saves a couple of hundred tokens and introduces a way for Kai to be
+        unable to do something it can do, which is a bad trade until the count
+        is large enough for the arithmetic to change.
+        """
+        schemas = list(schemas)
+        if len(schemas) < self._min_tools:
+            return schemas, ()
+
+        wanted = _terms(prompt)
+        scored = []
+        for schema in schemas:
+            function = schema.get("function", {})
+            haystack = _terms(
+                f"{function.get('name', '')} {function.get('description', '')}"
+            )
+            scored.append((len(wanted & haystack), function.get("name", "?"), schema))
+
+        scored.sort(key=lambda row: (-row[0], row[1]))
+        chosen = [row for row in scored if row[0] > 0][: self._max_tools]
+
+        if not chosen:
+            # Nothing matched. Offering nothing would tell the model it has no
+            # tools at all, which is a different and worse claim than offering
+            # it a general set - so fall back to everything, capped.
+            log.debug(
+                "no tool matched %r; offering the first %d",
+                prompt[:40],
+                self._max_tools,
+            )
+            return [row[2] for row in scored[: self._max_tools]], tuple(
+                row[1] for row in scored[self._max_tools :]
+            )
+
+        kept = {row[1] for row in chosen}
+        withheld = tuple(row[1] for row in scored if row[1] not in kept)
+        if withheld:
+            log.info(
+                "offering %d of %d tools; withheld %s",
+                len(chosen),
+                len(schemas),
+                ", ".join(sorted(withheld)),
+            )
+        return [row[2] for row in chosen], withheld

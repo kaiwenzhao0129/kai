@@ -152,6 +152,10 @@ class Orchestrator:
                 self._tools,
                 self._messages(plan, step.description),
                 write_policy=WritePolicy.COLLECT,
+                # Chosen against the step, not the goal: a plan to tidy a media
+                # library has one step that reads files and another that writes
+                # a summary, and they do not need the same tools.
+                select_for=f"{plan.goal} {step.description}",
             )
             answer = (outcome.completion.text or "").strip()
             for proposal in outcome.proposals:

@@ -86,6 +86,10 @@ asks the policy layer for permission rather than the policy layer reaching into
 the gate. It is optional, so a `ToolManager` built without one behaves exactly
 as it did before Module 19 - see [`governance.md`](governance.md).
 
+Context assembly is the same shape again: `backend/context.py` reads memory,
+knowledge, the planner and the orchestrator at once, so it lives where
+composition lives rather than in any of them. See [`context.md`](context.md).
+
 `router` importing `brain` would be the same bug in a new place. It decides
 *which* model should answer and must not be able to ask one - see
 [`router.md`](router.md).
