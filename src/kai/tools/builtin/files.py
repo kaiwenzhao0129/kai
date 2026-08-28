@@ -90,6 +90,10 @@ class WriteFile:
     size-capped, and it refuses to overwrite silently.
     """
 
+    target = "path"
+    """Two writes to one path are two versions of one change, not two changes.
+    Declaring it is what lets an approval batch say so."""
+
     name = "write_file"
     description = "Write a UTF-8 text file inside the allowed paths."
     permission = Permission.WRITE

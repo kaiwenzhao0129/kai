@@ -343,6 +343,16 @@ class RunProposal(BaseModel):
     summary: str
     state: str
     detail: str | None = None
+    target: str | None = None
+    """What it would change, when the tool declares which argument names it."""
+
+    conflicts_with: list[int] = Field(default_factory=list)
+    """Other queued proposals aimed at the same thing.
+
+    Approving several of these runs all of them in order and the last wins.
+    Listed rather than resolved, because a person deciding needs to know the
+    model changed its mind - and only they can say whether that was intended.
+    """
 
 
 class RunStep(BaseModel):
@@ -368,6 +378,9 @@ class RunResponse(BaseModel):
     proposals: list[RunProposal]
     awaiting: int
     """How many writes are still waiting on a decision."""
+
+    conflicts: list[list[int]] = Field(default_factory=list)
+    """Groups of queued writes aimed at the same thing, oldest first."""
 
 
 class NodeModel(BaseModel):

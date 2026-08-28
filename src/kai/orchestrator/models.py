@@ -71,6 +71,13 @@ class Proposal:
     """Why it failed, or what it returned. `None` while it is still queued."""
 
     created_at: datetime
+    target: str | None = None
+    """What this would change, when the tool declares which argument names it.
+
+    Two queued writes to one path are two versions of one change. Without this
+    a batch shows them as two unrelated actions, and a person approving both
+    gets the second silently overwriting the first.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +123,27 @@ class Run:
     def queued(self) -> tuple[Proposal, ...]:
         """The writes still waiting on a decision."""
         return tuple(p for p in self.proposals if p.state is ProposalState.QUEUED)
+
+    @property
+    def conflicts(self) -> tuple[tuple[Proposal, ...], ...]:
+        """Groups of queued writes aimed at the same thing, oldest first.
+
+        Surfaced rather than resolved. Collapsing them automatically would mean
+        approving something that was never listed, and two calls to one target
+        are not always equivalent to the last of them - that is true for
+        `write_file` and cannot be assumed for a tool this module has never
+        seen.
+
+        What it buys is that a person reviewing a batch is told *these three
+        write to the same file, and the last one wins* instead of working it
+        out from three paths that happen to match.
+        """
+        groups: dict[tuple[str, str], list[Proposal]] = {}
+        for proposal in self.queued:
+            if proposal.target is None:
+                continue
+            groups.setdefault((proposal.tool, proposal.target), []).append(proposal)
+        return tuple(tuple(group) for group in groups.values() if len(group) > 1)
 
     @property
     def finished(self) -> bool:

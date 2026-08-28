@@ -30,6 +30,14 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 
 
 def _to_schema(run: Run) -> RunResponse:
+    # Which other queued proposals each one collides with. Computed once here
+    # rather than per proposal, so a batch of fourteen is not fourteen scans.
+    collisions: dict[int, list[int]] = {}
+    for group in run.conflicts:
+        ids = [p.id for p in group]
+        for proposal in group:
+            collisions[proposal.id] = [i for i in ids if i != proposal.id]
+
     return RunResponse(
         id=run.id,
         goal=run.goal,
@@ -56,10 +64,13 @@ def _to_schema(run: Run) -> RunResponse:
                 summary=p.summary,
                 state=p.state.value,
                 detail=p.detail,
+                target=p.target,
+                conflicts_with=collisions.get(p.id, []),
             )
             for p in run.proposals
         ],
         awaiting=len(run.queued),
+        conflicts=[[p.id for p in group] for group in run.conflicts],
     )
 
 

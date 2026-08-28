@@ -379,3 +379,222 @@ def test_two_different_writes_are_both_shown(build, tmp_path):
     )
     run = orchestrator.advance(orchestrator.start("write two files").id)
     assert len(run.queued) == 2
+
+
+# -- conflicting writes ------------------------------------------------------
+#
+# Found by running a real qwen3:14b plan: two steps each proposed a write to
+# INVENTORY.txt with different content, so the fingerprints differed, so both
+# queued. Both were approved, both ran, and the second silently overwrote the
+# first. A person reviewing that batch saw two unrelated-looking writes.
+
+
+def _write(target, content):
+    return _calls(("write_file", {"path": str(target), "content": content}))
+
+
+def test_two_writes_to_one_file_are_reported_as_one_conflict(build, tmp_path):
+    target = tmp_path / "out.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. draft it\n2. improve it", model="scripted"),
+            _write(target, "first attempt"),
+            Completion(text="drafted", model="scripted"),
+            _write(target, "second, better attempt"),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write a summary").id)
+
+    assert len(run.queued) == 2, "both are still offered; nothing is hidden"
+    assert len(run.conflicts) == 1
+    assert [p.id for p in run.conflicts[0]] == [p.id for p in run.queued]
+    assert run.conflicts[0][0].target == str(target)
+
+
+def test_writes_to_different_files_do_not_conflict(build, tmp_path):
+    first, second = tmp_path / "a.txt", tmp_path / "b.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. write a\n2. write b", model="scripted"),
+            _write(first, "a"),
+            Completion(text="wrote a", model="scripted"),
+            _write(second, "b"),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write two files").id)
+    assert len(run.queued) == 2
+    assert run.conflicts == ()
+
+
+def test_a_read_tool_never_conflicts(build, tmp_path):
+    """Reading the same file twice collides with nothing, so READ tools declare
+    no target."""
+    from kai.tools import target_of
+
+    (tmp_path / "a.txt").write_text("x")
+    orchestrator = build([Completion(text="1. look", model="scripted")])
+    tools = orchestrator._tools
+    assert target_of(tools.get("read_file"), {"path": "/a.txt"}) is None
+    assert target_of(tools.get("write_file"), {"path": "/a.txt"}) == "/a.txt"
+
+
+def test_a_conflict_is_ordered_oldest_first(build, tmp_path):
+    """So "the last one wins" names the right one."""
+    target = tmp_path / "out.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. a\n2. b\n3. c", model="scripted"),
+            _write(target, "one"),
+            Completion(text="a", model="scripted"),
+            _write(target, "two"),
+            Completion(text="b", model="scripted"),
+            _write(target, "three"),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write it three times").id)
+
+    group = run.conflicts[0]
+    assert len(group) == 3
+    assert [p.arguments["content"] for p in group] == ["one", "two", "three"]
+
+
+def test_approving_both_overwriting_writes_runs_them_in_order(build, tmp_path):
+    """Surfaced, not resolved. Collapsing would mean running something that was
+    never listed, and two calls to one target are not always equivalent to the
+    last of them.
+
+    So approving both does what it says: both run, in order, and the earlier
+    one's work is thrown away. Which is exactly why a person should be told
+    they are about to do that.
+    """
+    target = tmp_path / "out.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. draft\n2. improve", model="scripted"),
+            _calls(
+                (
+                    "write_file",
+                    {"path": str(target), "content": "first", "overwrite": True},
+                )
+            ),
+            Completion(text="drafted", model="scripted"),
+            _calls(
+                (
+                    "write_file",
+                    {"path": str(target), "content": "second", "overwrite": True},
+                )
+            ),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write a summary").id)
+    assert len(run.conflicts) == 1
+
+    done = orchestrator.approve(run.id, [p.id for p in run.queued])
+    assert done.status is RunStatus.DONE
+    assert target.read_text() == "second", "in order, and the last one wins"
+
+
+def test_approving_both_non_overwriting_writes_fails_the_second(build, tmp_path):
+    """The other half of why this needs surfacing.
+
+    Without `overwrite`, the second write does not silently win - it fails,
+    because the first one created the file. Either way the person who approved
+    both got an outcome they did not choose: wasted work, or a confusing error
+    at the end of a batch they thought they had read.
+    """
+    target = tmp_path / "out.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. draft\n2. improve", model="scripted"),
+            _write(target, "first"),
+            Completion(text="drafted", model="scripted"),
+            _write(target, "second"),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write a summary").id)
+    done = orchestrator.approve(run.id, [p.id for p in run.queued])
+
+    outcomes = [p.state for p in done.proposals]
+    assert ProposalState.APPROVED in outcomes
+    assert ProposalState.FAILED in outcomes
+    assert target.read_text() == "first"
+
+
+def test_only_the_later_write_can_be_approved(build, tmp_path):
+    """What the conflict report is for: seeing it, a person picks one."""
+    target = tmp_path / "out.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. draft\n2. improve", model="scripted"),
+            _write(target, "first"),
+            Completion(text="drafted", model="scripted"),
+            _write(target, "second"),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write a summary").id)
+    latest = run.conflicts[0][-1]
+    done = orchestrator.approve(run.id, [latest.id])
+
+    assert target.read_text() == "second"
+    states = {p.id: p.state for p in done.proposals}
+    assert states[latest.id] is ProposalState.APPROVED
+    assert all(
+        state is ProposalState.REJECTED
+        for pid, state in states.items()
+        if pid != latest.id
+    )
+
+
+def test_a_resolved_proposal_leaves_the_conflict(build, tmp_path):
+    """Conflicts are about what is still undecided."""
+    target = tmp_path / "out.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. draft\n2. improve", model="scripted"),
+            _write(target, "first"),
+            Completion(text="drafted", model="scripted"),
+            _write(target, "second"),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write a summary").id)
+    assert run.conflicts
+
+    done = orchestrator.approve(run.id, [run.conflicts[0][-1].id])
+    assert done.conflicts == (), "nothing is queued any more"
+
+
+def test_an_older_run_database_gains_the_target_column(tmp_path):
+    """CREATE TABLE IF NOT EXISTS does nothing to a table that already exists."""
+    import sqlite3
+
+    from kai.orchestrator.store import Store as RunStore
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE runs (id INTEGER PRIMARY KEY, goal TEXT NOT NULL, "
+        "plan_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'running', "
+        "stopped TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);"
+        "CREATE TABLE run_proposals (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, "
+        "tool TEXT NOT NULL, arguments TEXT NOT NULL DEFAULT '{}', "
+        "permission TEXT NOT NULL, summary TEXT NOT NULL, token TEXT NOT NULL, "
+        "state TEXT NOT NULL DEFAULT 'queued', detail TEXT, created_at TEXT NOT NULL);"
+    )
+    old.execute(
+        "INSERT INTO runs (goal, plan_id, created_at, updated_at) VALUES "
+        "('an old goal', 1, '2026-08-01T00:00:00+00:00', '2026-08-01T00:00:00+00:00')"
+    )
+    old.execute(
+        "INSERT INTO run_proposals (run_id, tool, permission, summary, token, "
+        "created_at) VALUES (1, 'write_file', 'write', 'an old write', 'tok', "
+        "'2026-08-01T00:00:00+00:00')"
+    )
+    old.commit()
+    old.close()
+
+    store = RunStore(path)
+    recovered = store.get_run(1)
+    assert recovered.proposals[0].tool == "write_file"
+    assert recovered.proposals[0].target is None, "an old row has no target"
+    assert recovered.conflicts == ()
+    store.close()

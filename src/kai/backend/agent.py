@@ -49,7 +49,7 @@ from kai.brain import Brain
 from kai.brain.messages import Completion, Message, ToolCall
 from kai.errors import ConfirmationRequiredError, ToolError
 from kai.logging import get_logger
-from kai.tools import Permission, ToolManager
+from kai.tools import Permission, ToolManager, target_of
 
 log = get_logger(__name__)
 
@@ -99,6 +99,9 @@ class Proposal:
     permission: str
     summary: str
     token: str
+    target: str | None = None
+    """What this would change, when the tool says which argument names it.
+    Two proposals sharing one are two versions of one change."""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -107,6 +110,7 @@ class Proposal:
             "permission": self.permission,
             "summary": self.summary,
             "token": self.token,
+            "target": self.target,
         }
 
 
@@ -325,6 +329,7 @@ def _propose(tools: ToolManager, call: ToolCall) -> Proposal | str:
             permission=tool.permission.value,
             summary=exc.summary,
             token=exc.token,
+            target=target_of(tool, call.arguments),
         )
     except ToolError as exc:
         return str(exc)

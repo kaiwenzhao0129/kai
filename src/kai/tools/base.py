@@ -54,9 +54,36 @@ class Tool(Protocol):
     permission: Permission
     parameters: tuple[Parameter, ...]
 
+    target: str | None
+    """Which parameter names the thing this tool changes, if any.
+
+    `write_file` sets it to `"path"`, because two calls to `write_file` with the
+    same path are two versions of one change rather than two changes. Nothing
+    else can work that out: `path` identifies a file, another tool might use
+    `url` or `id`, and a caller looking at a bare mapping of arguments has no
+    way to tell which key is the noun.
+
+    Optional, and meaningless for a READ tool - reading the same file twice
+    conflicts with nothing. Left unset, a tool's calls are only ever compared by
+    their whole argument list.
+    """
+
     def run(self, arguments: Mapping[str, Any]) -> Result:
         """Do the thing. Raise ToolInputError for bad arguments."""
         ...
+
+
+def target_of(tool: Tool, arguments: Mapping[str, Any]) -> str | None:
+    """What this call would change, as a comparable string.
+
+    `None` when the tool does not declare a target or the call omits it, which
+    means "do not group this with anything".
+    """
+    key = getattr(tool, "target", None)
+    if not key:
+        return None
+    value = arguments.get(key)
+    return None if value is None else str(value)
 
 
 def describe(tool: Tool) -> dict[str, Any]:

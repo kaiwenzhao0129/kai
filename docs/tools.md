@@ -178,3 +178,28 @@ hint, not a control.** The control is that the loop only runs READ tools.
 - **The agent loop runs only READ tools.** Anything that changes something
   needs a human, so Kai cannot yet complete a task end-to-end unattended. That
   is the intended trade, not an oversight.
+
+
+## Declaring a target
+
+A tool may set `target` to the name of the parameter identifying what it
+changes:
+
+```python
+class WriteFile:
+    name = "write_file"
+    permission = Permission.WRITE
+    target = "path"
+```
+
+It is optional, and meaningless for a `READ` tool — reading the same file twice
+conflicts with nothing.
+
+What it buys is that an approval batch can group two writes aimed at the same
+file and tell the person reviewing that they are versions of one change rather
+than two changes ([`orchestrator.md`](orchestrator.md)). Without it, a bare
+mapping of arguments gives no way to tell which key is the noun: `write_file`
+uses `path`, another tool might use `url` or `id`.
+
+It is a grouping hint, not a lock. Nothing prevents two tools targeting the same
+thing, and nothing serialises access to it.
