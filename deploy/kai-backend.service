@@ -1,0 +1,28 @@
+[Unit]
+Description=Kai backend
+Documentation=https://github.com/kaiwenzhao0129/kai
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/kai/app
+ExecStart=%h/kai/app/.venv/bin/kai-backend
+Restart=always
+RestartSec=5
+
+# No Environment= lines on purpose. Config comes from ~/kai/app/.env, which
+# config.py locates from its own path rather than the working directory, so
+# there is exactly one place to change a setting and this unit is not a second.
+
+# Kai writes only to its data directory. Everything else is read-only, so a
+# tool or skill that ignores KAI_TOOLS_ALLOWED_PATHS still cannot write outside
+# it -- the kernel refuses rather than the application declining to.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/kai/data
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=default.target

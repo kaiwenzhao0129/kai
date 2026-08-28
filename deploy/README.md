@@ -44,6 +44,63 @@ With `qwen3:14b` resident at 16384 context, expect roughly **10.2 GB** of the
 container is running without `OLLAMA_KV_CACHE_TYPE=q8_0`, and throughput will
 be about a quarter of what it should be.
 
+## The backend
+
+`deploy.sh` installs the code and runs its tests. It does not *run* Kai, and
+nothing else did either — the host sat with every module deployed and no process
+serving any of them.
+
+```bash
+cp deploy/kai-backend.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now kai-backend
+```
+
+```bash
+systemctl --user is-active kai-backend
+curl -s http://127.0.0.1:8765/health
+```
+
+A **user** unit, not a system one: it matches the host's other always-on
+services, and there is no passwordless sudo there anyway. That only works
+because lingering is enabled — check it, because without it a user unit dies
+with the session and an "always-on" runtime quietly stops being one:
+
+```bash
+loginctl show-user "$USER" -p Linger      # want: Linger=yes
+```
+
+The bind stays on loopback. `load_config()` refuses to start on a routable
+address without `KAI_AUTH_TOKEN`, so opening it to the tailnet for the Pi or
+another machine is a deliberate two-part change, not a single edit that silently
+exposes an unauthenticated model endpoint.
+
+### The hardening, and the three options that will break it
+
+`ProtectSystem=strict` mounts the filesystem read-only and `ReadWritePaths`
+opens exactly one directory: Kai's data. That is worth more than it looks after
+Module 6. `KAI_TOOLS_ALLOWED_PATHS` is honoured by the built-in file tools
+*because they choose to be*, and `docs/skills.md` states plainly that a loaded
+skill is under no such obligation. This unit makes the kernel refuse what the
+application merely declines to do.
+
+`ProtectKernelTunables`, `ProtectKernelModules` and `ProtectControlGroups` are
+deliberately absent. Adding them does not harden the service, it stops it:
+
+```
+Main PID: 595643 (code=exited, status=218/CAPABILITIES)
+```
+
+They need capabilities the per-user systemd manager does not have. They are
+system-unit options, and in a user unit they are a startup failure wearing the
+costume of a stricter sandbox.
+
+### No `Environment=` lines, on purpose
+
+Configuration comes from `~/kai/app/.env`, which `config.py` locates from its
+own path rather than the working directory. A setting duplicated into the unit
+would be a second place to change it and a first place to forget.
+
 ## What is deliberately not here
 
 `deploy.sh` still lives only on the host. It refuses to run against a dirty
