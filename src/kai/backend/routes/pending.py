@@ -21,7 +21,7 @@ _PENDING: dict[str, tuple[str, str]] = {
 def _register(path: str, module: str, spec: str) -> None:
     method = router.post
 
-    @method(  # type: ignore[misc]
+    @method(
         path,
         summary=f"[not implemented] {module}",
         responses={501: {"description": f"{module} is not built yet"}},

@@ -55,6 +55,11 @@ speech-gpu = [
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    # Type checking. Added once the codebase was large enough for the
+    # annotations to be load-bearing and unverified - it found a protocol that
+    # required members its own docstrings called optional, and a second one
+    # broken the same way a fortnight later.
+    "mypy>=1.11",
     # FastAPI's TestClient is built on httpx; it lets the API be tested
     # in-process with no server and no ports.
     "httpx>=0.27",
@@ -88,3 +93,22 @@ extend-immutable-calls = [
     "fastapi.Form",
     "fastapi.Query",
 ]
+
+[tool.mypy]
+files = ["src/kai"]
+python_version = "3.12"
+
+# The optional extras are not installed on every machine that type-checks, and
+# PySide6's own stubs are incomplete in places. Missing imports are not the
+# class of error this is here to find.
+ignore_missing_imports = true
+
+# Deliberately not `strict`. Kai is built on injected callables - memory takes a
+# summariser, the diary takes a writer, knowledge takes an extractor - and
+# `disallow_untyped_defs` on those boundaries would demand a Protocol per
+# callback for no benefit. What is switched on below is the subset that catches
+# real mistakes rather than absent annotations.
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unreachable = true
+no_implicit_optional = true

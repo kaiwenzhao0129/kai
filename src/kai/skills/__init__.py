@@ -29,6 +29,7 @@ Specification: `specs/16-skills.md`
 
 from __future__ import annotations
 
+import builtins
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -101,7 +102,7 @@ class Skills:
 
     # -- discovery --------------------------------------------------------
 
-    def discover(self) -> list[Manifest]:
+    def discover(self) -> builtins.list[Manifest]:
         """Read every manifest. Runs no skill code."""
         if self._root is None:
             return []
@@ -112,7 +113,7 @@ class Skills:
 
     # -- loading ----------------------------------------------------------
 
-    def load_enabled(self) -> list[Loaded]:
+    def load_enabled(self) -> builtins.list[Loaded]:
         """Load every skill that is both present and named in configuration.
 
         One skill failing must not stop the others or the backend, so each is
@@ -164,7 +165,7 @@ class Skills:
                 return status
         raise SkillNotFoundError(f"no skill named {name!r}")
 
-    def list(self) -> list[Status]:
+    def list(self) -> builtins.list[Status]:
         """Everything found or configured, loaded or not."""
         by_name = {m.name: m for m in self._found}
         names = set(by_name) | set(self._enabled) | set(self._errors)
@@ -189,6 +190,6 @@ class Skills:
         return statuses
 
     @property
-    def problems(self) -> list[str]:
+    def problems(self) -> builtins.list[str]:
         """Directories that could not even be read as skills."""
         return list(self._broken)

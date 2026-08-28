@@ -32,6 +32,7 @@ Specification: `specs/11-nodes.md`
 
 from __future__ import annotations
 
+import builtins
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
@@ -129,12 +130,12 @@ class Registry:
             raise NodeNotFoundError(f"no node named {name!r}")
         return node
 
-    def list(self) -> list[Node]:
+    def list(self) -> builtins.list[Node]:
         """Every node, most usable first."""
         with self._lock:
             return sorted(self._nodes.values(), key=lambda n: n.rank)
 
-    def present(self) -> list[Node]:
+    def present(self) -> builtins.list[Node]:
         """Only the nodes that answered, most usable first."""
         return [node for node in self.list() if node.present]
 
@@ -155,7 +156,7 @@ class Registry:
 
     # -- health -----------------------------------------------------------
 
-    def refresh(self, name: str | None = None) -> list[Node]:
+    def refresh(self, name: str | None = None) -> builtins.list[Node]:
         """Probe one node, or every node, and record what came back.
 
         Sequential on purpose. The probe timeout is two seconds and the

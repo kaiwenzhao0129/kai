@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from kai.frontend.client import BackendClient
 from kai.frontend.widgets import ChatView, InputBar, StatusIndicator
+from kai.frontend.widgets.message_bubble import MessageBubble
 from kai.frontend.workers import ConversationWorker, StatusWorker, StreamWorker
 
 STATUS_INTERVAL_MS = 15_000
@@ -32,7 +33,7 @@ class MainWindow(QMainWindow):
         self._conversation_worker: ConversationWorker | None = None
         self._stream: StreamWorker | None = None
         self._status_worker: StatusWorker | None = None
-        self._current_bubble = None
+        self._current_bubble: MessageBubble | None = None
         self._closing = False
 
         self.setWindowTitle("Kai")
@@ -203,6 +204,11 @@ def log_conversation_failure(window: MainWindow, detail: str) -> None:
 
 def confirm_quit(parent) -> bool:  # pragma: no cover - trivial dialog
     return (
-        QMessageBox.question(parent, "Kai", "Quit?", QMessageBox.Yes | QMessageBox.No)
-        == QMessageBox.Yes
+        QMessageBox.question(
+            parent,
+            "Kai",
+            "Quit?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        == QMessageBox.StandardButton.Yes
     )

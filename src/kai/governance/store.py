@@ -15,6 +15,7 @@ the process dies, it must come back halted.
 
 from __future__ import annotations
 
+import builtins
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -61,6 +62,31 @@ def _now() -> str:
 
 def _parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+def _required(value: str | None, column: str) -> datetime:
+    """Parse a column the schema declares NOT NULL.
+
+    Separate from `_parse` because the two describe different columns. A NULL
+    here means the row is corrupt, and building an object around it hides that
+    until something much further away trips over it.
+    """
+    parsed = _parse(value)
+    if parsed is None:
+        raise sqlite3.IntegrityError(f"{column} is NULL but declared NOT NULL")
+    return parsed
+
+
+def _inserted(cursor: sqlite3.Cursor) -> int:
+    """The id of the row just inserted.
+
+    `lastrowid` is `int | None`, and None means the insert did not happen -
+    returning a made-up id from that would hand the caller a handle to a row
+    that does not exist.
+    """
+    if cursor.lastrowid is None:  # pragma: no cover - sqlite always sets it
+        raise sqlite3.IntegrityError("the insert reported no row id")
+    return cursor.lastrowid
 
 
 class Store:
@@ -149,7 +175,7 @@ class Store:
                     trace.current(),
                 ),
             )
-        return int(cursor.lastrowid)
+        return _inserted(cursor)
 
     def events(
         self,
@@ -160,7 +186,8 @@ class Store:
         limit: int = 100,
     ) -> list[Event]:
         """Most recent first, because that is the question people ask."""
-        clauses, params = [], []
+        clauses: builtins.list[str] = []
+        params: builtins.list[object] = []
         if tool is not None:
             clauses.append("tool = ?")
             params.append(tool)
@@ -180,7 +207,7 @@ class Store:
         return [
             Event(
                 id=int(row["id"]),
-                at=_parse(row["at"]),
+                at=_required(row["at"], "at"),
                 tool=row["tool"],
                 permission=row["permission"],
                 outcome=Outcome(row["outcome"]),
@@ -225,6 +252,7 @@ class Store:
         return Stop(
             active=True,
             reason=row["reason"],
+            # Nullable by design: cleared when the stop is released.
             at=_parse(row["at"]),
             by=row["by"],
         )

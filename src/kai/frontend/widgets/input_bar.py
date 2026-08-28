@@ -12,8 +12,8 @@ class PromptEdit(QTextEdit):
     submitted = Signal()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        enter = event.key() in (Qt.Key_Return, Qt.Key_Enter)
-        if enter and not (event.modifiers() & Qt.ShiftModifier):
+        enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if enter and not (event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
             self.submitted.emit()
             return
         super().keyPressEvent(event)

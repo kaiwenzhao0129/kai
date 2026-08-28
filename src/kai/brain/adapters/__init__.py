@@ -6,7 +6,14 @@ in Kai changes — that is the point of the module.
 
 from __future__ import annotations
 
-from kai.brain.adapters.base import Adapter, supports_streaming, supports_warm
+from kai.brain.adapters.base import (
+    Adapter,
+    Embedding,
+    Streaming,
+    Warmable,
+    supports_streaming,
+    supports_warm,
+)
 from kai.brain.adapters.echo import EchoAdapter
 from kai.brain.adapters.ollama import OllamaAdapter
 from kai.config import BrainConfig
@@ -14,6 +21,9 @@ from kai.errors import BrainError
 
 __all__ = [
     "Adapter",
+    "Embedding",
+    "Streaming",
+    "Warmable",
     "EchoAdapter",
     "OllamaAdapter",
     "build_adapter",

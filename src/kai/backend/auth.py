@@ -161,5 +161,8 @@ def install_auth(app: FastAPI, config: BackendConfig) -> None:
         )
         return
     assert config.auth_token is not None
-    app.add_middleware(AuthMiddleware, token=config.auth_token)
+    # Starlette types `add_middleware` against a positional-argument
+    # factory and cannot express a keyword-only one. The call is correct;
+    # the signature it is checked against is not expressive enough.
+    app.add_middleware(AuthMiddleware, token=config.auth_token)  # type: ignore[arg-type]
     log.info("authentication enabled")

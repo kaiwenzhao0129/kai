@@ -49,24 +49,29 @@ class Result:
 class Tool(Protocol):
     """Structural interface. Implementations need not inherit from this."""
 
-    name: str
-    description: str
-    permission: Permission
-    parameters: tuple[Parameter, ...]
+    # Read-only, and that is not a formality. A protocol *attribute* is
+    # mutable, and mutable means invariant: a tool declaring one parameter has
+    # type `tuple[Parameter]`, which is not `tuple[Parameter, ...]`, so it
+    # silently failed to match. Nothing should be reassigning a tool's own
+    # description of itself anyway. An implementation still just sets a class
+    # attribute.
 
-    target: str | None
-    """Which parameter names the thing this tool changes, if any.
+    @property
+    def name(self) -> str: ...
 
-    `write_file` sets it to `"path"`, because two calls to `write_file` with the
-    same path are two versions of one change rather than two changes. Nothing
-    else can work that out: `path` identifies a file, another tool might use
-    `url` or `id`, and a caller looking at a bare mapping of arguments has no
-    way to tell which key is the noun.
+    @property
+    def description(self) -> str: ...
 
-    Optional, and meaningless for a READ tool - reading the same file twice
-    conflicts with nothing. Left unset, a tool's calls are only ever compared by
-    their whole argument list.
-    """
+    @property
+    def permission(self) -> Permission: ...
+
+    @property
+    def parameters(self) -> tuple[Parameter, ...]: ...
+
+    # `target` is deliberately not declared here. A protocol member is
+    # *required*, and every READ tool would have stopped matching `Tool` the
+    # moment it was added - which is exactly what happened, silently, until a
+    # type checker was pointed at it. `target_of()` probes for it instead.
 
     def run(self, arguments: Mapping[str, Any]) -> Result:
         """Do the thing. Raise ToolInputError for bad arguments."""
@@ -76,8 +81,12 @@ class Tool(Protocol):
 def target_of(tool: Tool, arguments: Mapping[str, Any]) -> str | None:
     """What this call would change, as a comparable string.
 
-    `None` when the tool does not declare a target or the call omits it, which
-    means "do not group this with anything".
+    A tool may set `target` to the name of the parameter identifying what it
+    changes - `write_file` uses `"path"`. Optional, and meaningless for a READ
+    tool: reading the same file twice conflicts with nothing.
+
+    `None` when the tool declares no target or the call omits it, which means
+    "do not group this with anything".
     """
     key = getattr(tool, "target", None)
     if not key:

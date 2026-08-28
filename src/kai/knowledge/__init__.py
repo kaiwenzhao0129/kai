@@ -40,6 +40,7 @@ Specification: `specs/15-knowledge.md`
 
 from __future__ import annotations
 
+import builtins
 import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -153,7 +154,7 @@ class Knowledge:
             raise EntityNotFoundError(f"no entity with id {entity_id}")
         return entity
 
-    def resolve(self, text: str, kind: Kind | None = None) -> list[Entity]:
+    def resolve(self, text: str, kind: Kind | None = None) -> builtins.list[Entity]:
         """Everything that could be meant by this name."""
         return self._store.resolve(text, kind)
 
@@ -168,10 +169,12 @@ class Knowledge:
         found = self._store.resolve(text, kind)
         return found[0] if len(found) == 1 else None
 
-    def search(self, fragment: str, limit: int = 20) -> list[Entity]:
+    def search(self, fragment: str, limit: int = 20) -> builtins.list[Entity]:
         return self._store.search_entities(fragment, limit)
 
-    def list(self, *, kind: Kind | None = None, limit: int = 100) -> list[Entity]:
+    def list(
+        self, *, kind: Kind | None = None, limit: int = 100
+    ) -> builtins.list[Entity]:
         return self._store.list_entities(kind, limit)
 
     def forget_entity(self, entity_id: int) -> bool:
@@ -217,7 +220,7 @@ class Knowledge:
             r for r in self._store.relations_for(subject_id) if r.id == relation_id
         )
 
-    def conflicts(self, subject: str | int, predicate: str) -> list[Relation]:
+    def conflicts(self, subject: str | int, predicate: str) -> builtins.list[Relation]:
         """What is already asserted for this subject and predicate.
 
         Surfaced rather than resolved. A machine can genuinely run two models,
@@ -229,7 +232,7 @@ class Knowledge:
         )
         return self._store.conflicting(entity.id, predicate) if entity else []
 
-    def relations(self, entity_id: int) -> list[Relation]:
+    def relations(self, entity_id: int) -> builtins.list[Relation]:
         return self._store.relations_for(entity_id)
 
     def forget_relation(self, relation_id: int) -> bool:
@@ -308,7 +311,7 @@ class Knowledge:
         extractor: Extractor,
         *,
         memory_id: int | None = None,
-    ) -> list[Relation]:
+    ) -> builtins.list[Relation]:
         """Read prose and record the relationships in it.
 
         The model proposes; this module decides what a relation is, normalises

@@ -11,6 +11,7 @@ learning anything is worse than no graph.
 
 from __future__ import annotations
 
+import builtins
 import json
 import sqlite3
 import threading
@@ -69,6 +70,18 @@ def _parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
+def _inserted(cursor: sqlite3.Cursor) -> int:
+    """The id of the row just inserted.
+
+    `lastrowid` is `int | None`, and None means the insert did not happen -
+    returning a made-up id from that would hand the caller a handle to a row
+    that does not exist.
+    """
+    if cursor.lastrowid is None:  # pragma: no cover - sqlite always sets it
+        raise sqlite3.IntegrityError("the insert reported no row id")
+    return cursor.lastrowid
+
+
 class Store:
     def __init__(self, path: Path | str) -> None:
         self.path = Path(path)
@@ -97,7 +110,7 @@ class Store:
                 self._connection.rollback()
                 raise
 
-    def _query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+    def _query(self, sql: str, params: tuple = ()) -> builtins.list[sqlite3.Row]:
         with self._lock:
             return self._connection.execute(sql, params).fetchall()
 
@@ -141,7 +154,7 @@ class Store:
                         stamp,
                     ),
                 )
-                entity_id = int(cursor.lastrowid)
+                entity_id = _inserted(cursor)
             self._index_aliases(entity_id, key, aliases)
             return entity_id
 

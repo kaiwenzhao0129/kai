@@ -35,6 +35,7 @@ Specification: `specs/13-orchestrator.md`
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -104,7 +105,9 @@ class Runs:
             raise RunNotFoundError(f"no run with id {run_id}")
         return run
 
-    def list(self, *, status: RunStatus | None = None, limit: int = 20) -> list[Run]:
+    def list(
+        self, *, status: RunStatus | None = None, limit: int = 20
+    ) -> builtins.list[Run]:
         return self._store.list_runs(status, limit)
 
     # -- lifecycle --------------------------------------------------------
