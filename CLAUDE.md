@@ -126,9 +126,9 @@ host's 30 GiB, leaving roughly 21 GiB for the host, Docker and a model.
 |---|---|
 | `~/kai/app` | the git checkout — **do not edit here**, deploys overwrite it |
 | `~/kai/app/.venv` | venv, package installed editable |
-| `~/kai/app/.env` | host config: `KAI_ENV=production`, data at `/srv/ai/kai` |
+| `~/kai/app/.env` | host config: `KAI_ENV=production`, data at `~/kai/data` |
 | `~/kai/deploy.sh` | `git pull` → reinstall → run tests → report HEAD |
-| `/srv/ai/kai` | Kai's runtime data |
+| `~/kai/data` | Kai's runtime data, on the NVMe |
 
 `deploy.sh` refuses to run if the checkout has local modifications, which
 enforces the "never edit runtime files on the host" rule mechanically rather
@@ -200,11 +200,28 @@ hiding that at boot. So `/srv/ai` is an ordinary directory on the root NVMe
 holding 40 KB: a leftover `models/` tree from before Ollama moved to
 `/var/lib/ollama-models`.
 
-**This is a trap, not a curiosity.** The host `.env` puts `KAI_DATA_DIR` at
-`/srv/ai/kai`, so Kai's runtime data is currently landing on the NVMe. If that
-mount is ever repaired, the disk mounts *over* the directory and Kai's data
-silently disappears behind it. Decide which disk Kai's data lives on before
-fixing the mount, not after.
+**It was a trap, and it has been defused.** The host `.env` used to put
+`KAI_DATA_DIR` at `/srv/ai/kai` — inside a directory that a disk is configured to
+mount over. Nothing had been written there yet, but the moment that mount is
+repaired the disk would mount *on top* and Kai's data would vanish behind it.
+systemd had already warned about exactly this: *"Directory /srv/ai to mount over
+is not empty, mounting anyway."*
+
+**Changed 2026-08-28: `KAI_DATA_DIR=/home/kaiwen/kai/data`** — on the NVMe, and
+not a mount point for anything. Verified by the entrypoint reporting it. The
+previous `.env` is kept at `~/kai/app/.env.bak-20260828`.
+
+## Which disk gets what
+
+Decided 2026-08-28:
+
+- **NVMe (`/`, 746 GB free) is the default.** It is the fast disk, and while
+  there is room on it, hot data belongs there — Kai's runtime data, the Ollama
+  models, Docker.
+- **The 1.8 TB disk is available for AI use**, and is the destination for bulk
+  that does not need NVMe speed: large or rarely-loaded model weights, datasets,
+  images, archives. Move things there when the NVMe gets tight, not before.
+- The 2.7 TB disk stays Jellyfin's. Out of scope, as below.
 
 **Compute** — i5-12600H, 16 threads, 30 GiB RAM. RTX 3080 12 GB on driver 595.84.
 No CUDA toolkit installed (`nvcc` absent, zero cuda/cudnn packages) — but that is
