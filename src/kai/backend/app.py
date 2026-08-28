@@ -32,7 +32,11 @@ from kai.backend.routes import skills as skill_routes
 from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
-from kai.backend.scheduler import Scheduler, build_context
+from kai.backend.scheduler import (
+    Scheduler,
+    build_context,
+    ensure_self_check,
+)
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.diary import Diary
@@ -202,7 +206,14 @@ def create_app(
             build_context(app.state),
             governor=app.state.governor,
         )
-        app.state.scheduler.start()
+        if resolved_config.tasks.enabled:
+            app.state.scheduler.start()
+        else:
+            log.info("scheduled tasks are disabled; nothing will run on its own")
+        # Wire Kai's own health checks to its own scheduler. Both have
+        # existed since Modules 17 and 20 and were never introduced,
+        # which is how the model server stayed down for a day.
+        ensure_self_check(app.state.tasks, resolved_config.self_check.every_minutes)
         if resolved_config.tools.enabled:
             log.warning(
                 "tools are ENABLED: %s can act on this machine within %s",
@@ -235,6 +246,9 @@ def create_app(
         )
         yield
         log.info("backend shutting down")
+        # Before any store is closed: a tick in flight would otherwise be
+        # querying a database the next lines are about to shut.
+        app.state.scheduler.shutdown()
         if app.state.diary_stop is not None:
             app.state.diary_stop.set()
         # Only close what we created; an injected memory belongs to the caller.
@@ -246,7 +260,6 @@ def create_app(
             app.state.runs.close()
         if governor is None:
             app.state.governor.close()
-        app.state.scheduler.shutdown()
         if recorder is None:
             app.state.recorder.close()
         if tasks is None:

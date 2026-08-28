@@ -72,8 +72,27 @@ def adapter() -> FakeAdapter:
 
 
 @pytest.fixture
-def config():
-    return load_config(environ={"KAI_BRAIN_PROVIDER": "echo"})
+def config(tmp_path_factory):
+    """A config whose state lives in a temporary directory.
+
+    Without `KAI_DATA_DIR` the default is `./data` inside the repository, so any
+    test building an app without injecting every store wrote to the developer's
+    real database - accumulating tasks, runs and memories across runs, and
+    letting one test see another's leftovers. Harmless while nothing scheduled
+    ran; not harmless once something did.
+    """
+    return load_config(
+        environ={
+            "KAI_BRAIN_PROVIDER": "echo",
+            "KAI_DATA_DIR": str(tmp_path_factory.mktemp("kai-data")),
+            # No background worker in the test process. A scheduler thread
+            # firing whatever happens to be due races with whatever the test is
+            # asserting, and the failure lands somewhere else entirely - a
+            # prompt-injection test in another file, on CI, sometimes. Tests
+            # that want a tick call one.
+            "KAI_TASKS_ENABLED": "false",
+        }
+    )
 
 
 @pytest.fixture

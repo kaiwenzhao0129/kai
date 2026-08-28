@@ -198,3 +198,56 @@ def test_tasks_are_listed_soonest_first(client):
         json={"name": "soon", "action": "noop", "trigger": "every", "every_minutes": 5},
     )
     assert [t["name"] for t in client.get("/tasks").json()][0] == "soon"
+
+
+def test_the_self_check_is_scheduled_without_being_asked_for(client):
+    """Both halves existed since Modules 17 and 20 and were never introduced,
+    which is how the model server stayed down for a day."""
+    names = {t["name"] for t in client.get("/tasks").json()}
+    assert "self-check" in names
+
+
+def _self_check(client) -> dict:
+    """Found by name. The route keys on id; the seeding keys on name."""
+    return next(t for t in client.get("/tasks").json() if t["name"] == "self-check")
+
+
+def test_the_self_check_does_not_run_during_startup(client):
+    """A health check that runs while the backend is still starting measures a
+    system that is not up yet. A cold model takes ~50s to answer its first
+    question, so an immediate check records FAIL on every boot - the habit that
+    teaches people to ignore red."""
+    task = _self_check(client)
+    assert task["attempts"] == []
+    assert task["next_due"] is not None
+
+
+def test_the_self_check_can_be_disabled_and_stays_disabled(client):
+    """Configuration decides the interval a task starts with. From then on the
+    task is the user's - a setting that silently re-enables something somebody
+    turned off is a setting nobody can trust."""
+    from kai.backend.scheduler import ensure_self_check
+
+    task = _self_check(client)
+    assert client.post(f"/tasks/{task['id']}/disable").json()["state"] == "disabled"
+
+    ensure_self_check(client.app.state.tasks, 30)
+    assert _self_check(client)["state"] == "disabled"
+
+
+def test_the_scheduler_can_be_told_not_to_run_anything(config, tasks):
+    """A second backend serving the API must not race the first to run the same
+    task - and a test process should not share itself with a worker firing
+    whatever happens to be due."""
+    from dataclasses import replace
+
+    from kai.brain.adapters import EchoAdapter
+
+    app = create_app(
+        config=replace(config, tasks=replace(config.tasks, enabled=True)),
+        brain=Brain(EchoAdapter(model="echo"), system_prompt="x"),
+        tasks=tasks,
+    )
+    with TestClient(app) as client:
+        assert client.get("/tasks").status_code == 200, "the API still works"
+    assert app.state.scheduler._thread is None, "and it was shut down cleanly"

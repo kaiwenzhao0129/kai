@@ -147,6 +147,35 @@ class Recorder:
     def latest_checks(self) -> list[CheckResult]:
         return self._store.latest_checks()
 
+    def health(self) -> dict[str, Any]:
+        """The tally, and how long anything has been broken.
+
+        What a dashboard needs in one line. `failing_since` is the part that
+        matters: a check reported as failing says something is wrong, and a
+        check failing *since yesterday morning* says the thing that broke it
+        was the reboot.
+        """
+        latest = self._store.latest_checks()
+        failing = [c for c in latest if c.verdict is Verdict.FAIL]
+        return {
+            "checks": len(latest),
+            "passing": sum(1 for c in latest if c.verdict is Verdict.PASS),
+            "failing": len(failing),
+            "skipped": sum(1 for c in latest if c.verdict is Verdict.SKIPPED),
+            "last_run": max((c.at for c in latest), default=None),
+            "failures": [
+                {
+                    "name": check.name,
+                    "observed": check.observed,
+                    "since": self._store.failing_since(check.name),
+                }
+                for check in failing
+            ],
+        }
+
+    def failing_since(self, name: str):
+        return self._store.failing_since(name)
+
     @property
     def check_names(self) -> tuple[str, ...]:
         return tuple(check.name for check in self._checks)

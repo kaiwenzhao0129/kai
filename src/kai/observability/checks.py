@@ -66,11 +66,32 @@ class Check:
 
 
 def _brain_answers(parts: dict[str, Any]) -> Outcome:
+    """The check the whole scheduled suite exists for.
+
+    An earlier version reported SKIPPED when the backend was unreachable, on
+    the grounds that a check which could not look should not claim a failure.
+    That reasoning is right for "nothing is wired" and exactly wrong here: a
+    configured model server that does not answer *is* the finding, and this
+    check would have sat quiet through the twenty-five hours Kai spent with no
+    brain at all.
+
+    The distinction `node-present` already makes: nothing registered is a skip,
+    everything registered being down is a failure.
+    """
     expected = "the model returns a non-empty answer"
     brain = parts.get("brain")
-    if brain is None or not brain.available():
-        return skipped(expected, "no model backend is reachable")
-    answer = (brain.ask("Reply with the single word: ready") or "").strip()
+    if brain is None:
+        return skipped(expected, "no brain is wired")
+    if not brain.available():
+        return failed(
+            expected,
+            f"{brain.provider} at {getattr(brain, 'model', '?')} is configured "
+            "and not answering",
+        )
+    try:
+        answer = (brain.ask("Reply with the single word: ready") or "").strip()
+    except Exception as exc:  # noqa: BLE001 - the failure is the result
+        return failed(expected, f"{type(exc).__name__}: {exc}")
     if not answer:
         return failed(expected, "empty response")
     return passed(expected, f"{len(answer)} chars: {answer[:60]!r}")

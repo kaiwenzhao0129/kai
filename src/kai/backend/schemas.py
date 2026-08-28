@@ -86,6 +86,10 @@ class StatusResponse(BaseModel):
     stopped: bool = False
     """Whether the emergency stop is engaged. First thing worth knowing."""
 
+    checks_failing: int = 0
+    """Behavioural checks currently failing. The second thing worth knowing:
+    Kai can be running perfectly and still be useless if the model went away."""
+
     calls_last_minute: int = 0
     nodes: int = 0
     nodes_present: int = 0
@@ -531,11 +535,27 @@ class DashboardNode(BaseModel):
     models: int = 0
 
 
+class CheckFailure(BaseModel):
+    """A check that is failing, and since when."""
+
+    name: str
+    observed: str
+    since: datetime | None = None
+    """When it *started* failing. "brain-answers is failing" says something is
+    wrong; "failing since yesterday morning" says what broke it."""
+
+
 class Dashboard(BaseModel):
     """The present tense, assembled from the parts that already knew it."""
 
     stopped: bool
     stop_reason: str | None = None
+    checks_failing: int = 0
+    failures: list[CheckFailure] = Field(default_factory=list)
+    checks_last_run: datetime | None = None
+    """When the checks last ran at all. A dashboard showing no failures because
+    nothing has been checked since Tuesday is worse than one showing none."""
+
     environment: str
     tools_enabled: bool
     memories: int
