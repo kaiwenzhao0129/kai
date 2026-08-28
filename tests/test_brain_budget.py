@@ -23,6 +23,16 @@ def _message(role: str, size: int, marker: str = "x") -> Message:
     return Message(role=role, content=marker * size)
 
 
+def _realistic(role: str, words: int) -> Message:
+    """A message whose cost tracks real text.
+
+    `"x" * 400` is one very long word, which the estimator correctly prices far
+    below four hundred characters of prose. A fixture built from it stopped
+    overflowing the moment the estimator learned what a word is.
+    """
+    return Message(role=role, content=" ".join(["about"] * words))
+
+
 # --- estimating ---------------------------------------------------------
 
 
@@ -274,7 +284,7 @@ def test_a_trim_charges_for_tools_before_keeping_any_turn() -> None:
     budget = Budget(context_tokens=700, reserve_tokens=100)
     messages = [
         Message(role="system", content="you are Kai"),
-        *[_message("user", 400) for _ in range(6)],
+        *[_realistic("user", 100) for _ in range(6)],
     ]
     without = budget.fit(messages)
     with_tools = budget.fit(messages, SCHEMAS)
@@ -289,10 +299,103 @@ def test_what_survives_a_trim_actually_fits() -> None:
     budget = Budget(context_tokens=800, reserve_tokens=200)
     messages = [
         Message(role="system", content="you are Kai"),
-        *[_message("user", 300) for _ in range(8)],
-        _message("user", 50),
+        *[_realistic("user", 80) for _ in range(8)],
+        _realistic("user", 5),
     ]
     kept = budget.fit(messages, SCHEMAS)
     assert budget.fits(kept, SCHEMAS)
     assert kept[0].role == "system"
     assert kept[-1] is messages[-1], "the question being asked always survives"
+
+
+# -- dense content -----------------------------------------------------------
+#
+# The second bug, found by measuring against the live model rather than by
+# reasoning about it. Characters are the wrong unit: a tokenizer splits on
+# boundaries, so `the` and `assistant` cost one token each. Dividing by a
+# constant gets prose roughly right and everything else badly wrong - a
+# directory listing measured at 1.91 characters per token where the estimator
+# assumed 3.5.
+#
+# That content is not exotic. It is what `list_directory` returns and what the
+# agent loop feeds straight back into the conversation.
+#
+# Every number below was measured against qwen3:14b on the host, counting the
+# content alone: `prompt_eval_count` for the message minus the same for an
+# empty one.
+
+LISTING = "\n".join(
+    f"/srv/media/Movies/Some.Film.{2000 + i}.1080p.BluRay.x264-GROUP.mkv"
+    for i in range(30)
+)
+"""1829 characters, 959 real tokens. The old estimator said 523."""
+
+PROSE = (
+    "Kai is a local-first assistant that runs on hardware you own. Models, "
+    "data and runtime state stay on the machine rather than in someone "
+    "else's cloud."
+) * 4
+"""596 characters, 125 real tokens."""
+
+MEASURED = [
+    (LISTING, 959),
+    (PROSE, 125),
+    ("凯是一个本地优先的个人助理" * 10, 70),
+    ("2026-08-27T16:14:22.481Z INFO kai.backend.agent running tool", 31),
+]
+
+
+def test_the_estimate_errs_high_on_every_measured_content_type() -> None:
+    """The property the module promises, against real numbers rather than a
+    formula re-derived from itself."""
+    for text, actual in MEASURED:
+        assert estimate_tokens(text) >= actual, f"optimistic on {text[:40]!r}"
+
+
+def test_a_file_listing_is_not_priced_like_prose() -> None:
+    """Separators, digits and newlines are about a token each. Pricing them at
+    3.5 characters each is what under-counted this by nearly half."""
+    assert estimate_tokens(LISTING) >= 959
+
+
+def test_prose_is_not_wildly_over_priced_either() -> None:
+    """Erring high is the point, but a large margin on ordinary text throws
+    away context window for nothing."""
+    assert 125 <= estimate_tokens(PROSE) < 125 * 1.6
+
+
+def test_a_newline_costs_more_than_a_space() -> None:
+    """Absorbed into the neighbouring token, a line break is not. Thirty lines
+    of listing is thirty tokens, and pricing them as whitespace left the raw
+    estimate under the real count with only the margin covering it."""
+    lines = "\n".join(["alpha beta"] * 20)
+    spaces = " ".join(["alpha beta"] * 20)
+    assert estimate_tokens(lines) > estimate_tokens(spaces)
+
+
+def test_word_length_matters_far_less_than_it_did() -> None:
+    """`the` and `assistant` are one token each to a real tokenizer. Dividing
+    by characters made the second three times the first; this is much closer,
+    and errs on the expensive side."""
+    short = estimate_tokens(" ".join(["the"] * 50))
+    long = estimate_tokens(" ".join(["assistant"] * 50))
+    assert long <= short * 2.0
+
+
+def test_digits_and_symbols_cost_about_a_token_each() -> None:
+    assert estimate_tokens("2026-08-27T16:14:22.481Z") >= 20
+
+
+def test_cjk_is_still_counted_conservatively() -> None:
+    """Measured at 1.68 characters per token and counted at one token per
+    character regardless. Over-estimating a script is the cheap direction, and
+    CJK tokenization varies more than the single sample measured."""
+    text = "凯是一个本地优先的个人助理" * 10
+    assert estimate_tokens(text) >= len(text)
+
+
+def test_a_fixed_request_overhead_is_charged() -> None:
+    """A proportional margin cannot cover a fixed cost, which is how a short
+    tool-free call still came in over its estimate. A prompt containing only
+    "hi" really costs 17 tokens."""
+    assert estimate_messages([Message(role="user", content="hi")]) >= 17

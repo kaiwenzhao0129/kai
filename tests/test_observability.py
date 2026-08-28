@@ -353,3 +353,30 @@ def test_an_older_run_database_gains_the_trace_column(tmp_path):
     assert recovered.goal == "an old goal"
     assert recovered.trace == "", "an old run has no trace, and that is not a crash"
     store.close()
+
+
+def test_a_check_with_nothing_to_look_at_is_skipped_not_failed(recorder):
+    """An empty node registry is not "everything is down".
+
+    Found by running the suite against the live system: the check reported FAIL
+    for a registry containing no nodes, which is the exact habit SKIPPED exists
+    to prevent.
+    """
+    from kai.nodes import Registry
+
+    empty = recorder.evaluate({"nodes": Registry([])}, only="node-present")[0]
+    assert empty.verdict is Verdict.SKIPPED
+    assert "no nodes are registered" in empty.observed
+
+
+def test_a_registry_whose_nodes_are_all_down_does_fail(recorder):
+    """The distinction that makes the skip meaningful."""
+    from kai.nodes import Node, Probe, Registry, Runtime
+
+    registry = Registry(
+        [Node(name="venus", base_url="http://x", runtime=Runtime.OLLAMA)],
+        prober=lambda runtime, url, timeout: Probe(ok=False, error="unreachable"),
+    )
+    result = recorder.evaluate({"nodes": registry}, only="node-present")[0]
+    assert result.verdict is Verdict.FAIL
+    assert "offline" in result.observed

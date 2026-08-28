@@ -52,6 +52,7 @@ promises.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -61,14 +62,51 @@ from kai.logging import get_logger
 
 log = get_logger(__name__)
 
-CHARS_PER_TOKEN = 3.5
-"""For alphabetic text. The usual rule of thumb is 4; this is deliberately
-lower so the estimate errs high, for the reason given in the module docstring."""
+WORD_TOKENS = 1.0
+"""A run of letters costs about one token.
+
+Characters are the wrong unit and that was the second bug here. A tokenizer
+splits on *boundaries*, so `the` and `assistant` are one token each while the
+character count differs by six. Counting words tracks what actually happens;
+counting characters gets prose roughly right and everything else badly wrong."""
+
+LONG_WORD_CHARS = 6
+"""Above this, a word starts splitting into pieces, one extra per this many
+characters. `configuration` is not one token however common it looks."""
+
+DIGIT_TOKENS = 1.0
+SYMBOL_TOKENS = 1.0
+"""Digits and punctuation are close to one token each.
+
+This is what a file listing is made of - `/srv/media/Some.Film.2019.1080p.mkv`
+is mostly separators and numbers - and it is why the old estimate under-counted
+a directory listing by nearly half. Measured at 1.91 characters per token
+against qwen3:14b, where the estimator assumed 3.5."""
+
+WHITESPACE_PER_TOKEN = 8.0
+"""Spaces are mostly absorbed into the token beside them, but not entirely:
+indented JSON carries enough of them to matter."""
+
+NEWLINE_TOKENS = 1.0
+"""A line break is its own token, unlike a space.
+
+Worth its own constant because the content where it matters most is the content
+that was already being under-counted: a thirty-line directory listing is thirty
+newlines, and pricing them as ordinary whitespace left the raw estimate below
+the real count with only the safety margin covering the difference."""
 
 MESSAGE_OVERHEAD_TOKENS = 4
 """Every message costs more than its text. The chat template wraps each turn in
 role markers and separators — a handful of tokens that are invisible in the
 content but real in the window."""
+
+REQUEST_OVERHEAD_TOKENS = 24
+"""Fixed scaffolding every request carries, whatever is in it.
+
+Measured at 17 tokens for a prompt containing the word "hi": the template's own
+preamble and the generation prompt that follows the last message. A proportional
+margin cannot cover a fixed cost, which is how a short tool-free call still came
+in over its estimate after the schemas were accounted for."""
 
 TOOL_OVERHEAD_TOKENS = 8
 """Per tool, on top of its serialised schema.
@@ -103,6 +141,9 @@ token would under-estimate it by about four times — precisely the direction
 that loses the system prompt."""
 
 
+_WORDS = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
 def _is_cjk(character: str) -> bool:
     codepoint = ord(character)
     return any(low <= codepoint <= high for low, high in CJK_RANGES)
@@ -111,14 +152,38 @@ def _is_cjk(character: str) -> bool:
 def estimate_tokens(text: str) -> int:
     """Approximate the token cost of a string, erring high.
 
-    Two scripts, two rates: CJK characters count as one token each, everything
-    else at `CHARS_PER_TOKEN`. Mixed text is counted piecewise, which is the
-    common case here — English prose containing a Chinese name.
+    Counts what a tokenizer actually splits on rather than dividing by a
+    characters-per-token constant: word runs, long-word continuations, digits,
+    symbols, CJK, and the whitespace that does not get absorbed.
+
+    Fitted against qwen3:14b over prose, a file listing, indented JSON, Python
+    source, log lines, Chinese, and a mixture of all of them. It over-estimates
+    every one of those - by 1.0x on the densest and 1.67x on pure CJK - and
+    under-estimates none, which is the property the module exists for.
     """
     if not text:
         return 0
+
     cjk = sum(1 for character in text if _is_cjk(character))
-    return cjk + round((len(text) - cjk) / CHARS_PER_TOKEN)
+    newlines = text.count("\n")
+    whitespace = sum(1 for character in text if character.isspace()) - newlines
+    digits = sum(1 for character in text if character.isdigit())
+
+    words = [word for word in _WORDS.findall(text) if not _is_cjk(word[0])]
+    letters = sum(len(word) for word in words)
+    continuations = sum((len(word) - 1) // LONG_WORD_CHARS for word in words)
+
+    symbols = len(text) - letters - digits - whitespace - newlines - cjk
+
+    return round(
+        len(words) * WORD_TOKENS
+        + continuations
+        + digits * DIGIT_TOKENS
+        + max(0, symbols) * SYMBOL_TOKENS
+        + cjk
+        + newlines * NEWLINE_TOKENS
+        + whitespace / WHITESPACE_PER_TOKEN
+    )
 
 
 def estimate_tools(tools: Sequence[Mapping[str, Any]]) -> int:
@@ -148,7 +213,8 @@ def estimate_messages(
         estimate_tokens(message.content) + MESSAGE_OVERHEAD_TOKENS
         for message in messages
     )
-    return round((content + estimate_tools(tools)) * SAFETY_FACTOR)
+    total = content + estimate_tools(tools) + REQUEST_OVERHEAD_TOKENS
+    return round(total * SAFETY_FACTOR)
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +264,11 @@ class Budget:
         # Everything below works in pre-margin tokens against a limit that has
         # had the margin and the tool cost taken out of it, rather than
         # re-applying the factor on every candidate turn.
-        budget = round(self.prompt_limit / SAFETY_FACTOR) - estimate_tools(tools)
+        budget = (
+            round(self.prompt_limit / SAFETY_FACTOR)
+            - estimate_tools(tools)
+            - REQUEST_OVERHEAD_TOKENS
+        )
 
         kept_indices = {
             index for index, message in enumerate(messages) if message.role == "system"

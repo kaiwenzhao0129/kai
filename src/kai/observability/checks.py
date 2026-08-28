@@ -146,6 +146,12 @@ def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
     nodes = parts.get("nodes")
     if nodes is None:
         return skipped(expected, "no registry")
+    if not nodes.list():
+        # Nothing registered is not "everything is down". Reporting FAIL when
+        # there was nothing to look at is the exact habit `Verdict.SKIPPED`
+        # exists to avoid, and this check was doing it - found by running the
+        # suite against the live system with an empty registry.
+        return skipped(expected, "no nodes are registered")
     nodes.refresh()
     present = nodes.present()
     if present:
