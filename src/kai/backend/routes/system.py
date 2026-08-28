@@ -18,6 +18,7 @@ from kai.backend.deps import (
     NodesDep,
     PersonalityDep,
     PlannerDep,
+    RecorderDep,
     SpeechDep,
     ToolsDep,
 )
@@ -37,6 +38,7 @@ def status(
     config: ConfigDep,
     brain: BrainDep,
     governor: GovernorDep,
+    recorder: RecorderDep,
     memory: MemoryDep,
     nodes: NodesDep,
     tools: ToolsDep,
@@ -63,6 +65,7 @@ def status(
         brain_streaming=brain.supports_streaming(),
         memories=memory.count(),
         stopped=governor.stopped,
+        checks_failing=recorder.health()["failing"],
         calls_last_minute=governor.rate(),
         nodes=len(nodes.list()),
         nodes_present=len(nodes.present()),

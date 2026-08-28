@@ -22,6 +22,7 @@ from kai.backend.deps import (
     ToolsDep,
 )
 from kai.backend.schemas import (
+    CheckFailure,
     CheckOutcome,
     Dashboard,
     DashboardNode,
@@ -157,9 +158,16 @@ def dashboard(
     waiting = runs.list(status=RunStatus.AWAITING_APPROVAL, limit=100)
     running = runs.list(status=RunStatus.RUNNING, limit=100)
     stop = governor.stop_state()
+    health = recorder.health()
     return Dashboard(
         stopped=stop.active,
         stop_reason=stop.reason,
+        checks_failing=health["failing"],
+        checks_last_run=health["last_run"],
+        failures=[
+            CheckFailure(name=f["name"], observed=f["observed"], since=f["since"])
+            for f in health["failures"]
+        ],
         environment=config.env,
         tools_enabled=tools.enabled,
         memories=memory.count(),

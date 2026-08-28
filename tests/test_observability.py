@@ -380,3 +380,105 @@ def test_a_registry_whose_nodes_are_all_down_does_fail(recorder):
     result = recorder.evaluate({"nodes": registry}, only="node-present")[0]
     assert result.verdict is Verdict.FAIL
     assert "offline" in result.observed
+
+
+def test_health_says_how_long_something_has_been_broken(recorder):
+    """ "brain-answers is failing" says something is wrong; "failing since
+    yesterday morning" says the reboot broke it."""
+    from kai.observability.checks import Check
+    from kai.observability.checks import Outcome as CheckOutcome
+
+    def verdict(v):
+        return lambda parts: CheckOutcome(v, "the model answers", "x")
+
+    recorder._checks = (Check("brain-answers", "x", verdict(Verdict.PASS)),)
+    recorder.evaluate({})
+    assert recorder.health()["failing"] == 0
+    assert recorder.failing_since("brain-answers") is None
+
+    recorder._checks = (Check("brain-answers", "x", verdict(Verdict.FAIL)),)
+    first_failure = recorder.evaluate({})[0].at
+    recorder.evaluate({})
+    recorder.evaluate({})
+
+    health = recorder.health()
+    assert health["failing"] == 1
+    assert health["failures"][0]["name"] == "brain-answers"
+    assert health["failures"][0]["since"] == first_failure, (
+        "the first failure, not the latest"
+    )
+
+
+def test_recovering_clears_the_failing_since(recorder):
+    from kai.observability.checks import Check
+    from kai.observability.checks import Outcome as CheckOutcome
+
+    def verdict(v):
+        return lambda parts: CheckOutcome(v, "x", "y")
+
+    recorder._checks = (Check("flappy", "x", verdict(Verdict.FAIL)),)
+    recorder.evaluate({})
+    recorder._checks = (Check("flappy", "x", verdict(Verdict.PASS)),)
+    recorder.evaluate({})
+    assert recorder.failing_since("flappy") is None
+
+
+def test_a_skip_does_not_count_as_recovery(recorder):
+    """A check that could not look has not recovered; it just could not tell."""
+    from kai.observability.checks import Check
+    from kai.observability.checks import Outcome as CheckOutcome
+
+    def verdict(v):
+        return lambda parts: CheckOutcome(v, "x", "y")
+
+    recorder._checks = (Check("flappy", "x", verdict(Verdict.FAIL)),)
+    started = recorder.evaluate({})[0].at
+    recorder._checks = (Check("flappy", "x", verdict(Verdict.SKIPPED)),)
+    recorder.evaluate({})
+    recorder._checks = (Check("flappy", "x", verdict(Verdict.FAIL)),)
+    recorder.evaluate({})
+
+    assert recorder.failing_since("flappy") == started
+
+
+def test_an_unreachable_model_is_a_failure_not_a_skip(recorder):
+    """The check the scheduled suite exists for.
+
+    An earlier version skipped when the backend was unreachable, which is the
+    one case it most needed to report - it would have sat quiet through the
+    twenty-five hours Kai spent with no brain.
+    """
+
+    class Unreachable:
+        provider = "ollama"
+        model = "qwen3:14b"
+
+        def available(self):
+            return False
+
+    result = recorder.evaluate({"brain": Unreachable()}, only="brain-answers")[0]
+    assert result.verdict is Verdict.FAIL
+    assert "not answering" in result.observed
+
+
+def test_no_brain_wired_is_still_a_skip(recorder):
+    """The distinction: nothing configured is not the same as configured and
+    broken."""
+    result = recorder.evaluate({}, only="brain-answers")[0]
+    assert result.verdict is Verdict.SKIPPED
+
+
+def test_a_brain_that_raises_is_a_failure(recorder):
+    class Exploding:
+        provider = "ollama"
+        model = "qwen3:14b"
+
+        def available(self):
+            return True
+
+        def ask(self, prompt, **kwargs):
+            raise ConnectionError("connection refused")
+
+    result = recorder.evaluate({"brain": Exploding()}, only="brain-answers")[0]
+    assert result.verdict is Verdict.FAIL
+    assert "connection refused" in result.observed

@@ -125,6 +125,81 @@ system that may be broken, so it has to survive one.
 
 **These are slow, need a live model, and never run inside `pytest`.**
 
+### They run on a schedule
+
+The checks and the task engine both existed and were never introduced. Kai's
+model server went down after a reboot and stayed down for **twenty-five hours**;
+the only reason anybody found out was somebody logging in for an unrelated
+reason, while `brain-answers` sat there able to detect it in under a second with
+nothing ever calling it.
+
+So the backend now seeds a task:
+
+```bash
+KAI_SELF_CHECK_MINUTES=30      # 0 disables it
+```
+
+Two properties are deliberate.
+
+**Created only if absent, never reconciled.** Configuration decides the interval
+a task *starts* with; from then on the task is yours. Disable it, reschedule it,
+change its action — Kai will not put it back or argue, because a setting that
+silently re-enables something you turned off is a setting nobody can trust.
+Deleting is the exception: a deleted task is absent, so it returns on the next
+restart. Disable it to keep it gone.
+
+**The first run is deferred by one interval.** An interval task normally fires
+immediately, and for this one that would be wrong: a health check running during
+startup measures a system that is still starting. The model has not loaded — a
+cold 9.5 GB model takes ~50 s to answer its first question — so an immediate
+check records `FAIL` on every boot, which is precisely the habit that teaches
+people to ignore red. `POST /tasks/{id}/run` is there if you want it now.
+
+It gets one retry attempt, not three. A failing check is the *result*, not an
+error to retry; retrying "the model did not answer" with backoff would record
+the same finding three times and delay it by three minutes.
+
+### How long has it been broken
+
+```bash
+curl localhost:8000/observability | jq '{checks_failing, failures}'
+```
+
+```json
+{
+  "checks_failing": 2,
+  "failures": [
+    {"name": "brain-answers",
+     "observed": "ollama at qwen3:14b is configured and not answering",
+     "since": "2026-08-28T17:50:05Z"},
+    {"name": "node-present",
+     "observed": "every registered node is offline",
+     "since": "2026-08-28T17:50:05Z"}
+  ]
+}
+```
+
+`since` is the first failure in the current run of them, not the latest. *"is
+failing"* says something is wrong; *"failing since yesterday morning"* says the
+reboot broke it. A `SKIPPED` in between does not end the run — a check that
+could not look has not recovered, it just could not tell.
+
+`/status` carries `checks_failing` too, because that is where people look first.
+
+### The check that would not have caught it
+
+Wiring the scheduler up and simulating the outage found `brain-answers`
+reporting **SKIPPED** for an unreachable backend, on the grounds that a check
+which could not look should not claim a failure.
+
+That reasoning is right for "nothing is wired" and exactly wrong here. A
+configured model server that does not answer *is* the finding. It now fails, and
+says what it could not reach — the same distinction `node-present` already made
+between an empty registry and a registry that is entirely down.
+
+The lesson generalises: `SKIPPED` is for *no subject*, never for *a subject that
+is broken*.
+
 ### What a failing check does and does not prove
 
 It proves the named behaviour is not happening **now**. It does not say why, and

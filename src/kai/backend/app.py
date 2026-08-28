@@ -32,7 +32,11 @@ from kai.backend.routes import skills as skill_routes
 from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
-from kai.backend.scheduler import Scheduler, build_context
+from kai.backend.scheduler import (
+    Scheduler,
+    build_context,
+    ensure_self_check,
+)
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.diary import Diary
@@ -203,6 +207,10 @@ def create_app(
             governor=app.state.governor,
         )
         app.state.scheduler.start()
+        # Wire Kai's own health checks to its own scheduler. Both have
+        # existed since Modules 17 and 20 and were never introduced,
+        # which is how the model server stayed down for a day.
+        ensure_self_check(app.state.tasks, resolved_config.self_check.every_minutes)
         if resolved_config.tools.enabled:
             log.warning(
                 "tools are ENABLED: %s can act on this machine within %s",

@@ -272,3 +272,63 @@ def build_context(app_state: Any) -> Context:
             parts["brain"], parts["tools"], parts["planner"], parts["runs"]
         )
     return Context(parts)
+
+
+SELF_CHECK_TASK = "self-check"
+"""The name Kai's own health task is registered under.
+
+Fixed, because the whole point is that it is found again on the next start
+rather than created a second time.
+"""
+
+
+def ensure_self_check(tasks: Tasks, every_minutes: float) -> Task | None:
+    """Make sure Kai is asking itself whether it still works.
+
+    Created **only if absent**, and never reconciled afterwards. Configuration
+    decides the interval a task starts with; from then on the task is the
+    user's. Disable it, reschedule it, delete it - Kai will not put it back or
+    argue, because a setting that silently re-enables something somebody turned
+    off is a setting nobody can trust.
+
+    The one exception is deletion: a deleted task *is* absent, so it comes back
+    on the next restart. Disabling is the way to keep it gone, and
+    `docs/observability.md` says so.
+    """
+    if every_minutes <= 0:
+        log.info("scheduled self-check is disabled")
+        return None
+
+    existing = tasks.by_name(SELF_CHECK_TASK)
+    if existing is not None:
+        return existing
+
+    from datetime import timedelta
+
+    from kai.tasks import Retry, Schedule, Trigger
+
+    task = tasks.create(
+        name=SELF_CHECK_TASK,
+        action="self_check",
+        schedule=Schedule(Trigger.EVERY, every=timedelta(minutes=every_minutes)),
+        # One attempt. A failing check is the *result*, not an error to retry -
+        # retrying "the model did not answer" three times with backoff would
+        # record the same finding three times and delay it by three minutes.
+        retry=Retry(attempts=1),
+    )
+
+    # Not immediately, which is what an interval task normally does. A health
+    # check that runs during startup measures a system that is still starting:
+    # the model has not been loaded, the nodes have not been probed, and a cold
+    # 9.5 GB model takes ~50 s to answer its first question
+    # (`specs/model-stack.md`). Recording FAIL on every boot is exactly the
+    # habit that teaches people to ignore red.
+    #
+    # `POST /tasks/self-check/run` is there for anyone who wants it now.
+    task = tasks.defer(task.id, every_minutes * 60)
+    log.info(
+        "self-check scheduled every %g minutes, first run in %g",
+        every_minutes,
+        every_minutes,
+    )
+    return task

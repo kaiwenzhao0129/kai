@@ -207,6 +207,33 @@ class Store:
             ).fetchall()
         return [self._to_check(row) for row in rows]
 
+    def failing_since(self, name: str) -> datetime | None:
+        """When this check started failing, or `None` if it is not.
+
+        The sentence worth having. "brain-answers is failing" says something is
+        wrong now; "brain-answers has been failing for 25 hours" is what tells
+        you the model server went down after a reboot and nobody noticed.
+
+        Walks back from the latest result to the first FAIL in the current run
+        of them. A SKIPPED in between does not end the run - a check that could
+        not look has not recovered, it just could not tell.
+        """
+        rows = self._connection.execute(
+            "SELECT at, verdict FROM check_results WHERE name = ? "
+            "ORDER BY id DESC LIMIT 200",
+            (name,),
+        ).fetchall()
+        if not rows or rows[0]["verdict"] != Verdict.FAIL.value:
+            return None
+
+        started = rows[0]["at"]
+        for row in rows:
+            if row["verdict"] == Verdict.PASS.value:
+                break
+            if row["verdict"] == Verdict.FAIL.value:
+                started = row["at"]
+        return _parse(started)
+
     @staticmethod
     def _to_check(row: sqlite3.Row) -> CheckResult:
         return CheckResult(

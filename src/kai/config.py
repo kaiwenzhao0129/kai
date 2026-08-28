@@ -414,6 +414,23 @@ class PersonalityConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SelfCheckConfig:
+    """How often Kai asks itself whether it still works.
+
+    Exists because the checks and the scheduler were both built and never
+    introduced. Kai's model server was down for twenty-five hours after a
+    reboot and the only reason anybody found out was somebody logging in for an
+    unrelated reason - while `brain-answers` sat there, able to detect it in
+    under a second, with nothing ever calling it.
+    """
+
+    every_minutes: float = 30.0
+    """Zero disables it. Thirty is chosen against what a failure costs: the
+    checks take a couple of seconds and one model generation, and the thing
+    they catch is Kai being silently useless."""
+
+
+@dataclass(frozen=True, slots=True)
 class SkillsConfig:
     """Where skills live, and which of them may actually run.
 
@@ -497,6 +514,7 @@ class Config:
     diary: DiaryConfig
     nodes: NodesConfig = NodesConfig()
     skills: SkillsConfig = SkillsConfig()
+    self_check: SelfCheckConfig = SelfCheckConfig()
     """Last, and defaulted, because a Kai with no nodes declared still has
     one: the machine it is running on, derived from the brain settings."""
 
@@ -552,6 +570,16 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
         seen.add(name)
         specs.append(NodeSpec(name=name, runtime=runtime, base_url=url.rstrip("/")))
     return tuple(specs)
+
+
+def _float_at_least(key: str, raw: str, *, minimum: float) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigError(f"{key} must be a number, got {raw!r}") from None
+    if value < minimum:
+        raise ConfigError(f"{key} must be at least {minimum}, got {value}")
+    return value
 
 
 def _skill_settings(
@@ -770,6 +798,12 @@ def load_config(
         allowed_paths=allowed_paths,
     )
 
+    self_check = SelfCheckConfig(
+        every_minutes=_float_at_least(
+            "KAI_SELF_CHECK_MINUTES", get("KAI_SELF_CHECK_MINUTES", "30"), minimum=0
+        )
+    )
+
     raw_skills_path = get("KAI_SKILLS_PATH", "")
     skills = SkillsConfig(
         path=Path(raw_skills_path).expanduser() if raw_skills_path else None,
@@ -810,6 +844,7 @@ def load_config(
         tools=tools,
         nodes=nodes,
         skills=skills,
+        self_check=self_check,
         personality=personality,
         speech=speech,
         diary=diary,
