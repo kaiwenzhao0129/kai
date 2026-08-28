@@ -15,7 +15,14 @@ Specification: `specs/06-tools.md`
 
 from __future__ import annotations
 
-from kai.tools.base import Parameter, Permission, Result, Tool, describe
+from kai.tools.base import (
+    Parameter,
+    Permission,
+    Result,
+    Tool,
+    describe,
+    target_of,
+)
 from kai.tools.manager import ToolManager, build_manager
 
 __all__ = [
@@ -26,6 +33,7 @@ __all__ = [
     "Result",
     "build_manager",
     "describe",
+    "target_of",
     "NAME",
     "SPEC",
 ]

@@ -70,6 +70,31 @@ those exact arguments, still single-use. **There is no second path to a write
 and no flag that skips the first one.** Batching changed how often you are
 asked - once per run instead of once per file - and nothing else.
 
+### Writes aimed at the same thing
+
+A tool may declare which of its arguments names the thing it changes —
+`write_file` sets `target = "path"`. Two queued writes sharing one are two
+*versions of one change*, and the batch says so:
+
+```
+Approve 2 writes?
+  #1  write_file  INVENTORY.txt  "draft.txt\nnotes.txt\nreport.txt"
+  #2  write_file  INVENTORY.txt  "draft.txt: draft only\nnotes.txt: shopping…"
+      ⚠ 2 writes to INVENTORY.txt — the last one wins
+```
+
+This came from a real run: `qwen3:14b` wrote a file listing in step 4 and a
+better one in step 5, and because the arguments differed the two looked like
+unrelated actions. Approving both did one of two things depending on a flag —
+silently discarded the first work, or **failed the second** because the file now
+existed. Either way the person approving got an outcome they had not chosen.
+
+They are surfaced, not collapsed. Merging them automatically would run something
+that was never listed, and "two calls to one target are equivalent to the last
+of them" is true for `write_file` and cannot be assumed for a tool the
+orchestrator has never seen. Nothing else can work the grouping out either: a
+bare mapping of arguments gives no clue which key is the noun.
+
 Two consequences fall out of that and are deliberate:
 
 - **Silence is a no.** Approving three of fourteen rejects the other eleven.

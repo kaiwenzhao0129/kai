@@ -252,3 +252,42 @@ def test_a_run_needs_tools_to_be_enabled_to_write(config, memory, tools, planner
         body = client.post("/runs", json={"goal": "have a look"}).json()
     assert body["status"] == "done"
     assert body["proposals"] == []
+
+
+def test_a_conflicting_batch_says_so_over_http(armed, tmp_path):
+    """A person reviewing a batch must be told these are versions of one
+    change, not two changes."""
+    target = tmp_path / "out.txt"
+    client = armed(
+        [
+            Completion(text="1. draft\n2. improve", model="scripted"),
+            _write_call(target, "first"),
+            Completion(text="drafted", model="scripted"),
+            _write_call(target, "second"),
+        ]
+    )
+    with client:
+        body = client.post("/runs", json={"goal": "write a summary"}).json()
+
+    assert len(body["conflicts"]) == 1
+    first, second = body["proposals"]
+    assert first["target"] == str(target)
+    assert first["conflicts_with"] == [second["id"]]
+    assert second["conflicts_with"] == [first["id"]]
+
+
+def test_unrelated_writes_report_no_conflict(armed, tmp_path):
+    first, second = tmp_path / "a.txt", tmp_path / "b.txt"
+    client = armed(
+        [
+            Completion(text="1. write a\n2. write b", model="scripted"),
+            _write_call(first, "a"),
+            Completion(text="wrote a", model="scripted"),
+            _write_call(second, "b"),
+        ]
+    )
+    with client:
+        body = client.post("/runs", json={"goal": "write two files"}).json()
+
+    assert body["conflicts"] == []
+    assert all(p["conflicts_with"] == [] for p in body["proposals"])

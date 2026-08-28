@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS run_proposals (
     token      TEXT    NOT NULL,
     state      TEXT    NOT NULL DEFAULT 'queued',
     detail     TEXT,
-    created_at TEXT    NOT NULL
+    created_at TEXT    NOT NULL,
+    target     TEXT
 );
 CREATE INDEX IF NOT EXISTS run_proposals_run ON run_proposals (run_id, id);
 """
@@ -116,6 +117,19 @@ class Store:
             self._connection.execute(
                 "ALTER TABLE runs ADD COLUMN trace TEXT NOT NULL DEFAULT ''"
             )
+
+        proposals = self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'run_proposals'"
+        ).fetchone()
+        if proposals is None:
+            return
+        columns = {
+            row["name"]
+            for row in self._connection.execute("PRAGMA table_info(run_proposals)")
+        }
+        if "target" not in columns:
+            self._connection.execute("ALTER TABLE run_proposals ADD COLUMN target TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -245,12 +259,13 @@ class Store:
         permission: str,
         summary: str,
         token: str,
+        target: str | None = None,
     ) -> int:
         with self._write() as connection:
             cursor = connection.execute(
                 "INSERT INTO run_proposals "
                 "(run_id, tool, arguments, permission, summary, token, state, "
-                " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " created_at, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     tool,
@@ -260,6 +275,7 @@ class Store:
                     token,
                     ProposalState.QUEUED.value,
                     _now(),
+                    target,
                 ),
             )
         return int(cursor.lastrowid)
@@ -290,6 +306,7 @@ class Store:
                 state=ProposalState(row["state"]),
                 detail=row["detail"],
                 created_at=_parse(row["created_at"]),
+                target=row["target"],
             )
             for row in rows
         )

@@ -147,6 +147,7 @@ class Runs:
                 permission=proposal["permission"],
                 summary=proposal["summary"],
                 token=proposal["token"],
+                target=proposal.get("target"),
             )
             count += 1
 
@@ -155,7 +156,19 @@ class Runs:
                 run.id, RunStatus.AWAITING_APPROVAL, "approval_required"
             )
             log.info("run #%s holding %d write(s) for approval", run.id, count)
-        return self.get(run.id)
+
+        reloaded = self.get(run.id)
+        for group in reloaded.conflicts:
+            # Loud, because the person about to approve these is the only one
+            # who can tell whether the model changing its mind was intentional.
+            log.warning(
+                "run #%s: %d writes to %s - approving all of them runs all of "
+                "them, and the last wins",
+                reloaded.id,
+                len(group),
+                group[0].target,
+            )
+        return reloaded
 
     def resolve(
         self,
