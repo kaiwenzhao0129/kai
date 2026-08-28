@@ -95,8 +95,31 @@ class Scheduler:
         log.info("scheduler started, ticking every %.0fs", self._tick)
         return self._stop
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout: float = 5.0) -> None:
+        """Stop ticking, and wait for a tick already in flight.
+
+        The wait is the point. Setting the flag and returning leaves a thread
+        running against stores the caller is about to close, and the failure is
+        `sqlite3.ProgrammingError: Cannot operate on a closed database` from a
+        daemon thread during shutdown - which surfaces as an unrelated test
+        failing, on CI, sometimes.
+
+        Bounded rather than indefinite: a task that will not finish must not
+        stop the backend exiting. What is running keeps running as a daemon
+        thread and dies with the process, which is the same honesty
+        `docs/tasks.md` states about cancellation.
+        """
         self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=timeout)
+            if thread.is_alive():
+                log.warning(
+                    "a scheduled task did not finish within %.0fs of shutdown; "
+                    "leaving it to die with the process",
+                    timeout,
+                )
+        self._thread = None
 
     def tick(self, now: datetime | None = None) -> list[Task]:
         """Run whatever is due. Returns the tasks that were attempted."""

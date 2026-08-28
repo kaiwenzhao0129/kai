@@ -233,3 +233,21 @@ def test_the_self_check_can_be_disabled_and_stays_disabled(client):
 
     ensure_self_check(client.app.state.tasks, 30)
     assert _self_check(client)["state"] == "disabled"
+
+
+def test_the_scheduler_can_be_told_not_to_run_anything(config, tasks):
+    """A second backend serving the API must not race the first to run the same
+    task - and a test process should not share itself with a worker firing
+    whatever happens to be due."""
+    from dataclasses import replace
+
+    from kai.brain.adapters import EchoAdapter
+
+    app = create_app(
+        config=replace(config, tasks=replace(config.tasks, enabled=True)),
+        brain=Brain(EchoAdapter(model="echo"), system_prompt="x"),
+        tasks=tasks,
+    )
+    with TestClient(app) as client:
+        assert client.get("/tasks").status_code == 200, "the API still works"
+    assert app.state.scheduler._thread is None, "and it was shut down cleanly"

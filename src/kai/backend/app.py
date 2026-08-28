@@ -206,7 +206,10 @@ def create_app(
             build_context(app.state),
             governor=app.state.governor,
         )
-        app.state.scheduler.start()
+        if resolved_config.tasks.enabled:
+            app.state.scheduler.start()
+        else:
+            log.info("scheduled tasks are disabled; nothing will run on its own")
         # Wire Kai's own health checks to its own scheduler. Both have
         # existed since Modules 17 and 20 and were never introduced,
         # which is how the model server stayed down for a day.
@@ -243,6 +246,9 @@ def create_app(
         )
         yield
         log.info("backend shutting down")
+        # Before any store is closed: a tick in flight would otherwise be
+        # querying a database the next lines are about to shut.
+        app.state.scheduler.shutdown()
         if app.state.diary_stop is not None:
             app.state.diary_stop.set()
         # Only close what we created; an injected memory belongs to the caller.
@@ -254,7 +260,6 @@ def create_app(
             app.state.runs.close()
         if governor is None:
             app.state.governor.close()
-        app.state.scheduler.shutdown()
         if recorder is None:
             app.state.recorder.close()
         if tasks is None:

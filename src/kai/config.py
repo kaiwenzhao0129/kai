@@ -414,6 +414,19 @@ class PersonalityConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class TasksConfig:
+    """Whether this process executes scheduled work.
+
+    On by default and separable from having tasks at all, so a second backend
+    can serve the API without two of them racing to run the same task - and so a
+    test suite is not sharing its process with a worker that fires whatever
+    happens to be due.
+    """
+
+    enabled: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class SelfCheckConfig:
     """How often Kai asks itself whether it still works.
 
@@ -515,6 +528,7 @@ class Config:
     nodes: NodesConfig = NodesConfig()
     skills: SkillsConfig = SkillsConfig()
     self_check: SelfCheckConfig = SelfCheckConfig()
+    tasks: TasksConfig = TasksConfig()
     """Last, and defaulted, because a Kai with no nodes declared still has
     one: the machine it is running on, derived from the brain settings."""
 
@@ -798,6 +812,10 @@ def load_config(
         allowed_paths=allowed_paths,
     )
 
+    task_settings = TasksConfig(
+        enabled=_bool("KAI_TASKS_ENABLED", get("KAI_TASKS_ENABLED", "true"))
+    )
+
     self_check = SelfCheckConfig(
         every_minutes=_float_at_least(
             "KAI_SELF_CHECK_MINUTES", get("KAI_SELF_CHECK_MINUTES", "30"), minimum=0
@@ -845,6 +863,7 @@ def load_config(
         nodes=nodes,
         skills=skills,
         self_check=self_check,
+        tasks=task_settings,
         personality=personality,
         speech=speech,
         diary=diary,

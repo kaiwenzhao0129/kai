@@ -158,6 +158,28 @@ The tick interval is not schedule precision; it is the granularity of lateness.
 At 30 s it sits well below the one-minute floor a schedule may specify, so no
 schedule can be missed by rounding.
 
+## Turning the worker off
+
+```bash
+KAI_TASKS_ENABLED=false
+```
+
+The API still serves `/tasks` — you can create, read and disable them, and
+`POST /tasks/{id}/run` still works. Nothing fires on its own.
+
+Two reasons it exists. A second backend serving the API must not race the first
+to run the same task; one machine owns the clock. And a process that should not
+share itself with a background worker — a test suite, most obviously — should be
+able to say so. A scheduler thread firing whatever happens to be due races with
+whatever the caller is asserting, and the failure surfaces somewhere else
+entirely.
+
+`Scheduler.shutdown()` waits for a tick already in flight, bounded at five
+seconds. Setting the flag and returning left a thread querying stores the caller
+was about to close, which showed up as `sqlite3.ProgrammingError: Cannot operate
+on a closed database` from a daemon thread during shutdown — attributed, of
+course, to an unrelated test.
+
 ## Not done here
 
 - **No distributed scheduling.** One machine owns the clock.
