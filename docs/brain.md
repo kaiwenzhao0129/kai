@@ -105,9 +105,37 @@ symmetric. CJK characters are counted at roughly one token each rather than the
 alphabetic ~3.5 characters per token, since a Chinese conversation measured the
 English way comes out about four times too small.
 
+**Tool schemas are part of the prompt and are charged for.** They arrive beside
+the messages rather than inside one, so anything counting message content misses
+them entirely — and the five built-in tools are about 415 tokens, sent on every
+tool-enabled call.
+
 The estimate is checked rather than trusted: Ollama returns `prompt_eval_count`,
-the real number, and the brain logs a warning when the guess was more than 25%
-low.
+the real number, and the brain warns on **any** under-estimate. Not a tolerance
+around one — the contract is that the number errs high, so a request that came
+in over it has broken that contract however narrowly, and the failure it guards
+against gives no other warning.
+
+### What that check caught
+
+It worked, and the answer was that the estimate erred *low* — the one direction
+the design exists to prevent. Sixteen measurements against `qwen3:14b`:
+
+```
+guessed ~249 tokens, backend counted 659
+guessed ~405 tokens, backend counted 866
+guessed ~787 tokens, backend counted 1195
+```
+
+The gap was near-constant at 380–460 tokens whatever the prompt size, which is
+the signature of a fixed block nobody was counting rather than a wrong rate. It
+was the tool schemas. An earlier 25% tolerance meant the warning fired on every
+call and was read as noise rather than as the bug it was.
+
+Counting them removes the bias; a 10% `SAFETY_FACTOR` covers the ±5% of
+tokenizer noise that remains. Re-derived against all sixteen: **no
+under-estimates, erring high by 4–14%** — a few dropped turns, which is the
+cheap direction.
 
 Trimming happens in `complete()` and `complete_stream()` rather than in
 `build_messages()`, because those are the only places every request passes

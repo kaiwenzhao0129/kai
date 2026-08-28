@@ -57,9 +57,13 @@ def test_each_message_costs_more_than_its_text() -> None:
     """Role markers and separators are invisible in content but real in the
     window."""
     messages = [_message("user", 10), _message("assistant", 10)]
-    assert estimate_messages(messages) == sum(
-        estimate_tokens(m.content) + MESSAGE_OVERHEAD_TOKENS for m in messages
-    )
+    raw = sum(estimate_tokens(m.content) for m in messages)
+    with_overhead = raw + MESSAGE_OVERHEAD_TOKENS * len(messages)
+
+    assert estimate_messages(messages) > raw
+    # At least the per-message overhead, and never less than it: the safety
+    # margin only ever adds.
+    assert estimate_messages(messages) >= with_overhead
     assert estimate_messages(messages) > estimate_tokens("x" * 20)
 
 
@@ -162,3 +166,133 @@ def test_trimming_is_reported(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("INFO"):
         budget.fit(_long_conversation())
     assert "trimmed conversation" in caplog.text
+
+
+# -- tool schemas ------------------------------------------------------------
+#
+# The bug this module was written to prevent, which it had instead. Sixteen
+# measurements against qwen3:14b showed the estimate under-counting by up to
+# two and a half times, with a near-constant gap of 380-460 tokens — the
+# signature of a fixed block nobody was counting rather than a wrong rate. It
+# was the tool schemas: they travel beside the messages, so nothing looking at
+# message content ever saw them.
+
+from kai.brain.budget import SAFETY_FACTOR, estimate_tools  # noqa: E402
+
+SCHEMAS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read a UTF-8 text file inside the allowed paths.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File to read"}
+                },
+                "required": ["path"],
+            },
+        },
+    }
+]
+
+
+def test_offering_no_tools_costs_nothing() -> None:
+    assert estimate_tools([]) == 0
+
+
+def test_tool_schemas_are_counted() -> None:
+    """The regression. They are part of the prompt; nothing else sees them."""
+    messages = [_message("user", 40)]
+    without = estimate_messages(messages)
+    with_tools = estimate_messages(messages, SCHEMAS)
+    assert with_tools > without
+
+
+def test_the_real_builtin_toolset_is_charged_realistically() -> None:
+    """Five built-in tools measured at ~415 tokens against the live model, and
+    the whole prompt had been estimated at 249."""
+    from dataclasses import replace
+
+    from kai.backend.agent import tool_schemas
+    from kai.config import load_config
+    from kai.tools import build_manager
+
+    config = load_config(environ={"KAI_BRAIN_PROVIDER": "echo"})
+    schemas = tool_schemas(build_manager(replace(config.tools, enabled=True)))
+    assert 300 < estimate_tools(schemas) < 700
+
+
+def test_the_estimate_errs_high_against_measured_reality() -> None:
+    """Sixteen (estimate, actual) pairs recorded from a live orchestrator run.
+
+    The old estimator produced the first number; the second is what Ollama
+    counted. Re-deriving the fix against them asserts the property the module
+    promises — that the number is never optimistic — rather than any particular
+    constant.
+    """
+    tools_cost = 415  # what the five built-ins measured at
+    observed = [
+        (249, 659),
+        (263, 679),
+        (312, 742),
+        (326, 762),
+        (378, 829),
+        (405, 866),
+        (445, 881),
+        (526, 944),
+        (587, 995),
+        (648, 1046),
+        (709, 1097),
+        (770, 1148),
+        (604, 1042),
+        (665, 1093),
+        (726, 1144),
+        (787, 1195),
+    ]
+    for old_estimate, actual in observed:
+        corrected = round((old_estimate + tools_cost) * SAFETY_FACTOR)
+        assert corrected >= actual, (
+            f"still optimistic: {corrected} < {actual} (was {old_estimate})"
+        )
+
+
+def test_counting_tools_alone_would_not_have_been_enough() -> None:
+    """Why SAFETY_FACTOR exists, pinned so nobody removes it as a fudge.
+
+    Fixing only the missing schemas leaves ±5% of tokenizer noise, which landed
+    under in ten of the sixteen measurements. A margin that nearly always holds
+    is not a margin, because the failure it prevents is silent.
+    """
+    observed = [(405, 866), (378, 829), (312, 742)]
+    assert all(old + 415 < actual for old, actual in observed)
+
+
+def test_a_trim_charges_for_tools_before_keeping_any_turn() -> None:
+    """Trimming to exactly the limit and then adding four hundred tokens of
+    schemas would overflow by precisely the amount this prevents."""
+    budget = Budget(context_tokens=700, reserve_tokens=100)
+    messages = [
+        Message(role="system", content="you are Kai"),
+        *[_message("user", 400) for _ in range(6)],
+    ]
+    without = budget.fit(messages)
+    with_tools = budget.fit(messages, SCHEMAS)
+
+    assert len(without) < len(messages), "the fixture must actually trim"
+    assert len(with_tools) < len(without), "tools must cost turns"
+    assert budget.fits(with_tools, SCHEMAS)
+
+
+def test_what_survives_a_trim_actually_fits() -> None:
+    """The property that matters, with tools in play."""
+    budget = Budget(context_tokens=800, reserve_tokens=200)
+    messages = [
+        Message(role="system", content="you are Kai"),
+        *[_message("user", 300) for _ in range(8)],
+        _message("user", 50),
+    ]
+    kept = budget.fit(messages, SCHEMAS)
+    assert budget.fits(kept, SCHEMAS)
+    assert kept[0].role == "system"
+    assert kept[-1] is messages[-1], "the question being asked always survives"
