@@ -23,6 +23,35 @@ KAI_VISION_BASE_URL=              # defaults to the brain's backend
 
 `available: false` is the ordinary state, not a fault.
 
+## Which model, measured
+
+Both pulled onto the host and run against the same 260x60 PNG reading
+`ERROR 504`:
+
+| | `moondream` | `qwen2.5vl:7b` |
+|---|---|---|
+| size | 1.7 GB | 6.0 GB |
+| reads `ERROR 504` as | `ersror` | **`ERROR 504`** |
+| first call | ~20 s | ~22 s |
+| repeat call | **1.8 s** | ~14 s |
+| `qwen3:14b` stays resident | **yes** | **no — evicted** |
+| chat reload after | none needed | **9.1 s** |
+
+The size difference is not the interesting part; the residency is. `moondream`
+at 1.7 GB sits alongside `qwen3:14b`'s 9.3 GB inside 12 GB, so a vision call
+costs a load once and 1.8 s thereafter, and the chat model never moves.
+`qwen2.5vl:7b` does not fit alongside it — the chat model is evicted, and the
+next ordinary question pays 9.1 s to bring it back.
+
+**So the honest recommendation depends on what you want it for.** For reading
+text — the `detail="text"` case, and the one worth having — `moondream` is not
+good enough: `ersror` is not a transcription. For "is there a person in this
+photo", it is fine and effectively free.
+
+`qwen2.5vl:7b` is the one to configure if vision is a real feature rather than a
+check that the wiring works, and the price is that every picture costs the chat
+model its place in VRAM.
+
 ## Images are not kept
 
 The bytes are read, described, and dropped. What survives is the description and
