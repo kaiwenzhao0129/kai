@@ -6,6 +6,13 @@ from kai.__main__ import IMPLEMENTED, PENDING
 from kai.errors import KaiError, ModuleNotReadyError
 
 
+def test_there_are_no_stubs_left() -> None:
+    """`vision` was the last one. Kept as a test rather than deleted, because
+    the next module to be sketched will land in PENDING and this says what that
+    obliges it to do."""
+    assert PENDING == ()
+
+
 @pytest.mark.parametrize("name", PENDING)
 def test_stub_raises_a_kai_error(name: str) -> None:
     module = importlib.import_module(f"kai.{name}")

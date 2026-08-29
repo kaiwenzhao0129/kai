@@ -37,6 +37,8 @@ from kai.errors import (
     ToolPermissionError,
     ToolsDisabledError,
     UnknownActionError,
+    VisionError,
+    VisionUnsupportedError,
 )
 from kai.logging import get_logger
 
@@ -96,6 +98,13 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
         501,
         'Install the speech extra: pip install -e ".[speech]"',
     ),
+    (
+        VisionUnsupportedError,
+        501,
+        "Set KAI_VISION_MODEL to a model the backend serves. It will evict "
+        "the chat model from VRAM while it runs.",
+    ),
+    (VisionError, 422, None),
     (SpeechError, 422, None),
     (DiaryNotFoundError, 404, None),
     (EntityNotFoundError, 404, None),

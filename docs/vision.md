@@ -1,0 +1,121 @@
+# Vision
+
+Module 8. Kai understands images.
+
+Specification: [`specs/08-vision.md`](../specs/08-vision.md). The last stub in
+the codebase, and it was deferred for a reason that has partly expired.
+
+## Why it was deferred, and what changed
+
+A vision model and `qwen3:14b` do not fit in 12 GB together, so describing an
+image evicts the chat model and the next question loads it back. That is still
+true. What changed is the price: `specs/model-stack.md` said a swap cost ~50 s
+and that number was wrong — it is **~7 s each way**, measured twice
+([`brain.md`](brain.md)).
+
+Seven seconds is a real cost and not a prohibitive one. So this ships, off by
+default, and nothing pays the swap unless somebody sends an image.
+
+```bash
+KAI_VISION_MODEL=qwen2.5vl:7b     # empty means Kai cannot see
+KAI_VISION_BASE_URL=              # defaults to the brain's backend
+```
+
+`available: false` is the ordinary state, not a fault.
+
+## Images are not kept
+
+The bytes are read, described, and dropped. What survives is the description and
+a 16-character content hash.
+
+That is the whole of the spec's "respect privacy" as this module reads it. **A
+vision system that retains every image it is shown is a surveillance archive
+with a helpful interface**, and the retention is the part nobody notices until
+it matters. The hash is enough to see that the same picture was described twice
+and not enough to reconstruct it. The upload is not echoed back in the response
+either.
+
+If a caller wants the image kept, the caller keeps it. `source` records where it
+came from so a description can say what it was looking at.
+
+## Validated by content, never by name
+
+```python
+sniff(data)  # -> "png" | "jpeg" | "webp" | "gif" | None
+```
+
+A caller controls the filename and does not control the first eight bytes, so
+`screenshot.png` containing a shell script is refused. This is not a security
+boundary on its own — a decoder is what would be attacked — but claiming a
+format the file does not have should not be free.
+
+## Two ways in, because they answer different questions
+
+```bash
+curl -X POST localhost:8765/vision/describe \
+  -d '{"image": "<base64>", "detail": "full", "source": "a screenshot"}'
+
+curl -X POST localhost:8765/vision/describe-path \
+  -d '{"path": "/srv/media/shot.png", "detail": "text"}'
+```
+
+An upload is *"look at this"*, which is what a client holding an image needs. A
+path is *"look at that file"*, which is what a run or a task needs — and it is
+confined to `KAI_TOOLS_ALLOWED_PATHS`, the same list the file tools use. A
+second list for vision would be a second thing to keep in step, and the first
+time they disagreed one of them would be wrong.
+
+## Three detail levels
+
+| | |
+|---|---|
+| `brief` | one sentence — what a notification or a log line needs |
+| `full` | subject, setting, anything legible |
+| `text` | only the words, verbatim — the screenshot case |
+
+Every prompt ends by telling the model what to do when it cannot tell. A vision
+model asked to describe something will describe it whether or not it can see it,
+and `text` says so twice: **a confident wrong transcription of an invoice is
+worse than `[unreadable]`.**
+
+`prompt` overrides the built-in one, which is how a caller asks a specific
+question — *"which of these is the error?"* — instead of getting a general
+description and reading it themselves.
+
+## The model is replaceable
+
+The spec asks for that in as many words, so `kai/vision` never learns that
+Ollama exists. It takes a `Describer` callable — bytes, format, prompt — exactly
+as memory takes a summariser and the diary takes a writer. `backend/app.py`
+wires one in.
+
+`vision/ollama.py` is deliberately not in `brain/adapters/`. The brain's adapter
+turns *conversations* into completions and carries a context budget, a
+keep-alive policy and a tool schema; none of that applies to handing over one
+picture and one question. Sharing the class would mean every vision call
+inheriting a conversation's machinery and every brain call carrying an `images`
+field that is almost always empty.
+
+It asks for `keep_alive: 0`. A vision model held in VRAM is the chat model
+evicted, and the chat model is the one somebody is waiting on.
+
+## What this does not do
+
+- **No decision making, memory, or actions.** It returns a description. What
+  that means, and whether anything should happen because of it, belongs to
+  whoever asked — the spec is explicit and so is the module.
+- **No storage.** See above.
+- **No screen capture.** Kai does not take screenshots of its own accord; it
+  describes an image somebody hands it. Watching a screen unprompted is a
+  different module and a much larger decision.
+- **No face recognition.** The spec lists it under future features. Identifying
+  people in photographs is a capability with a different set of consequences
+  from describing them, and it should be chosen deliberately rather than
+  arriving as a side effect of a vision model being present.
+
+## Routing
+
+Module 11 already discovers a `vision` capability from what a node reports, and
+Module 12 already has a `VISION` task kind that requires it. Until now nothing
+provided one. A node serving a vision-capable model will be picked for vision
+work without further wiring.

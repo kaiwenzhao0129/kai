@@ -89,6 +89,14 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class VisionError(KaiError):
+    """An image could not be read or described."""
+
+
+class VisionUnsupportedError(VisionError):
+    """The format is not one Kai handles, or no vision model is configured."""
+
+
 class EventError(KaiError):
     """An inbound event could not be accepted."""
 

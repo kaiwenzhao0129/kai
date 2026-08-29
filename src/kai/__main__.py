@@ -33,11 +33,12 @@ IMPLEMENTED = (
     "skills",
     "knowledge",
     "events",
+    "vision",
     "speech",
     "diary",
 )
 
-PENDING = ("vision",)
+PENDING: tuple[str, ...] = ()
 
 MODULES = IMPLEMENTED + PENDING
 
@@ -62,7 +63,6 @@ def _report(config: Config) -> None:
     )
     log.info("implemented: %s", ", ".join(IMPLEMENTED))
     log.info("pending:     %s", ", ".join(PENDING))
-    log.info("Next: specs/08-vision.md (deferred)")
 
 
 def main(argv: list[str] | None = None) -> int:

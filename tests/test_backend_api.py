@@ -32,7 +32,7 @@ def test_status_reports_reality(client) -> None:
     assert names["tools"] is True
     assert names["planner"] is True
     assert names["speech"] is True
-    assert names["vision"] is False
+    assert names["vision"] is True, "vision stopped being a stub in Module 8"
 
 
 def test_chat_returns_the_completion(client) -> None:
