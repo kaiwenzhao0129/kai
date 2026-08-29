@@ -1,0 +1,48 @@
+# Starts the Ollama container once the GPU is actually there.
+#
+# Not a substitute for `restart: unless-stopped` in deploy/ollama.yml — it
+# covers a failure that policy provably cannot, which is worth stating because
+# the obvious reaction to "the container did not come back" is to reach for the
+# restart policy that is already set.
+#
+# Measured on the host, 2026-08-29, after the eGPU was absent at boot:
+#
+#     policy=unless-stopped  restarts=0
+#     dockerd: CDI device injection failed: unresolvable CDI devices
+#              nvidia.com/gpu=all
+#
+# `restarts=0` is the whole diagnosis. A restart policy restarts a container
+# that *ran and exited*. This one never starts: with no NVIDIA device on the
+# bus, CDI cannot resolve `nvidia.com/gpu=all` and creation fails. Docker has
+# nothing to restart, so it does not try — correctly, and unhelpfully.
+#
+# Install (system units, because Docker is a system service):
+#
+#     sudo cp deploy/kai-ollama-watchdog.{service,timer} /etc/systemd/system/
+#     sudo systemctl daemon-reload
+#     sudo systemctl enable --now kai-ollama-watchdog.timer
+#
+# What it does NOT fix: the eGPU dropping in the first place. That has happened
+# twice in a day and is a hardware or Thunderbolt question. This only makes the
+# recovery automatic instead of manual — Kai went 25 hours without a brain on
+# the first occurrence because nobody knew to run `docker start`.
+
+[Unit]
+Description=Start Ollama once the GPU is present
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+
+# Both halves are idempotent and verified on the host: `nvidia-smi -L` exits 0
+# only with a GPU on the bus, and `docker start` on a running container is a
+# no-op that also exits 0. So the ordinary case is a no-op costing one probe.
+#
+# `|| true` because a timer unit that fails every minute while the GPU is
+# genuinely unplugged fills the journal with an alarm nobody can act on — which
+# is how a real alarm stops being read.
+ExecStart=/bin/sh -c 'nvidia-smi -L >/dev/null 2>&1 && docker start ollama >/dev/null 2>&1 || true'
+
+[Install]
+WantedBy=multi-user.target

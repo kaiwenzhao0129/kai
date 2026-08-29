@@ -21,6 +21,38 @@ fix: the assumption is now reviewable in the same diff as the thing assuming it.
 
 ## Ollama
 
+### The restart policy cannot bring it back
+
+`ollama.yml` sets `restart: unless-stopped`, and that is correct and
+insufficient. Measured on the host after the eGPU was absent at boot:
+
+```
+policy=unless-stopped  restarts=0
+dockerd: CDI device injection failed: unresolvable CDI devices nvidia.com/gpu=all
+```
+
+`restarts=0` is the diagnosis. A restart policy restarts a container that *ran
+and exited*; this one never starts, because with no NVIDIA device on the bus CDI
+cannot resolve `nvidia.com/gpu=all` and creation fails. Docker has nothing to
+restart, so it does not try.
+
+So recovery needs something outside Docker:
+
+```bash
+sudo cp deploy/kai-ollama-watchdog.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kai-ollama-watchdog.timer
+```
+
+It probes for a GPU once a minute and starts the container when one appears.
+Both halves are idempotent, so the ordinary case costs one `nvidia-smi -L`.
+
+It does **not** fix the eGPU dropping — that happened twice on 2026-08-29 and is
+a hardware question. It makes the recovery automatic rather than manual, which
+is the part that cost 25 hours the first time, because nobody knew to run
+`docker start`.
+
+
 ```bash
 docker compose -f deploy/ollama.yml up -d
 ```
