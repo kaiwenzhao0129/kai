@@ -55,7 +55,7 @@ implement one:
 frontend     ->  backend  (HTTP only)
 backend      ->  brain, memory, tools, planner, orchestrator, nodes,
                  router, governance, observability, tasks, skills,
-                 knowledge, events, speech, vision, diary
+                 knowledge, events, outbound, speech, vision, diary
 planner      ->  memory, tools
 brain        ->  (nothing but config, logging, errors)
 diary        ->  (nothing but config, logging, errors)
@@ -69,6 +69,7 @@ tasks        ->  (nothing but config, logging, errors)
 skills       ->  tools  (for Permission, to check its own ceiling)
 knowledge    ->  (nothing but config, logging, errors)
 events       ->  (nothing but config, logging, errors)
+outbound     ->  (nothing but config, logging, errors)
 vision       ->  (nothing but config, logging, errors)
 producers    ->  config, logging  (separate processes, HTTP clients)
 ```
@@ -88,6 +89,13 @@ thing that does. See [`orchestrator.md`](orchestrator.md).
 asks the policy layer for permission rather than the policy layer reaching into
 the gate. It is optional, so a `ToolManager` built without one behaves exactly
 as it did before Module 19 - see [`governance.md`](governance.md).
+
+`outbound` is the case where the injected dependency is a *veto*. It takes the
+governor as a `Halting` protocol - `stopped`, and what the stop said - so the
+emergency switch silences Kai without outbound learning what an audit log is. It
+does not import `observability` either: the self-check composes its own
+notification in `backend/actions.py`, which is where the two meet. See
+[`outbound.md`](outbound.md).
 
 Context assembly is the same shape again: `backend/context.py` reads memory,
 knowledge, the planner and the orchestrator at once, so it lives where

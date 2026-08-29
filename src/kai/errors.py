@@ -109,6 +109,15 @@ class EventRejectedError(EventError):
     """The event was refused before it was recorded."""
 
 
+class NotificationError(KaiError):
+    """A channel could not deliver a notification.
+
+    Recorded against the delivery rather than raised at whatever asked. A
+    notification that did not arrive is a fact to write down, not an error to
+    propagate into the scheduler that was only trying to be helpful.
+    """
+
+
 class KnowledgeError(KaiError):
     """The knowledge graph could not be read or written."""
 

@@ -52,6 +52,12 @@ a hardware question. It makes the recovery automatic rather than manual, which
 is the part that cost 25 hours the first time, because nobody knew to run
 `docker start`.
 
+The other half of that 25 hours was nobody being told. Set `KAI_OUTBOUND_CHANNELS`
+and `KAI_NTFY_TOPIC` and the existing `self-check` task starts reporting an
+unanswering model within a minute — see [`docs/outbound.md`](../docs/outbound.md).
+Worth having even with the watchdog: it recovers what it can, and a failure it
+cannot recover from is exactly the one you want to hear about.
+
 
 ```bash
 docker compose -f deploy/ollama.yml up -d

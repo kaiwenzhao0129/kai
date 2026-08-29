@@ -192,8 +192,10 @@ KAI_NOTIFY_APPS=Discord,Signal          # on the bridge's machine
 
 - **No third-party clients.** No Gmail, no Discord API, no RSS. This module is
   the door; connectors come afterwards and use it.
-- **No outbound notification.** Kai reaching *you* is a real gap and a different
-  module — half of it built here would be worse than none.
+- **No outbound notification.** Built in Module 21 instead
+  ([`docs/outbound.md`](outbound.md)), which is where the argument for keeping
+  it out of here holds up: this module receives text from strangers, and that
+  module refuses to let a model write anything it sends.
 - **No replying.** Nothing here sends a message or acts on the service an event
   came from.
 - **No screen capture.** On-demand vision is Module 8 and stays there.

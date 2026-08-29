@@ -33,6 +33,7 @@ IMPLEMENTED = (
     "skills",
     "knowledge",
     "events",
+    "outbound",
     "vision",
     "speech",
     "diary",

@@ -16,6 +16,14 @@ That is the whole safety story for unattended operation, and it is worth stating
 in one sentence: **unattended is not unsupervised.** Kai does the reading, the
 reasoning and the proposing while nobody is watching, and the deciding still
 waits for somebody who is.
+
+## `notify` is here rather than in the tool registry
+
+Deliberately, and it is the reason `specs/21-outbound.md` exists. A tool is
+something a model can ask for; an action is something named in a task a person
+wrote. Kai speaking to the user unprompted belongs on the second list, because
+a message arriving on a phone under Kai's name must not be writable by
+anything that merely got into a context window.
 """
 
 from __future__ import annotations
@@ -24,7 +32,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kai.errors import UnknownActionError
+from kai.errors import NotificationError, UnknownActionError
 from kai.logging import get_logger
 
 log = get_logger(__name__)
@@ -79,15 +87,91 @@ def refresh_nodes(arguments: Mapping[str, Any], context: Context) -> str:
 
 
 def self_check(arguments: Mapping[str, Any], context: Context) -> str:
-    """Run the behavioural checks and report the tally."""
+    """Run the behavioural checks, report the tally, and say so if it is bad.
+
+    Notifying is on unless the task's arguments turn it off, which is a
+    deliberate choice about who has to remember what. Outbound has no channel
+    configured by default, so this is inert until somebody sets one up - and
+    once they do, the task that has been quietly detecting outages since Module
+    20 starts telling them without anyone having to know it needed editing.
+    """
     recorder = context.need("recorder")
     results = recorder.evaluate(dict(context.parts), only=arguments.get("name"))
     tally: dict[str, int] = {}
     for result in results:
         tally[result.verdict.value] = tally.get(result.verdict.value, 0) + 1
-    failed = [r.name for r in results if r.verdict.value == "fail"]
+    failing = [r for r in results if r.verdict.value == "fail"]
     summary = ", ".join(f"{n} {k}" for k, n in sorted(tally.items()))
-    return summary + (f" - failing: {', '.join(failed)}" if failed else "")
+
+    if failing and arguments.get("notify", True):
+        summary += _report_failures(failing, context)
+    return summary + (
+        f" - failing: {', '.join(r.name for r in failing)}" if failing else ""
+    )
+
+
+def _report_failures(failing: list[Any], context: Context) -> str:
+    """Tell the user which checks are failing, if there is any way to.
+
+    `context.parts.get`, not `context.need`: an installation with no outbound
+    wired must keep getting its self-check, not start failing it.
+
+    **The body is built from `name` and `expected` and never from `observed`.**
+    Those two are literals in `kai/observability/checks.py`; `observed` is
+    whatever the check saw, and for `brain-answers` that can include the
+    model's own words. A notification is the one place model text must not
+    reach unquoted (`docs/outbound.md`), and the cheapest way to guarantee it
+    is to compose only from strings that are in the source.
+    """
+    outbound = context.parts.get("outbound")
+    if outbound is None:
+        return ""
+    count = len(failing)
+    deliveries = outbound.notify(
+        title=f"Kai self-check: {count} failing",
+        body="\n".join(f"{r.name} - expected {r.expected}" for r in failing),
+    )
+    sent = [d for d in deliveries if d.delivered]
+    if sent:
+        return f" - notified via {', '.join(d.channel for d in sent)}"
+    why = deliveries[0].detail if deliveries else "nothing to send through"
+    return f" - not notified ({why})"
+
+
+def notify(arguments: Mapping[str, Any], context: Context) -> str:
+    """Send the user a message a person already wrote.
+
+    The wording is `title` and `body` from the task's own arguments. Nothing
+    here reads state, asks a model, or interpolates anything: a task is a thing
+    somebody wrote down, and this action sends exactly what they wrote.
+
+    Raises when nothing got through, which marks the task `failing` and puts it
+    in `GET /tasks`. That is the only honest place to report it - the channel
+    that would have told you is the one that just did not work.
+    """
+    outbound = context.need("outbound")
+    title = str(arguments.get("title", "")).strip()
+    if not title:
+        raise ValueError("notify needs a 'title'")
+
+    raw_key = arguments.get("key")
+    deliveries = outbound.notify(
+        title=title,
+        body=str(arguments.get("body", "")),
+        key=str(raw_key) if raw_key else None,
+    )
+    sent = [d for d in deliveries if d.delivered]
+    if sent:
+        return f"sent via {', '.join(d.channel for d in sent)}"
+    if not deliveries:
+        raise NotificationError("no channel accepted the notification")
+    first = deliveries[0]
+    if first.state.value in {"suppressed", "refused"}:
+        return f"not sent: {first.detail}"
+    raise NotificationError(
+        "every channel failed: "
+        + "; ".join(f"{d.channel}: {d.detail}" for d in deliveries)
+    )
 
 
 def write_diary(arguments: Mapping[str, Any], context: Context) -> str:
@@ -108,6 +192,7 @@ BUILTIN: dict[str, Action] = {
     "run_goal": run_goal,
     "refresh_nodes": refresh_nodes,
     "self_check": self_check,
+    "notify": notify,
     "write_diary": write_diary,
 }
 

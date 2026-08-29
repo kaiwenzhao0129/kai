@@ -437,6 +437,40 @@ class VisionConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class OutboundConfig:
+    """How Kai reaches the user, if it can.
+
+    `channels` defaults to **empty**, which means Kai says nothing unprompted.
+    That is the same default as `KAI_EVENT_PRODUCERS` and for the same reason:
+    the inbound door is shut until somebody opens it, and so is the outbound
+    one. A channel named here that cannot actually send raises at startup
+    rather than being skipped - see `kai/outbound/channels.py`.
+    """
+
+    channels: frozenset[str] = frozenset()
+    ntfy_server: str = "https://ntfy.sh"
+    """Point this at a self-hosted ntfy to keep notification text off a third
+    party's machine. The default is the public one, which is convenient and
+    means every alert's title and body cross somebody else's server."""
+
+    ntfy_topic: str = ""
+    """A topic is a password in the shape of a URL: anybody who knows it can
+    both read and publish. Choose one nobody would guess."""
+
+    ntfy_token: str = ""
+    """Optional bearer token for a server with access control."""
+
+    per_hour: int = 20
+    """The failure mode of an alerting system is being ignored, and the way it
+    gets there is volume."""
+
+    dedup_minutes: float = 60.0
+    """How long the same notification stays suppressed. Zero disables it, which
+    on a check that runs every thirty minutes means forty-eight messages a day
+    saying the same thing."""
+
+
+@dataclass(frozen=True, slots=True)
 class EventsConfig:
     """Who may tell Kai things, and how often.
 
@@ -565,13 +599,15 @@ class Config:
     speech: SpeechConfig
     diary: DiaryConfig
     nodes: NodesConfig = NodesConfig()
+    """Defaulted, because a Kai with no nodes declared still has one: the
+    machine it is running on, derived from the brain settings."""
+
     skills: SkillsConfig = SkillsConfig()
     self_check: SelfCheckConfig = SelfCheckConfig()
     tasks: TasksConfig = TasksConfig()
     events: EventsConfig = EventsConfig()
     vision: VisionConfig = VisionConfig()
-    """Last, and defaulted, because a Kai with no nodes declared still has
-    one: the machine it is running on, derived from the brain settings."""
+    outbound: OutboundConfig = OutboundConfig()
 
     @property
     def is_development(self) -> bool:
@@ -870,6 +906,26 @@ def load_config(
         ),
     )
 
+    outbound = OutboundConfig(
+        channels=frozenset(
+            part.strip().lower()
+            for part in get("KAI_OUTBOUND_CHANNELS", "").split(",")
+            if part.strip()
+        ),
+        ntfy_server=get("KAI_NTFY_SERVER", "https://ntfy.sh").strip()
+        or "https://ntfy.sh",
+        ntfy_topic=get("KAI_NTFY_TOPIC", "").strip(),
+        ntfy_token=get("KAI_NTFY_TOKEN", "").strip(),
+        per_hour=_int(
+            "KAI_OUTBOUND_PER_HOUR", get("KAI_OUTBOUND_PER_HOUR", "20"), minimum=1
+        ),
+        dedup_minutes=_float_at_least(
+            "KAI_OUTBOUND_DEDUP_MINUTES",
+            get("KAI_OUTBOUND_DEDUP_MINUTES", "60"),
+            minimum=0,
+        ),
+    )
+
     task_settings = TasksConfig(
         enabled=_bool("KAI_TASKS_ENABLED", get("KAI_TASKS_ENABLED", "true"))
     )
@@ -924,6 +980,7 @@ def load_config(
         tasks=task_settings,
         events=events,
         vision=vision,
+        outbound=outbound,
         personality=personality,
         speech=speech,
         diary=diary,

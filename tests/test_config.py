@@ -235,3 +235,39 @@ def test_the_embedding_model_reaches_the_adapter() -> None:
         env_file=Path("/nonexistent"),
     )
     assert build_adapter(config.brain).embed_model == "embeddinggemma"
+
+
+# -- outbound ----------------------------------------------------------------
+
+
+def test_outbound_is_silent_by_default() -> None:
+    """Kai says nothing unprompted until somebody names a channel."""
+    config = load_config(environ={})
+    assert config.outbound.channels == frozenset()
+    assert config.outbound.ntfy_topic == ""
+
+
+def test_outbound_channels_are_read_as_a_list() -> None:
+    config = load_config(environ={"KAI_OUTBOUND_CHANNELS": "log, NTFY"})
+    assert config.outbound.channels == frozenset({"log", "ntfy"})
+
+
+def test_ntfy_settings_are_read() -> None:
+    config = load_config(
+        environ={
+            "KAI_NTFY_SERVER": "https://ntfy.internal/",
+            "KAI_NTFY_TOPIC": "kai-alerts",
+            "KAI_NTFY_TOKEN": "tk_secret",
+        }
+    )
+    assert config.outbound.ntfy_server == "https://ntfy.internal/"
+    assert config.outbound.ntfy_topic == "kai-alerts"
+    assert config.outbound.ntfy_token == "tk_secret"
+
+
+def test_outbound_limits_are_read() -> None:
+    config = load_config(
+        environ={"KAI_OUTBOUND_PER_HOUR": "5", "KAI_OUTBOUND_DEDUP_MINUTES": "0"}
+    )
+    assert config.outbound.per_hour == 5
+    assert config.outbound.dedup_minutes == 0
