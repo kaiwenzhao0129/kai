@@ -1,0 +1,20 @@
+# Runs the watchdog shortly after boot and every minute after.
+#
+# A minute is chosen against what the failure costs, not against tidiness: the
+# eGPU is reconnected by hand, and the gap between plugging it in and Kai having
+# a brain again should be shorter than the time it takes to wonder whether it
+# worked.
+
+[Unit]
+Description=Check whether Ollama should be running
+Requires=kai-ollama-watchdog.service
+
+[Timer]
+# The GPU may enumerate a little after the rest of the boot, so the first check
+# is not at zero.
+OnBootSec=45s
+OnUnitActiveSec=60s
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
