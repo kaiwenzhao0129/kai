@@ -113,6 +113,29 @@ evicted, and the chat model is the one somebody is waiting on.
   from describing them, and it should be chosen deliberately rather than
   arriving as a side effect of a vision model being present.
 
+## Kai can use it too
+
+Module 8 shipped an API and no tool, so a *client* could ask Kai to describe a
+picture and Kai could not do it for itself. An orchestrator step saying "read the
+error in this screenshot" had no way to.
+
+```
+describe_image(path, detail="text", question=None)   # READ
+```
+
+`READ`, and that is not a formality: describing an image touches no byte of the
+file and writes nothing, and the picture is dropped once described. The model
+swap it costs is a performance question, not a permission one.
+
+It is registered **only when a vision model is configured**. A `describe_image`
+that always answers "no vision model is configured" is noise in the registry —
+and after Module 14 it is noise occupying one of the twelve slots a prompt gets
+offered.
+
+Failures come back as a refused `Result` rather than an exception: a wrong path
+or an unsupported format is something the model can read and act on, not
+something that should end a run.
+
 ## Routing
 
 Module 11 already discovers a `vision` capability from what a node reports, and

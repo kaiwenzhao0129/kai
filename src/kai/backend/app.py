@@ -56,7 +56,7 @@ from kai.skills import Skills
 from kai.speech import Speech
 from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
-from kai.tools.builtin import builtin_tools
+from kai.tools.builtin import builtin_tools, vision_tools
 from kai.vision import Vision
 
 log = get_logger(__name__)
@@ -184,6 +184,12 @@ def create_app(
         # into the same registry as the built-ins so they meet the same
         # permission gate, the same confirmation tokens and the same audit log.
         # A skill with its own execution path would be a second front door.
+        # Before the tool manager: `describe_image` is only registered when
+        # something can actually see, so vision has to exist by the time the
+        # registry is assembled.
+        app.state.vision = (
+            vision if vision is not None else _build_vision(resolved_config)
+        )
         app.state.skills = (
             skills if skills is not None else Skills.from_config(resolved_config)
         )
@@ -195,6 +201,7 @@ def create_app(
                 resolved_config,
                 tools=(
                     *builtin_tools(resolved_config.tools),
+                    *vision_tools(resolved_config.tools, app.state.vision),
                     *app.state.skills.tools(),
                 ),
                 governor=app.state.governor,
@@ -225,9 +232,6 @@ def create_app(
         )
         # After the governor: the stop switch has to refuse ingestion, not
         # only execution. A halt that keeps filling the queue is a pause.
-        app.state.vision = (
-            vision if vision is not None else _build_vision(resolved_config)
-        )
         app.state.events = (
             events
             if events is not None
