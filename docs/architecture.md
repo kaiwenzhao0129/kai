@@ -69,6 +69,7 @@ tasks        ->  (nothing but config, logging, errors)
 skills       ->  tools  (for Permission, to check its own ceiling)
 knowledge    ->  (nothing but config, logging, errors)
 events       ->  (nothing but config, logging, errors)
+vision       ->  (nothing but config, logging, errors)
 producers    ->  config, logging  (separate processes, HTTP clients)
 ```
 

@@ -1,0 +1,84 @@
+"""Vision endpoints.
+
+Two ways in, because they answer different questions. An upload is "look at
+this", which is what a client with an image in hand needs. A path is "look at
+that file", which is what a run or a task needs, and it is confined to the same
+allowed paths the file tools use rather than to a second list that could drift
+from them.
+
+Neither stores the image. See `kai/vision/__init__.py`.
+"""
+
+from __future__ import annotations
+
+import base64
+
+from fastapi import APIRouter
+
+from kai.backend.deps import ConfigDep, VisionDep
+from kai.backend.schemas import (
+    DescribeImageRequest,
+    DescribePathRequest,
+    ImageDescription,
+    VisionStatus,
+)
+from kai.errors import VisionError
+from kai.vision import Description, Detail
+
+router = APIRouter(prefix="/vision", tags=["vision"])
+
+
+def _to_schema(description: Description) -> ImageDescription:
+    return ImageDescription(
+        text=description.text,
+        digest=description.digest,
+        detail=description.detail.value,
+        model=description.model,
+        at=description.at,
+        source=description.source,
+        duration_ms=(
+            round(description.duration_ms, 1) if description.duration_ms else None
+        ),
+    )
+
+
+@router.get("", response_model=VisionStatus, summary="Whether Kai can see")
+def status(vision: VisionDep) -> VisionStatus:
+    """`available: false` is the ordinary state, not a fault.
+
+    It means no vision model is configured, which is a deliberate choice on a
+    12 GB card that is already holding a chat model.
+    """
+    return VisionStatus(available=vision.available, model=vision.model)
+
+
+@router.post("/describe", response_model=ImageDescription, summary="Look at this")
+def describe(request: DescribeImageRequest, vision: VisionDep) -> ImageDescription:
+    """Describe a base64 image. The bytes are dropped once described."""
+    try:
+        data = base64.b64decode(request.image, validate=True)
+    except Exception as exc:
+        raise VisionError("image is not valid base64") from exc
+
+    return _to_schema(
+        vision.look(
+            data,
+            detail=Detail(request.detail),
+            source=request.source,
+            prompt=request.prompt,
+        )
+    )
+
+
+@router.post("/describe-path", response_model=ImageDescription, summary="Look at that")
+def describe_path(
+    request: DescribePathRequest, vision: VisionDep, config: ConfigDep
+) -> ImageDescription:
+    """Describe an image already on this machine.
+
+    Confined to `KAI_TOOLS_ALLOWED_PATHS` - the same list the file tools use.
+    A second list for vision would be a second thing to keep in step, and the
+    first time they disagreed one of them would be wrong.
+    """
+    image = vision.read(request.path, allowed=config.tools.allowed_paths)
+    return _to_schema(vision.describe(image, Detail(request.detail), request.prompt))

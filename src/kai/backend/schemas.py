@@ -753,3 +753,46 @@ class EventResponse(BaseModel):
     re-fired."""
 
     fired: list[str] = Field(default_factory=list)
+
+
+class VisionStatus(BaseModel):
+    """Whether Kai can see, and with what."""
+
+    available: bool
+    model: str = ""
+
+
+class DescribeImageRequest(BaseModel):
+    """An image to look at, base64-encoded."""
+
+    image: str
+    detail: Literal["brief", "full", "text"] = "full"
+    source: str = ""
+    """Where it came from, for the description to name. Never used to reopen
+    anything."""
+
+    prompt: str | None = None
+    """Ask a specific question instead of getting a general description."""
+
+
+class DescribePathRequest(BaseModel):
+    """An image already on the machine, inside KAI_TOOLS_ALLOWED_PATHS."""
+
+    path: str
+    detail: Literal["brief", "full", "text"] = "full"
+    prompt: str | None = None
+
+
+class ImageDescription(BaseModel):
+    """What a model said about an image. The image itself is not kept."""
+
+    text: str
+    digest: str
+    """A short content hash. Enough to notice the same picture twice, not
+    enough to reconstruct it."""
+
+    detail: str
+    model: str
+    at: datetime
+    source: str = ""
+    duration_ms: float | None = None

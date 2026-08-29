@@ -33,6 +33,7 @@ from kai.backend.routes import skills as skill_routes
 from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
+from kai.backend.routes import vision as vision_routes
 from kai.backend.scheduler import (
     Scheduler,
     build_context,
@@ -56,8 +57,31 @@ from kai.speech import Speech
 from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
 from kai.tools.builtin import builtin_tools
+from kai.vision import Vision
 
 log = get_logger(__name__)
+
+
+def _build_vision(config: Config) -> Vision:
+    """A `Vision` that can see, if a model is configured, and one that says so
+    plainly if not.
+
+    Composed here rather than in the module because wiring a backend to a model
+    is the backend's job - `kai/vision` never learns that Ollama exists, which
+    is what the spec means by keeping the model replaceable.
+    """
+    if not config.vision.model:
+        return Vision()
+
+    from kai.vision.ollama import OllamaVision
+
+    return Vision(
+        describer=OllamaVision(
+            config.vision.model, config.vision.base_url or config.brain.base_url
+        ),
+        model=config.vision.model,
+    )
+
 
 DESCRIPTION = """
 Kai's communication layer: the traffic controller between the frontend and
@@ -111,6 +135,7 @@ def create_app(
     skills: Skills | None = None,
     knowledge: Knowledge | None = None,
     events: Events | None = None,
+    vision: Vision | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -200,6 +225,9 @@ def create_app(
         )
         # After the governor: the stop switch has to refuse ingestion, not
         # only execution. A halt that keeps filling the queue is a pause.
+        app.state.vision = (
+            vision if vision is not None else _build_vision(resolved_config)
+        )
         app.state.events = (
             events
             if events is not None
@@ -309,6 +337,7 @@ def create_app(
     app.include_router(skill_routes.router)
     app.include_router(knowledge_routes.router)
     app.include_router(event_routes.router)
+    app.include_router(vision_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

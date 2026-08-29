@@ -414,6 +414,21 @@ class PersonalityConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class VisionConfig:
+    """Which model describes images, if any.
+
+    Empty is the default and means Kai cannot see. That is a deployment choice,
+    not a fault: a vision model does not fit in 12 GB alongside `qwen3:14b`, so
+    turning this on means accepting a model swap - about 7 s each way - on any
+    request that involves a picture.
+    """
+
+    model: str = ""
+    base_url: str = ""
+    """Defaults to the brain's backend, which is where the model already is."""
+
+
+@dataclass(frozen=True, slots=True)
 class EventsConfig:
     """Who may tell Kai things, and how often.
 
@@ -546,6 +561,7 @@ class Config:
     self_check: SelfCheckConfig = SelfCheckConfig()
     tasks: TasksConfig = TasksConfig()
     events: EventsConfig = EventsConfig()
+    vision: VisionConfig = VisionConfig()
     """Last, and defaulted, because a Kai with no nodes declared still has
     one: the machine it is running on, derived from the brain settings."""
 
@@ -829,6 +845,11 @@ def load_config(
         allowed_paths=allowed_paths,
     )
 
+    vision = VisionConfig(
+        model=get("KAI_VISION_MODEL", "").strip(),
+        base_url=get("KAI_VISION_BASE_URL", "").strip(),
+    )
+
     events = EventsConfig(
         producers=frozenset(
             part.strip().lower()
@@ -893,6 +914,7 @@ def load_config(
         self_check=self_check,
         tasks=task_settings,
         events=events,
+        vision=vision,
         personality=personality,
         speech=speech,
         diary=diary,

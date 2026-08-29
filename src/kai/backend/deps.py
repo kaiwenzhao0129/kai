@@ -29,6 +29,7 @@ from kai.skills import Skills
 from kai.speech import Speech
 from kai.tasks import Tasks
 from kai.tools import ToolManager
+from kai.vision import Vision
 
 
 def get_config(request: Request) -> Config:
@@ -95,6 +96,10 @@ def get_events(request: Request) -> Events:
     return request.app.state.events
 
 
+def get_vision(request: Request) -> Vision:
+    return request.app.state.vision
+
+
 def get_scheduler(request: Request):
     return request.app.state.scheduler
 
@@ -133,6 +138,7 @@ TasksDep = Annotated[Tasks, Depends(get_tasks)]
 SkillsDep = Annotated[Skills, Depends(get_skills)]
 KnowledgeDep = Annotated[Knowledge, Depends(get_knowledge)]
 EventsDep = Annotated[Events, Depends(get_events)]
+VisionDep = Annotated[Vision, Depends(get_vision)]
 SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]
