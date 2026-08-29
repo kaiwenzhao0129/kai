@@ -427,6 +427,14 @@ class VisionConfig:
     base_url: str = ""
     """Defaults to the brain's backend, which is where the model already is."""
 
+    keep_alive: str = "5m"
+    """How long the vision model stays loaded after a call.
+
+    Not `0`. Unloading immediately costs a reload on every call - measured at
+    3.1 s against `moondream` - and does not prevent the eviction it was meant
+    to, because that happens when the vision model loads rather than when it
+    lingers. See `kai/vision/ollama.py`."""
+
 
 @dataclass(frozen=True, slots=True)
 class EventsConfig:
@@ -848,6 +856,7 @@ def load_config(
     vision = VisionConfig(
         model=get("KAI_VISION_MODEL", "").strip(),
         base_url=get("KAI_VISION_BASE_URL", "").strip(),
+        keep_alive=get("KAI_VISION_KEEP_ALIVE", "5m").strip() or "5m",
     )
 
     events = EventsConfig(

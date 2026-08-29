@@ -77,7 +77,9 @@ def _build_vision(config: Config) -> Vision:
 
     return Vision(
         describer=OllamaVision(
-            config.vision.model, config.vision.base_url or config.brain.base_url
+            config.vision.model,
+            config.vision.base_url or config.brain.base_url,
+            keep_alive=config.vision.keep_alive,
         ),
         model=config.vision.model,
     )

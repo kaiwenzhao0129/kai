@@ -96,8 +96,32 @@ picture and one question. Sharing the class would mean every vision call
 inheriting a conversation's machinery and every brain call carrying an `images`
 field that is almost always empty.
 
-It asks for `keep_alive: 0`. A vision model held in VRAM is the chat model
-evicted, and the chat model is the one somebody is waiting on.
+### The keep-alive was wrong
+
+It asked for `keep_alive: 0` — unload immediately — on the reasoning that *"a
+vision model held in VRAM is the chat model evicted"*.
+
+**That reasoning is backwards.** `keep_alive` does not prevent an eviction: the
+eviction happens when the vision model *loads*. All it controls is whether the
+model lingers afterwards, by which point the chat model has already gone if it
+was going to.
+
+What `0` actually bought was a full reload on every call. Measured against
+`moondream` on the host, three consecutive descriptions:
+
+```
+keep_alive=0     22.2s  20.8s  22.3s
+keep_alive=5m    20.0s   1.8s   1.8s
+```
+
+And `qwen3:14b` stayed resident throughout — 9.3 GB and 1.1 GB fit in 12 GB
+together. A small vision model **coexists**, and unloading it after every call
+paid twenty seconds for nothing.
+
+Five minutes rather than `-1`, because a large vision model *does* displace the
+chat model and holding one indefinitely for a question asked once is the
+opposite mistake. `KAI_VISION_KEEP_ALIVE=0` restores the old behaviour on a card
+too small to hold both.
 
 ## What this does not do
 
