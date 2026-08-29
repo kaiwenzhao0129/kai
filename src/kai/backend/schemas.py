@@ -702,3 +702,54 @@ class NeighbourhoodResponse(BaseModel):
     relations: list[RelationResponse]
     rendered: str
     """The form that goes into a prompt."""
+
+
+class IncomingEvent(BaseModel):
+    """Something a producer is telling Kai.
+
+    Every field is the producer's claim. `source` is deliberately absent: a
+    producer does not get to say how trusted it is, and everything through this
+    door is `external`.
+    """
+
+    producer: Annotated[str, Field(min_length=1, max_length=60)]
+    """Which bridge is speaking - `notifications`, not `Discord`."""
+
+    kind: Annotated[str, Field(min_length=1, max_length=60)]
+    """The event name. Fires `on_event` tasks that match; unknown names are
+    accepted and fire nothing."""
+
+    body: str = ""
+    origin: str = ""
+    """Who the producer says wrote it. Recorded, never believed."""
+
+    at: datetime | None = None
+    """The producer's own clock. A delivered backlog keeps the order it
+    happened in rather than collapsing to the moment it arrived."""
+
+    key: str | None = None
+    """Idempotency. A message id beats anything Kai could derive."""
+
+
+class EventRecord(BaseModel):
+    id: int
+    producer: str
+    kind: str
+    origin: str = ""
+    body: str
+    at: datetime
+    received_at: datetime
+    source: str
+    """Always `external`. See docs/events.md."""
+
+    fired: list[str] = Field(default_factory=list)
+
+
+class EventResponse(BaseModel):
+    event: EventRecord
+    accepted: bool
+    fresh: bool
+    """False for a replay: accepted, already recorded, deliberately not
+    re-fired."""
+
+    fired: list[str] = Field(default_factory=list)

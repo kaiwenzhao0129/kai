@@ -18,6 +18,8 @@ from kai.errors import (
     DiaryNotFoundError,
     EmergencyStopError,
     EntityNotFoundError,
+    EventNotFoundError,
+    EventRejectedError,
     ExecutionTimeoutError,
     KaiError,
     ModelNotFoundError,
@@ -97,6 +99,13 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
     (SpeechError, 422, None),
     (DiaryNotFoundError, 404, None),
     (EntityNotFoundError, 404, None),
+    (EventNotFoundError, 404, None),
+    (
+        EventRejectedError,
+        403,
+        "Producers must be named in KAI_EVENT_PRODUCERS, which is empty by "
+        "default. An inbound door that is open by default is not a door.",
+    ),
     (RunNotFoundError, 404, None),
     (TaskNotFoundError, 404, None),
     (SkillNotFoundError, 404, None),

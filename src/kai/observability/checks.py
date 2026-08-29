@@ -113,13 +113,20 @@ def _personality_reaches_the_model(parts: dict[str, Any]) -> Outcome:
 
 def _memory_recalls_what_it_stored(parts: dict[str, Any]) -> Outcome:
     """Catches an embedding model changed underneath existing vectors, which
-    leaves recall silently returning nothing relevant."""
+    leaves recall silently returning nothing relevant.
+
+    This check called `memory.remember()`, which has never existed - the method
+    is `store()`. Every test ran it with no memory wired, so it reported
+    SKIPPED and nobody looked. It only failed once it ran against the real
+    thing on the host, which is the argument for running checks in production
+    rather than only in a suite.
+    """
     expected = "a freshly stored memory is found by searching for it"
     memory = parts.get("memory")
     if memory is None:
         return skipped(expected, "no memory")
     probe = "Kai self-check: the reference fruit is a persimmon"
-    memory.remember(probe)
+    memory.store(probe)
     found = memory.context_for("what is the reference fruit", limit=5)
     if any("persimmon" in record.content for record in found):
         return passed(expected, f"recalled from {len(found)} candidates")
