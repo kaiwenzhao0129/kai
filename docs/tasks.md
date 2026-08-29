@@ -183,10 +183,12 @@ course, to an unrelated test.
 ## Not done here
 
 - **No distributed scheduling.** One machine owns the clock.
-- **No alerting on failure.** A `failing` task is visible at `GET /tasks` and in
-  the dashboard, and nothing tells you about it. Deciding something is worth
-  interrupting somebody for is a policy question Module 19 declined to answer
-  and this module does not reopen.
+- **No alerting on failure — resolved in Module 21.** A `failing` task is
+  visible at `GET /tasks` and in the dashboard, and this module still tells you
+  nothing about it. What changed is that there is now somewhere to say it: a
+  task can name the `notify` action, and the policy question stays answered by
+  the person who wrote that task rather than by any module.
+  See [`docs/outbound.md`](outbound.md).
 - **`nightly.py` still runs the diary on its own thread.** The `write_diary`
   action exists, so the diary *could* become an ordinary task, but migrating a
   working nightly job to prove a point is how a working nightly job stops

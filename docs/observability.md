@@ -238,6 +238,10 @@ Stated plainly, because the spec asks for it.
 - **No metrics backend.** No Prometheus, no time-series database. A counter
   nobody reads is not observability.
 - **No alerting.** Deciding something is worth waking somebody for is a policy
-  question this module does not have the standing to answer.
+  question this module does not have the standing to answer — and Module 21 did
+  not grant itself that standing either. What it added is a *channel*: the
+  `self-check` task now sends a notification when a check fails, because a task
+  a person wrote said to. This module still only records.
+  See [`docs/outbound.md`](outbound.md).
 - **No retention policy.** Kai's scale is one person. If these tables ever grow
   enough to matter, that is a good problem and a later one.

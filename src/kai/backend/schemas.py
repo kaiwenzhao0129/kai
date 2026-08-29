@@ -755,6 +755,43 @@ class EventResponse(BaseModel):
     fired: list[str] = Field(default_factory=list)
 
 
+class DeliveryRecord(BaseModel):
+    """One attempt to tell the user one thing."""
+
+    id: int
+    key: str
+    channel: str = ""
+    """Empty when the outcome was decided before a channel was involved."""
+
+    title: str
+    body: str = ""
+    state: str
+    """`sent`, `failed`, `suppressed`, `refused`, or `pending` for a row
+    written just before a crash."""
+
+    detail: str = ""
+    created_at: datetime
+    settled_at: datetime | None = None
+
+
+class OutboundStatus(BaseModel):
+    """Whether Kai can reach the user, and how."""
+
+    available: bool
+    """False by default. Kai says nothing unprompted until a channel is
+    configured."""
+
+    channels: list[str] = Field(default_factory=list)
+    delivered: int = 0
+
+
+class TestNotification(BaseModel):
+    sent: list[str] = Field(default_factory=list)
+    """Channels that accepted it. Empty means nobody was told."""
+
+    deliveries: list[DeliveryRecord] = Field(default_factory=list)
+
+
 class VisionStatus(BaseModel):
     """Whether Kai can see, and with what."""
 

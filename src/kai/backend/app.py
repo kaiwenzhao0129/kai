@@ -25,6 +25,7 @@ from kai.backend.routes import login as login_routes
 from kai.backend.routes import memory as memory_routes
 from kai.backend.routes import nodes as node_routes
 from kai.backend.routes import observability as observability_routes
+from kai.backend.routes import outbound as outbound_routes
 from kai.backend.routes import personality as personality_routes
 from kai.backend.routes import plans as plan_routes
 from kai.backend.routes import route as route_routes
@@ -50,6 +51,7 @@ from kai.memory import Memory
 from kai.nodes import Registry
 from kai.observability import Recorder
 from kai.orchestrator import Runs
+from kai.outbound import Outbound
 from kai.personality import Personality
 from kai.planner import Planner
 from kai.skills import Skills
@@ -137,6 +139,7 @@ def create_app(
     skills: Skills | None = None,
     knowledge: Knowledge | None = None,
     events: Events | None = None,
+    outbound: Outbound | None = None,
     vision: Vision | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
@@ -239,6 +242,14 @@ def create_app(
             if events is not None
             else Events.from_config(resolved_config, governor=app.state.governor)
         )
+        # After the governor, before the scheduler: the stop switch has to
+        # silence Kai as well as stop it, and the scheduler's context needs
+        # something for the `notify` action to reach.
+        app.state.outbound = (
+            outbound
+            if outbound is not None
+            else Outbound.from_config(resolved_config, governor=app.state.governor)
+        )
         app.state.tasks = (
             tasks if tasks is not None else Tasks.from_config(resolved_config)
         )
@@ -312,6 +323,8 @@ def create_app(
             app.state.knowledge.close()
         if events is None:
             app.state.events.close()
+        if outbound is None:
+            app.state.outbound.close()
         if diary is None:
             app.state.diary.close()
 
@@ -343,6 +356,7 @@ def create_app(
     app.include_router(skill_routes.router)
     app.include_router(knowledge_routes.router)
     app.include_router(event_routes.router)
+    app.include_router(outbound_routes.router)
     app.include_router(vision_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)

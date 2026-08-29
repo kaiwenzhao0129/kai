@@ -160,5 +160,7 @@ what every caller did before this module and is still right for a test.
 
 - **No sandboxing.** Confining a tool is an operating-system job and a much
   larger one. `KAI_TOOLS_ALLOWED_PATHS` remains the containment.
-- **No alerting.** Noticing something in the log and telling somebody is Module
-  20.
+- **No alerting.** Noticing something in the log is Module 20 and telling
+  somebody is Module 21 ([`docs/outbound.md`](outbound.md)). What this module
+  does contribute is a veto: the stop switch refuses outbound sends, because a
+  halted Kai that keeps messaging is not halted.

@@ -288,6 +288,7 @@ def build_context(app_state: Any) -> Context:
             "governor",
             "planner",
             "runs",
+            "outbound",
         )
     }
     if parts["brain"] and parts["tools"] and parts["planner"] and parts["runs"]:

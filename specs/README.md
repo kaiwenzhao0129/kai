@@ -66,6 +66,7 @@ Prioritize long-term maintainability over quick solutions.
 | 18 | [Inbound Events](18-events.md) | 14, 17, 19 |
 | 19 | [Safety & Governance](19-governance.md) | 6, 13 |
 | 20 | [Observability & Self-Evaluation](20-observability.md) | 13, 19 |
+| 21 | [Outbound Notification](21-outbound.md) | 17, 19, 20 |
 
 13 was built before 11 and 12 deliberately - it needed no hardware decision,
 and both halves of it were already built and merely unconnected. 11's gate was

@@ -23,6 +23,7 @@ from kai.memory import Memory
 from kai.nodes import Registry
 from kai.observability import Recorder
 from kai.orchestrator import Runs
+from kai.outbound import Outbound
 from kai.personality import Personality
 from kai.planner import Planner
 from kai.skills import Skills
@@ -70,6 +71,10 @@ def get_runs(request: Request) -> Runs:
 
 def get_nodes(request: Request) -> Registry:
     return request.app.state.nodes
+
+
+def get_outbound(request: Request) -> Outbound:
+    return request.app.state.outbound
 
 
 def get_governor(request: Request) -> Governor:
@@ -138,6 +143,7 @@ TasksDep = Annotated[Tasks, Depends(get_tasks)]
 SkillsDep = Annotated[Skills, Depends(get_skills)]
 KnowledgeDep = Annotated[Knowledge, Depends(get_knowledge)]
 EventsDep = Annotated[Events, Depends(get_events)]
+OutboundDep = Annotated[Outbound, Depends(get_outbound)]
 VisionDep = Annotated[Vision, Depends(get_vision)]
 SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
