@@ -21,6 +21,7 @@ from kai.backend.deps import (
     BrainDep,
     ConfigDep,
     DeviceDep,
+    EventsDep,
     KnowledgeDep,
     MemoryDep,
     PersonalityDep,
@@ -59,6 +60,7 @@ def _prepare(
     knowledge: Knowledge | None = None,
     runs=None,
     planner=None,
+    events=None,
 ) -> tuple[list[Message], int]:
     """Assemble the messages for a request, and report memories recalled.
 
@@ -86,6 +88,7 @@ def _prepare(
         knowledge=knowledge if request.recall else None,
         runs=runs,
         planner=planner,
+        events=events if request.recall else None,
     )
     # Deliberately not folded into the system prompt: recall varies per
     # question, and anything that varies must sit behind everything stable or
@@ -148,6 +151,7 @@ def chat(
     knowledge: KnowledgeDep,
     runs: RunsDep,
     planner: PlannerDep,
+    events: EventsDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -165,6 +169,7 @@ def chat(
         knowledge,
         runs,
         planner,
+        events,
     )
 
     used: list[dict] = []
@@ -242,6 +247,7 @@ def _stream_events(
     knowledge: Knowledge | None = None,
     runs=None,
     planner=None,
+    events=None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -253,7 +259,15 @@ def _stream_events(
     stripper = mood_marker.Stripper() if want_mood else None
     try:
         messages, recalled = _prepare(
-            request, brain, memory, personality, want_mood, knowledge, runs, planner
+            request,
+            brain,
+            memory,
+            personality,
+            want_mood,
+            knowledge,
+            runs,
+            planner,
+            events,
         )
         yield _sse("start", {"recalled": recalled})
         # Held across the whole generation, and released even if the client
@@ -332,6 +346,7 @@ def chat_stream(
     knowledge: KnowledgeDep,
     runs: RunsDep,
     planner: PlannerDep,
+    events: EventsDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -349,6 +364,7 @@ def chat_stream(
             knowledge,
             runs,
             planner,
+            events,
         ),
         media_type="text/event-stream",
         headers={

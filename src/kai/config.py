@@ -414,6 +414,22 @@ class PersonalityConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class EventsConfig:
+    """Who may tell Kai things, and how often.
+
+    `producers` defaults to **empty**, which means nothing is accepted. The
+    endpoint exists and refuses everything until a person names what may speak,
+    exactly as `KAI_SKILLS` gates a skill sitting right there on the path. An
+    inbound door that is open by default is not a door.
+    """
+
+    producers: frozenset[str] = frozenset()
+    per_minute: int = 120
+    """A desktop produces thousands of notifications a day, and the failure mode
+    of a chatty producer is a context window full of Steam."""
+
+
+@dataclass(frozen=True, slots=True)
 class TasksConfig:
     """Whether this process executes scheduled work.
 
@@ -529,6 +545,7 @@ class Config:
     skills: SkillsConfig = SkillsConfig()
     self_check: SelfCheckConfig = SelfCheckConfig()
     tasks: TasksConfig = TasksConfig()
+    events: EventsConfig = EventsConfig()
     """Last, and defaulted, because a Kai with no nodes declared still has
     one: the machine it is running on, derived from the brain settings."""
 
@@ -812,6 +829,17 @@ def load_config(
         allowed_paths=allowed_paths,
     )
 
+    events = EventsConfig(
+        producers=frozenset(
+            part.strip().lower()
+            for part in get("KAI_EVENT_PRODUCERS", "").split(",")
+            if part.strip()
+        ),
+        per_minute=_int(
+            "KAI_EVENTS_PER_MINUTE", get("KAI_EVENTS_PER_MINUTE", "120"), minimum=1
+        ),
+    )
+
     task_settings = TasksConfig(
         enabled=_bool("KAI_TASKS_ENABLED", get("KAI_TASKS_ENABLED", "true"))
     )
@@ -864,6 +892,7 @@ def load_config(
         skills=skills,
         self_check=self_check,
         tasks=task_settings,
+        events=events,
         personality=personality,
         speech=speech,
         diary=diary,

@@ -18,6 +18,7 @@ from kai.backend.errors import install_handlers
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import device as device_routes
 from kai.backend.routes import diary as diary_routes
+from kai.backend.routes import events as event_routes
 from kai.backend.routes import governance as governance_routes
 from kai.backend.routes import knowledge as knowledge_routes
 from kai.backend.routes import login as login_routes
@@ -40,6 +41,7 @@ from kai.backend.scheduler import (
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.diary import Diary
+from kai.events import Events
 from kai.governance import Governor
 from kai.knowledge import Knowledge
 from kai.logging import get_logger
@@ -108,6 +110,7 @@ def create_app(
     tasks: Tasks | None = None,
     skills: Skills | None = None,
     knowledge: Knowledge | None = None,
+    events: Events | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
 ) -> FastAPI:
@@ -195,6 +198,13 @@ def create_app(
             if knowledge is not None
             else Knowledge.from_config(resolved_config)
         )
+        # After the governor: the stop switch has to refuse ingestion, not
+        # only execution. A halt that keeps filling the queue is a pause.
+        app.state.events = (
+            events
+            if events is not None
+            else Events.from_config(resolved_config, governor=app.state.governor)
+        )
         app.state.tasks = (
             tasks if tasks is not None else Tasks.from_config(resolved_config)
         )
@@ -266,6 +276,8 @@ def create_app(
             app.state.tasks.close()
         if knowledge is None:
             app.state.knowledge.close()
+        if events is None:
+            app.state.events.close()
         if diary is None:
             app.state.diary.close()
 
@@ -296,6 +308,7 @@ def create_app(
     app.include_router(task_routes.router)
     app.include_router(skill_routes.router)
     app.include_router(knowledge_routes.router)
+    app.include_router(event_routes.router)
     app.include_router(speech_routes.router)
     app.include_router(device_routes.router)
     app.include_router(pending.router)

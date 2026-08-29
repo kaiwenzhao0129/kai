@@ -32,6 +32,7 @@ IMPLEMENTED = (
     "tasks",
     "skills",
     "knowledge",
+    "events",
     "speech",
     "diary",
 )

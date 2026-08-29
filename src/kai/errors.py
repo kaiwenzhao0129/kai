@@ -89,6 +89,18 @@ class PlanNotFoundError(PlannerError):
     """No such plan or step."""
 
 
+class EventError(KaiError):
+    """An inbound event could not be accepted."""
+
+
+class EventNotFoundError(EventError):
+    """No event with that id."""
+
+
+class EventRejectedError(EventError):
+    """The event was refused before it was recorded."""
+
+
 class KnowledgeError(KaiError):
     """The knowledge graph could not be read or written."""
 

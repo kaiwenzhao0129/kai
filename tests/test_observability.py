@@ -482,3 +482,42 @@ def test_a_brain_that_raises_is_a_failure(recorder):
     result = recorder.evaluate({"brain": Exploding()}, only="brain-answers")[0]
     assert result.verdict is Verdict.FAIL
     assert "connection refused" in result.observed
+
+
+def test_the_memory_check_actually_exercises_memory(recorder, memory):
+    """It called `memory.remember()`, which has never existed.
+
+    Every test ran it with no memory wired, so it reported SKIPPED and nobody
+    looked. It only failed when it ran against the real thing on the host - the
+    argument for running checks in production rather than only in a suite.
+    """
+    result = recorder.evaluate({"memory": memory}, only="memory-recall")[0]
+    assert result.verdict is Verdict.PASS, result.observed
+
+
+def test_every_builtin_check_runs_against_a_real_system(
+    recorder, memory, config, tmp_path
+):
+    """None of them may raise. A check that dies is indistinguishable from a
+    check that found something, and the traceback lands in a log nobody reads."""
+    from dataclasses import replace
+
+    from kai.brain import Brain
+    from kai.brain.adapters import EchoAdapter
+    from kai.nodes import Registry
+    from kai.personality import Personality, Profile
+    from kai.tools import build_manager
+
+    parts = {
+        "brain": Brain(EchoAdapter(model="echo"), system_prompt="x"),
+        "memory": memory,
+        "personality": Personality(Profile(name="Kai")),
+        "tools": build_manager(
+            replace(config.tools, enabled=True, allowed_paths=(tmp_path,))
+        ),
+        "nodes": Registry([]),
+    }
+    for result in recorder.evaluate(parts):
+        assert "the check itself raised" not in result.observed, (
+            f"{result.name}: {result.observed}"
+        )

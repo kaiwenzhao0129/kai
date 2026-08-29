@@ -1,0 +1,48 @@
+# The desktop notification bridge (Module 18).
+#
+# A **user** unit, not a system one, and that is the whole deployment note:
+# notifications live on the session bus, and the session bus exists only inside
+# a graphical login. Always-on hardware is not always-logged-in — at the login
+# screen this will start, find no bus, and exit saying so.
+#
+#     mkdir -p ~/.config/systemd/user
+#     cp deploy/kai-notifications.service ~/.config/systemd/user/
+#     systemctl --user daemon-reload
+#     systemctl --user enable --now kai-notifications
+#
+# It forwards nothing until KAI_NOTIFY_APPS names something. To find out what
+# your desktop actually calls each application — which is not what you would
+# guess, and differs again for Flatpak and Snap builds of the same program:
+#
+#     dbus-monitor "interface='org.freedesktop.Notifications'"
+#
+# Needs dbus-python and PyGObject, which are system packages rather than wheels:
+#
+#     sudo apt install python3-dbus python3-gi
+
+[Unit]
+Description=Kai desktop notification bridge
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=KAI_BACKEND_URL=http://127.0.0.1:8765
+# Empty means nothing is forwarded. Deliberate: this process can see a password
+# manager's notifications and a bank's.
+Environment=KAI_NOTIFY_APPS=
+ExecStart=%h/kai/app/.venv/bin/python -m kai.producers.notifications
+Restart=on-failure
+RestartSec=10
+
+# It reads one bus and posts to one loopback port.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+
+[Install]
+WantedBy=graphical-session.target
