@@ -63,6 +63,7 @@ Prioritize long-term maintainability over quick solutions.
 | 15 | [Knowledge System](15-knowledge.md) | 5 |
 | 16 | [Skills](16-skills.md) | 6, 17, 19 |
 | 17 | [Automation & Task Engine](17-tasks.md) | 13, 19, 20 |
+| 18 | [Inbound Events](18-events.md) | 14, 17, 19 |
 | 19 | [Safety & Governance](19-governance.md) | 6, 13 |
 | 20 | [Observability & Self-Evaluation](20-observability.md) | 13, 19 |
 
