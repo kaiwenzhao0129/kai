@@ -11,6 +11,7 @@ from __future__ import annotations
 from kai.config import ToolsConfig
 from kai.tools.base import Tool
 from kai.tools.builtin.files import ListDirectory, ReadFile, WriteFile
+from kai.tools.builtin.images import DescribeImage
 from kai.tools.builtin.system import DiskUsage, SystemStatus
 
 __all__ = [
@@ -20,7 +21,21 @@ __all__ = [
     "ListDirectory",
     "ReadFile",
     "WriteFile",
+    "DescribeImage",
 ]
+
+
+def vision_tools(config: ToolsConfig, vision) -> tuple[Tool, ...]:
+    """The image tool, but only when something can actually see.
+
+    Registered separately rather than folded into `builtin_tools` because
+    vision is off by default. A `describe_image` that always answers "no vision
+    model is configured" is noise in the registry, and after Module 14 it is
+    noise that occupies one of the twelve slots a prompt gets offered.
+    """
+    if vision is None or not vision.available:
+        return ()
+    return (DescribeImage(vision, config.allowed_paths),)
 
 
 def builtin_tools(config: ToolsConfig) -> tuple[Tool, ...]:

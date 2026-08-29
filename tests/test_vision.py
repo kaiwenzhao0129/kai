@@ -163,3 +163,81 @@ def test_a_vision_error_from_the_backend_is_not_rewrapped():
 
     with pytest.raises(VisionError, match="not pulled"):
         Vision(describer=refuses).look(PNG)
+
+
+# -- the tool -----------------------------------------------------------------
+#
+# Module 8 shipped an API and no tool, so a client could ask Kai to describe a
+# picture and Kai could not do it for itself. An orchestrator step saying "read
+# the error in this screenshot" had no way to.
+
+
+def _tool(tmp_path, vision=None):
+    from kai.tools.builtin.images import DescribeImage
+
+    return DescribeImage(vision or _seeing(), [tmp_path])
+
+
+def test_describing_an_image_is_a_read(tmp_path):
+    """No byte of the file is touched and nothing is written. The model swap it
+    costs is a performance question, not a permission one."""
+    from kai.tools import Permission
+
+    assert _tool(tmp_path).permission is Permission.READ
+
+
+def test_the_tool_describes_an_image(tmp_path):
+    image = tmp_path / "shot.png"
+    image.write_bytes(PNG)
+    result = _tool(tmp_path).run({"path": str(image)})
+    assert result.ok
+    assert result.output == "a small red square"
+    assert result.data["digest"] == digest(PNG)
+
+
+def test_the_tool_refuses_a_path_outside_the_allowed_ones(tmp_path):
+    outside = tmp_path.parent / "elsewhere.png"
+    outside.write_bytes(PNG)
+    result = _tool(tmp_path).run({"path": str(outside)})
+    assert not result.ok
+    assert "outside the allowed paths" in result.output
+
+
+def test_a_bad_path_is_a_refusal_not_an_exception(tmp_path):
+    """Something the model can act on, rather than an error that ends the run."""
+    result = _tool(tmp_path).run({"path": str(tmp_path / "nothing.png")})
+    assert not result.ok
+    assert "no such image" in result.output
+
+
+def test_an_unknown_detail_is_reported(tmp_path):
+    image = tmp_path / "shot.png"
+    image.write_bytes(PNG)
+    result = _tool(tmp_path).run({"path": str(image), "detail": "exhaustive"})
+    assert not result.ok
+    assert "brief" in result.output
+
+
+def test_the_tool_can_be_asked_a_question(tmp_path):
+    seen: list[str] = []
+    vision = Vision(
+        describer=lambda data, fmt, prompt: seen.append(prompt) or "the red one",
+        model="fake-vlm",
+    )
+    image = tmp_path / "shot.png"
+    image.write_bytes(PNG)
+    _tool(tmp_path, vision).run(
+        {"path": str(image), "question": "which of these is the error?"}
+    )
+    assert seen == ["which of these is the error?"]
+
+
+def test_no_vision_model_means_no_tool(config):
+    """A `describe_image` that always answers "no vision model is configured"
+    is noise in the registry - and after Module 14, noise occupying one of the
+    twelve slots a prompt gets offered."""
+    from kai.tools.builtin import vision_tools
+
+    assert vision_tools(config.tools, Vision()) == ()
+    assert vision_tools(config.tools, None) == ()
+    assert len(vision_tools(config.tools, _seeing())) == 1
