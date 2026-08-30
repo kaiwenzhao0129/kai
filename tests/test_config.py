@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from kai import config as config_module
 from kai.config import Config, load_config, parse_env_file
 from kai.errors import ConfigError
 
@@ -271,3 +272,52 @@ def test_outbound_limits_are_read() -> None:
     )
     assert config.outbound.per_hour == 5
     assert config.outbound.dedup_minutes == 0
+
+
+# -- isolation from the machine ----------------------------------------------
+
+
+def test_the_suite_cannot_read_a_real_env_file(tmp_path, monkeypatch) -> None:
+    """The bug that broke a deploy.
+
+    `load_config` merges an env file underneath whatever `environ` a caller
+    passes, and its `env_file` argument used to default to the real `ENV_FILE`
+    bound at import. So a test passing only `environ` read whatever `.env` sat
+    next to the checkout, and "empty by default" was an assertion about the
+    machine rather than about Kai.
+
+    A production host with `KAI_OUTBOUND_CHANNELS` set failed exactly two tests
+    and no others - inside `deploy.sh`, which gates on the suite, so a
+    correctly configured host was the only kind that could not deploy.
+
+    `conftest.py` now redirects `ENV_FILE` for every test. This proves the
+    redirect is what makes that work, by pointing it at a file with real
+    content and checking none of it arrives.
+    """
+    planted = tmp_path / ".env"
+    planted.write_text(
+        "KAI_OUTBOUND_CHANNELS=ntfy,log\nKAI_NTFY_TOPIC=should-not-be-read\n"
+    )
+    monkeypatch.setattr(config_module, "ENV_FILE", planted)
+
+    assert load_config(environ={}).outbound.channels == frozenset({"ntfy", "log"})
+
+    # ...and with the autouse fixture's redirect in place, nothing leaks.
+    monkeypatch.setattr(config_module, "ENV_FILE", tmp_path / "absent.env")
+    assert load_config(environ={}).outbound.channels == frozenset()
+
+
+def test_an_explicit_env_file_still_wins(tmp_path) -> None:
+    """The redirect isolates; it does not take the argument away."""
+    planted = tmp_path / "custom.env"
+    planted.write_text("KAI_LOG_LEVEL=DEBUG\n")
+    assert load_config(environ={}, env_file=planted).log_level == "DEBUG"
+
+
+def test_parse_env_file_resolves_env_file_at_call_time(tmp_path, monkeypatch) -> None:
+    """A default argument is bound once at import, which is what made the
+    module constant impossible to redirect."""
+    planted = tmp_path / ".env"
+    planted.write_text("KAI_ENV=production\n")
+    monkeypatch.setattr(config_module, "ENV_FILE", planted)
+    assert parse_env_file() == {"KAI_ENV": "production"}
