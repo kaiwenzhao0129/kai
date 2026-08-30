@@ -167,12 +167,32 @@ hint, not a control.** The control is that the loop only runs READ tools.
 
 ## Known gaps
 
+Two of these were closed by Module 19. They are struck through rather than
+deleted: what a gap turned into is more useful than a shorter list, and a reader
+arriving from an old link should find out that Kai is governed now, not that a
+paragraph quietly vanished.
+
 - **Confirmation proves a *second* request was made, not that a *human* made
   it.** Authentication now proves the caller holds the secret, which is a
-  different and weaker claim than "a person looked at this summary".
-- **No audit trail.** Executions are logged, but to the process log, not to
-  durable storage. Memory would be the obvious home.
-- **No rate limiting or timeouts.** A tool that hangs hangs its worker.
+  different and weaker claim than "a person looked at this summary". The one
+  gap on this page that nothing has closed.
+- ~~**No audit trail.**~~ Closed by Module 19, in the place this paragraph
+  guessed at. `Governor.run` appends every call to a durable, append-only log
+  sharing the memory database file, and a tool that ran and is *not* in it is
+  the one outcome that module exists to make impossible. Readable at
+  `GET /governance/events`.
+- ~~**No rate limiting or timeouts.**~~ Closed by Module 19, with one caveat
+  worth keeping. `Limits` sets a 30 s wall clock and ceilings of 60 calls a
+  minute overall and 30 per tool, enforced in `Governor.authorise` before the
+  work starts. The caveat: a timeout abandons the *wait*, it does not kill the
+  thread — Python cannot — so a hung tool no longer hangs its caller, and does
+  still hold whatever it was holding. See [`governance.md`](governance.md).
+- **A `ToolManager` built without a governor is ungoverned**, and behaves
+  exactly as it did before Module 19: no audit log, no limits, no stop switch.
+  That edge is optional by design ([`architecture.md`](architecture.md)). The
+  backend always wires one; anything constructing a manager directly is
+  choosing not to, which is a reasonable thing for a test to do and not much
+  else.
 - **No sandboxing.** Tools run as the backend's user with its full privileges.
   Confinement is by convention in code, not by the operating system.
 - **The agent loop runs only READ tools.** Anything that changes something
