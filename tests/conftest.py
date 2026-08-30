@@ -8,10 +8,12 @@ is decoupled from the brain rather than merely claiming to be.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from kai import config as config_module
 from kai.backend import create_app
 from kai.brain import Brain
 from kai.brain.messages import Completion, Message
@@ -22,6 +24,33 @@ from kai.personality import Personality, Profile
 from kai.planner import Planner
 from kai.speech import NullTranscriber, Speech
 from kai.tools import build_manager
+
+
+@pytest.fixture(autouse=True)
+def _no_real_env_file(monkeypatch) -> None:
+    """No test reads a real `.env` - not a developer's, not a deployed host's.
+
+    Autouse and unconditional, because the failure it prevents is invisible
+    until it is expensive. `load_config(environ={...})` looks isolated and is
+    not: it merges whatever `.env` sits next to the source underneath the
+    mapping you passed. Fifty-two call sites in this suite relied on that file
+    being absent or boring.
+
+    It stopped being boring the day a host had `KAI_OUTBOUND_CHANNELS` set. Two
+    tests asserting outbound is empty by default failed there and nowhere else,
+    inside `deploy.sh` - which runs this suite as a deploy gate, so a
+    *correctly configured* machine was the only kind that could not deploy. The
+    tests were right about the code and wrong about the world.
+
+    A path that cannot exist, rather than a `tmp_path`: this runs for every one
+    of a thousand tests, and none of them needs a directory created to prove a
+    file is missing. A test that genuinely wants file values passes `env_file=`
+    explicitly, which still wins; everything else is isolated whether its
+    author thought about it or not.
+    """
+    monkeypatch.setattr(
+        config_module, "ENV_FILE", Path("/nonexistent/kai-tests-never-read-this/.env")
+    )
 
 
 class FakeAdapter:

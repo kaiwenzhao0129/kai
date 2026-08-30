@@ -197,13 +197,20 @@ MIN_TOKEN_LENGTH: Final[int] = 16
 """Short enough to type, long enough that guessing is not a strategy."""
 
 
-def parse_env_file(path: Path = ENV_FILE) -> dict[str, str]:
+def parse_env_file(path: Path | None = None) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
+
+    `None` means `ENV_FILE`, resolved **now** rather than bound as a default
+    argument. A default argument is evaluated once at import, which makes the
+    module constant impossible to redirect afterwards - and redirecting it is
+    the only way the test suite can guarantee it is not reading somebody's real
+    `.env`. See `tests/conftest.py`.
 
     Deliberately not `python-dotenv`: this is a dozen lines of stdlib, and the
     foundation carries no runtime dependencies. Blank lines and `#` comments are
     skipped; surrounding quotes are stripped.
     """
+    path = ENV_FILE if path is None else path
     values: dict[str, str] = {}
     if not path.is_file():
         return values
@@ -697,12 +704,24 @@ def _skill_settings(
 
 def load_config(
     environ: Mapping[str, str] | None = None,
-    env_file: Path = ENV_FILE,
+    env_file: Path | None = None,
 ) -> Config:
     """Build a `Config`, raising `ConfigError` on invalid values.
 
-    `environ` and `env_file` are injectable so tests never touch the real
-    process environment or the developer's actual `.env`.
+    Both arguments are injectable so a caller can be isolated from the machine
+    it is running on. `env_file=None` means `ENV_FILE`, resolved at call time.
+
+    That resolution is the point. This signature used to read
+    `env_file: Path = ENV_FILE`, and its docstring claimed tests never touched
+    "the developer's actual `.env`" - which was true only for a caller that
+    passed *both* arguments. Fifty-two call sites in the suite passed only
+    `environ`, and every one of them was quietly reading whatever `.env`
+    happened to be on the machine.
+
+    Nothing noticed until a production host had `KAI_OUTBOUND_CHANNELS` set and
+    two tests asserting outbound is empty by default started failing there and
+    nowhere else - inside `deploy.sh`, which runs the suite as a deploy gate. A
+    correctly configured host could not deploy.
     """
     environ = os.environ if environ is None else environ
     file_values = parse_env_file(env_file)
