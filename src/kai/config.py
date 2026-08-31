@@ -522,6 +522,14 @@ class SelfCheckConfig:
     checks take a couple of seconds and one model generation, and the thing
     they catch is Kai being silently useless."""
 
+    min_tokens_per_second: float = 10.0
+    """The floor `brain-answers-quickly` holds generation to. Zero disables it.
+
+    Set from measurement, not taste: this host serves `qwen3:14b` at 65-75
+    tok/s on the GPU and single digits on the CPU, so ten sits in the empty
+    space between. Raise it on faster hardware; a machine that is legitimately
+    slow should lower it rather than learn to ignore a red check."""
+
 
 @dataclass(frozen=True, slots=True)
 class SkillsConfig:
@@ -952,7 +960,12 @@ def load_config(
     self_check = SelfCheckConfig(
         every_minutes=_float_at_least(
             "KAI_SELF_CHECK_MINUTES", get("KAI_SELF_CHECK_MINUTES", "30"), minimum=0
-        )
+        ),
+        min_tokens_per_second=_float_at_least(
+            "KAI_SELF_CHECK_MIN_TOKENS_PER_SECOND",
+            get("KAI_SELF_CHECK_MIN_TOKENS_PER_SECOND", "10"),
+            minimum=0,
+        ),
     )
 
     raw_skills_path = get("KAI_SKILLS_PATH", "")

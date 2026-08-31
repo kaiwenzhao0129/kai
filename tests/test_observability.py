@@ -521,3 +521,160 @@ def test_every_builtin_check_runs_against_a_real_system(
         assert "the check itself raised" not in result.observed, (
             f"{result.name}: {result.observed}"
         )
+
+
+# -- brain-answers-quickly ---------------------------------------------------
+#
+# The check that exists because `brain-answers` cannot catch a CPU fallback.
+
+
+class _FakeGeneration:
+    """Enough of a `Generation` for the check to read."""
+
+    def __init__(self, tokens, duration_ms, ok=True, minutes_ago=1.0):
+        from datetime import UTC, datetime, timedelta
+
+        self.tokens = tokens
+        self.duration_ms = duration_ms
+        self.ok = ok
+        self.at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+
+
+class _FakeRecorder:
+    def __init__(self, generations):
+        self._generations = generations
+
+    def generations(self, limit=100):
+        return self._generations[:limit]
+
+
+def _speed(generations, **parts):
+    from kai.observability.checks import _brain_answers_quickly
+
+    return _brain_answers_quickly({"recorder": _FakeRecorder(generations), **parts})
+
+
+def _gpu(n=5):
+    """~70 tok/s, which is what this host does on the GPU."""
+    return [_FakeGeneration(140, 2000.0) for _ in range(n)]
+
+
+def _cpu(n=5):
+    """~3 tok/s, which is what it does when it falls back."""
+    return [_FakeGeneration(30, 10000.0) for _ in range(n)]
+
+
+def test_gpu_speed_passes() -> None:
+    outcome = _speed(_gpu())
+    assert outcome.verdict is Verdict.PASS
+    assert "70.0 tok/s" in outcome.observed
+
+
+def test_cpu_fallback_fails() -> None:
+    """2026-08-30: this host served qwen3:14b at 100% CPU for over an hour
+    while `brain-answers` reported PASS on every tick."""
+    outcome = _speed(_cpu())
+    assert outcome.verdict is Verdict.FAIL
+    assert "3.0 tok/s" in outcome.observed
+    assert "ollama ps" in outcome.observed
+
+
+def test_one_slow_generation_is_not_a_fault() -> None:
+    """A single call that landed while something else had the card. The median
+    is what makes this a report about the system rather than about one call."""
+    outcome = _speed([*_gpu(4), _FakeGeneration(30, 10000.0)])
+    assert outcome.verdict is Verdict.PASS
+
+
+def test_everything_slow_is_a_fault() -> None:
+    outcome = _speed([*_cpu(4), _FakeGeneration(140, 2000.0)])
+    assert outcome.verdict is Verdict.FAIL
+
+
+def test_stale_generations_cannot_carry_a_pass() -> None:
+    """A PASS must never rest on numbers from before the thing went wrong."""
+    outcome = _speed([_FakeGeneration(140, 2000.0, minutes_ago=600)])
+    assert outcome.verdict is Verdict.SKIPPED
+    assert "no generation in the last" in outcome.observed
+
+
+def test_failed_generations_are_not_measured() -> None:
+    outcome = _speed([_FakeGeneration(140, 2000.0, ok=False)])
+    assert outcome.verdict is Verdict.SKIPPED
+
+
+def test_single_token_generations_are_ignored() -> None:
+    outcome = _speed([_FakeGeneration(1, 3000.0)])
+    assert outcome.verdict is Verdict.SKIPPED
+
+
+def test_the_two_token_generations_this_host_actually_records() -> None:
+    """The bug the fixtures missed.
+
+    `brain-answers` asks for one word, so every generation on the real host is
+    two tokens. An 8-token floor - which is what this check shipped with for an
+    hour - meant it skipped for ever while looking healthy. These numbers are
+    copied from the live store, either side of the 2026-08-30 CPU fallback.
+    """
+    gpu = [_FakeGeneration(2, ms) for ms in (19.0, 22.1, 25.3, 28.8)]
+    assert _speed(gpu).verdict is Verdict.PASS
+
+    cpu = [_FakeGeneration(2, ms) for ms in (926.7, 973.8, 1026.3, 1391.1)]
+    outcome = _speed(cpu)
+    assert outcome.verdict is Verdict.FAIL
+    assert "2.1 tok/s" in outcome.observed
+
+
+def test_a_down_brain_skips_rather_than_double_reporting() -> None:
+    """`brain-answers` owns that outage. Two FAILs for one fault is noise."""
+    outcome = _speed([])
+    assert outcome.verdict is Verdict.SKIPPED
+
+
+def test_no_recorder_skips() -> None:
+    from kai.observability.checks import _brain_answers_quickly
+
+    assert _brain_answers_quickly({}).verdict is Verdict.SKIPPED
+
+
+def test_the_floor_comes_from_configuration() -> None:
+    """A machine that is legitimately slow lowers the floor rather than
+    learning to ignore a red check."""
+    from dataclasses import replace
+
+    from kai.config import SelfCheckConfig, load_config
+
+    config = load_config(environ={})
+    slow = replace(config, self_check=SelfCheckConfig(min_tokens_per_second=1.0))
+    assert _speed(_cpu(), config=slow).verdict is Verdict.PASS
+
+    strict = replace(config, self_check=SelfCheckConfig(min_tokens_per_second=200.0))
+    assert _speed(_gpu(), config=strict).verdict is Verdict.FAIL
+
+
+def test_a_zero_floor_switches_the_check_off() -> None:
+    from dataclasses import replace
+
+    from kai.config import SelfCheckConfig, load_config
+
+    config = replace(
+        load_config(environ={}), self_check=SelfCheckConfig(min_tokens_per_second=0)
+    )
+    outcome = _speed(_cpu(), config=config)
+    assert outcome.verdict is Verdict.SKIPPED
+    assert "switches this off" in outcome.observed
+
+
+def test_the_check_is_registered_and_makes_no_model_call() -> None:
+    """It reads generations already recorded. A check that cost a second model
+    call every tick to learn what the last one knew would not be worth having.
+    """
+    from kai.observability import Recorder
+
+    recorder = Recorder.in_memory()
+    try:
+        assert "brain-answers-quickly" in recorder.check_names
+        results = recorder.evaluate({}, only="brain-answers-quickly")
+        assert results[0].verdict is Verdict.SKIPPED
+    finally:
+        recorder.close()

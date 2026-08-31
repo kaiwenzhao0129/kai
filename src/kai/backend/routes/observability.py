@@ -121,6 +121,7 @@ def evaluate(
     tools: ToolsDep,
     nodes: NodesDep,
     personality: PersonalityDep,
+    config: ConfigDep,
     name: str | None = None,
 ) -> list[CheckOutcome]:
     """Ask Kai whether it still works. Slow: this uses the real model.
@@ -135,6 +136,12 @@ def evaluate(
         "tools": tools,
         "nodes": nodes,
         "personality": personality,
+        # `brain-answers-quickly` reads recorded generations rather than making
+        # one, and takes its floor from configuration. Both were absent here
+        # while `build_context` supplied them, so a check could pass under the
+        # scheduler and skip under this endpoint.
+        "recorder": recorder,
+        "config": config,
     }
     return [_check(c) for c in recorder.evaluate(parts, only=name)]
 

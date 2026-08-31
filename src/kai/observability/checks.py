@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kai.observability.models import Verdict
@@ -95,6 +96,134 @@ def _brain_answers(parts: dict[str, Any]) -> Outcome:
     if not answer:
         return failed(expected, "empty response")
     return passed(expected, f"{len(answer)} chars: {answer[:60]!r}")
+
+
+MIN_TOKENS_PER_SECOND = 10.0
+"""The floor a generation has to clear, when nothing configures one.
+
+Chosen from measurements on this hardware rather than from taste. An RTX 3080
+serves `qwen3:14b` at 65-75 tok/s; the same model on the CPU serves single
+digits. Ten sits in the empty space between, far enough from both that a busy
+GPU does not trip it and a CPU fallback cannot hide under it.
+
+It is a floor on *usability*, not a benchmark. A number tuned to catch a 10%
+regression would fire every time something else touched the card.
+"""
+
+RECENT_MINUTES = 90.0
+"""How far back to look for something to measure.
+
+Longer than the self-check interval, so an ordinary tick always has the
+generation `brain-answers` just made. Short enough that a PASS is never carried
+by numbers from before whatever went wrong.
+"""
+
+MIN_TOKENS_TO_JUDGE = 2
+"""Generations shorter than this are ignored.
+
+This was 8, on the intuition that throughput over a handful of tokens is mostly
+noise. Measured against the real store, that intuition was wrong twice over.
+
+`brain-answers` asks for a single word, so **every** generation this host
+records is two tokens, and an 8-token floor meant the check skipped for ever
+while quietly looking healthy. And two tokens turn out to discriminate fine -
+the same two-token prompt, on the same machine, on either side of the fault:
+
+    GPU     19-29 ms      69-105 tok/s
+    CPU    926-1391 ms     1.4-2.2 tok/s
+
+A factor of forty, with no sign of fixed per-call overhead inflating the short
+generations: 10 ms a token here against ~13 ms a token at a warm 75 tok/s.
+"""
+
+
+def _speed_floor(parts: dict[str, Any]) -> float:
+    config = parts.get("config")
+    section = getattr(config, "self_check", None)
+    floor = getattr(section, "min_tokens_per_second", None)
+    return MIN_TOKENS_PER_SECOND if floor is None else float(floor)
+
+
+def _brain_answers_quickly(parts: dict[str, Any]) -> Outcome:
+    """Catches inference silently falling back to the CPU.
+
+    This exists because `brain-answers` cannot catch it. That check asks
+    whether a non-empty answer comes back, and on the CPU one does - just at
+    a fiftieth of the speed. On 2026-08-30 this host served `qwen3:14b` at
+    100% CPU for over an hour while `brain-answers` reported PASS on every
+    tick. Nothing errored. It reads as "Kai got slow", which is not a thing
+    anybody has an alert for.
+
+    ## It measures traffic rather than making its own
+
+    Every completion is already recorded with its token count and generation
+    time, so the finding is sitting in the store for free. Firing another
+    generation would cost a second model call every tick to learn something
+    the last one already knew - and would measure a synthetic prompt instead
+    of the work Kai is actually doing.
+
+    ## Why the median
+
+    One slow generation is not a fault; a slow *system* is. The median of the
+    recent window ignores the single call that landed while something else had
+    the card, and still moves immediately when everything is slow.
+
+    ## Validated against the real store, not a fixture
+
+    An earlier version of this check would have skipped on this host for ever,
+    because it ignored generations under 8 tokens and every generation the host
+    records is 2. The fixtures were happy; the machine would not have been.
+
+    ## Why SKIPPED when the brain is down
+
+    `duration_s` comes from the backend's own generation timer, so a brain that
+    is not answering produces nothing to measure - and `brain-answers` is
+    already reporting that outage. Skipping here is not the mistake that check
+    made by skipping on an unreachable backend: "is it answering" is that
+    check's subject and this one's precondition. Two FAILs for one fault is
+    noise; a FAIL from a check that measured nothing is a lie.
+    """
+    floor = _speed_floor(parts)
+    expected = f"generations run at more than {floor:g} tokens a second"
+
+    if floor <= 0:
+        return skipped(expected, "the speed floor is 0, which switches this off")
+
+    recorder = parts.get("recorder")
+    if recorder is None:
+        return skipped(expected, "nothing is recording generations")
+
+    cutoff = datetime.now(UTC) - timedelta(minutes=RECENT_MINUTES)
+    rates: list[float] = []
+    for generation in recorder.generations(limit=40):
+        at = generation.at
+        if at.tzinfo is None:
+            at = at.astimezone()
+        if at < cutoff:
+            continue
+        if not generation.ok or not generation.tokens or not generation.duration_ms:
+            continue
+        if generation.tokens < MIN_TOKENS_TO_JUDGE:
+            continue
+        rates.append(generation.tokens / (generation.duration_ms / 1000))
+
+    if not rates:
+        return skipped(
+            expected,
+            f"no generation in the last {RECENT_MINUTES:g} minutes reported both "
+            "a token count and a duration",
+        )
+
+    rates.sort()
+    median = rates[len(rates) // 2]
+    seen = f"{median:.1f} tok/s (median of {len(rates)})"
+    if median >= floor:
+        return passed(expected, seen)
+    return failed(
+        expected,
+        f"{seen}, below {floor:g} - inference is usually falling back to the "
+        "CPU when this fires; check `ollama ps` for the processor column",
+    )
 
 
 def _personality_reaches_the_model(parts: dict[str, Any]) -> Outcome:
@@ -189,6 +318,11 @@ def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
 
 BUILTIN: Sequence[Check] = (
     Check("brain-answers", "The model responds at all.", _brain_answers),
+    Check(
+        "brain-answers-quickly",
+        "Generation is fast enough to be usable.",
+        _brain_answers_quickly,
+    ),
     Check(
         "personality-reaches-model",
         "The configured personality is actually in the system prompt.",
