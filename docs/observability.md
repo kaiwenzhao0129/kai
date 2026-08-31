@@ -233,6 +233,84 @@ Stated plainly, because the spec asks for it.
   When Module 12 starts actually executing on a chosen node rather than
   advising, this becomes wrong and will need the route to carry it.
 
+## `brain-answers-quickly`, and why `brain-answers` was not enough
+
+`brain-answers` asks whether a non-empty answer comes back. On 2026-08-30 this
+host served `qwen3:14b` at **100% CPU for over an hour** and that check reported
+PASS on every tick, because a CPU answer is still an answer — roughly a
+fiftieth of the speed, and nothing errored anywhere. The whole failure reads as
+"Kai got slow", which is not a thing anybody has an alert for.
+
+The container had lost its GPU while the host card stayed healthy
+(`docs/../deploy/README.md` and the memory note on the nvidia-container-toolkit
+cgroup fault). It has happened three times on this machine and the check suite
+never once noticed.
+
+So there is now a second check with the same subject and a different question:
+**how fast**, not **at all**.
+
+| | `brain-answers` | `brain-answers-quickly` |
+|---|---|---|
+| asks | does a model reply | is the reply fast enough to use |
+| catches | the server being down | a CPU fallback, a swapped-in smaller model, a throttled card |
+| costs | one generation | nothing |
+
+### It measures traffic rather than making its own
+
+Every completion is already recorded with its token count and generation time,
+so the finding is sitting in the store for free. Firing a second generation
+each tick would pay a model call to learn what the last one already knew — and
+would measure a synthetic prompt rather than the work Kai is actually doing.
+
+`duration_s` comes from the backend's own generation timer (Ollama's
+`eval_duration`), so it excludes model load and prompt evaluation. A cold load
+cannot make this check fire.
+
+### The median, not the mean
+
+One slow generation is not a fault; a slow *system* is. The median of the recent
+window ignores the single call that landed while something else had the card,
+and still moves the moment everything is slow.
+
+Only single-token generations are skipped, and that number came from the live
+store rather than from intuition. This check first shipped ignoring anything
+under 8 tokens — but `brain-answers` asks for one word, so **every** generation
+this host records is two, and the check would have skipped for ever while
+looking perfectly healthy. Two tokens turn out to discriminate fine; the same
+prompt on the same machine, either side of the fault:
+
+| | duration | throughput |
+|---|---|---|
+| GPU | 19–29 ms | 69–105 tok/s |
+| CPU | 926–1391 ms | 1.4–2.2 tok/s |
+
+A factor of forty, with no sign of per-call overhead inflating the short
+generations — 10 ms a token here against ~13 ms at a warm 75 tok/s.
+
+### SKIPPED when the brain is down
+
+`duration_s` comes from the backend, so a brain that is not answering leaves
+nothing to measure — and `brain-answers` is already reporting that outage.
+
+This is **not** the mistake that check made when it used to skip on an
+unreachable backend. "Is it answering" is that check's subject and this one's
+precondition. Two FAILs for one fault is noise; a FAIL from a check that
+measured nothing is a lie. A PASS also never rests on stale numbers: nothing
+older than 90 minutes counts, so a check that cannot see fresh traffic skips
+rather than reporting yesterday's speed.
+
+### The floor
+
+`KAI_SELF_CHECK_MIN_TOKENS_PER_SECOND`, default **10**, measured rather than
+chosen: this host serves `qwen3:14b` at 65–75 tok/s on the GPU and single
+digits on the CPU, so ten sits in the empty space between — far enough from
+both that a busy GPU does not trip it and a fallback cannot hide under it.
+
+It is a floor on *usability*, not a benchmark. A number tuned to catch a 10%
+regression would fire every time something else touched the card. A machine
+that is legitimately slower should lower the floor rather than learn to ignore
+a red check; `0` switches the check off.
+
 ## Deliberate non-goals
 
 - **No metrics backend.** No Prometheus, no time-series database. A counter
