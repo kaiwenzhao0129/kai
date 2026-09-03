@@ -523,6 +523,15 @@ class ModelUsage(BaseModel):
     calls: int
     avg_ms: float | None = None
     max_ms: float | None = None
+    tokens: int = 0
+    """Tokens generated in the window. What the model actually produced."""
+
+    prompt_tokens: int = 0
+    """Tokens the prompts cost, as counted by the backend rather than
+    estimated. Usually much the larger of the two - a long conversation is
+    re-sent on every turn - which is the thing a usage figure has to show or it
+    reads as though Kai is cheap."""
+
     failures: int = 0
 
     model_config = {"protected_namespaces": ()}
