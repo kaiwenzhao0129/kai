@@ -47,8 +47,9 @@ def harness(tmp_path):
     binaries.mkdir()
     calls = tmp_path / "calls"
     stamp = tmp_path / "stamp"
+    seen = tmp_path / "seen"
 
-    def build(*, gpu_present=True, ollama_ps=ON_GPU, compute_apps=1):
+    def build(*, gpu_present=True, ollama_ps=ON_GPU, compute_apps=1, now=None):
         # Truncated per run, so each call returns only what *this* run did.
         # The stamp file deliberately survives, which is what lets the cooldown
         # test span two runs.
@@ -69,9 +70,15 @@ if [ "${{1:-}}" = "exec" ]; then cat <<'EOF'
 fi''',
         )
         _stub(binaries, "logger", f'echo "logger $*" >> "{calls}"')
+        if now is not None:
+            # A stubbed clock, so persistence can be tested without waiting
+            # two minutes for it.
+            _stub(binaries, "date", f"echo {now}")
 
-        script = SCRIPT.read_text().replace(
-            "STAMP=/run/kai-ollama-watchdog.last-restart", f"STAMP={stamp}"
+        script = (
+            SCRIPT.read_text()
+            .replace("STAMP=/run/kai-ollama-watchdog.last-restart", f"STAMP={stamp}")
+            .replace("SEEN=/run/kai-ollama-watchdog.cpu-since", f"SEEN={seen}")
         )
         run = tmp_path / "watchdog.sh"
         run.write_text(script)
@@ -100,10 +107,37 @@ def test_a_stopped_container_is_started(harness) -> None:
 
 
 def test_cpu_fallback_with_an_idle_gpu_is_restarted(harness) -> None:
-    """The fault that cost three days."""
-    calls = harness(ollama_ps=ON_CPU, compute_apps=0)
+    """The fault that cost three days. Believed on the second sighting, two
+    minutes after the first - see `test_a_model_load_is_not_a_fault`."""
+    assert "docker restart" not in harness(ollama_ps=ON_CPU, compute_apps=0, now=1000)
+    calls = harness(ollama_ps=ON_CPU, compute_apps=0, now=1200)
     assert "docker restart ollama" in calls
     assert "logger" in calls
+
+
+def test_a_model_load_is_not_a_fault(harness) -> None:
+    """The bug this guard exists for, and it was a real outage.
+
+    Changing `num_ctx` forces a reload, and while that runs `ollama ps` reports
+    the model at 100% CPU with nothing yet on the GPU - character for character
+    the restart condition. On 2026-09-03 the watchdog ticked mid-load,
+    restarted the container, and killed an in-flight request 72 seconds in.
+
+    A load takes 7-25 s on this host, so it cannot survive the confirmation
+    window.
+    """
+    assert "docker restart" not in harness(ollama_ps=ON_CPU, compute_apps=0, now=1000)
+    # ...the load finishes, and the next tick sees a healthy GPU.
+    assert "docker restart" not in harness(ollama_ps=ON_GPU, compute_apps=1, now=1060)
+    # A later blip must start counting again, not inherit the earlier sighting.
+    assert "docker restart" not in harness(ollama_ps=ON_CPU, compute_apps=0, now=1120)
+
+
+def test_a_brief_fallback_never_accumulates(harness) -> None:
+    """Two sightings an hour apart with health in between are not persistence."""
+    harness(ollama_ps=ON_CPU, compute_apps=0, now=1000)
+    harness(ollama_ps=ON_GPU, compute_apps=1, now=1060)
+    assert "docker restart" not in harness(ollama_ps=ON_CPU, compute_apps=0, now=4600)
 
 
 def test_a_healthy_container_is_not_restarted(harness) -> None:
@@ -131,8 +165,13 @@ def test_nothing_loaded_is_not_a_fault(harness) -> None:
 
 def test_the_cooldown_stops_a_restart_loop(harness) -> None:
     """A restart that did not help must not become a restart every minute."""
-    assert "docker restart ollama" in harness(ollama_ps=ON_CPU, compute_apps=0)
-    assert "docker restart ollama" not in harness(ollama_ps=ON_CPU, compute_apps=0)
+    harness(ollama_ps=ON_CPU, compute_apps=0, now=1000)
+    assert "docker restart ollama" in harness(
+        ollama_ps=ON_CPU, compute_apps=0, now=1200
+    )
+    assert "docker restart ollama" not in harness(
+        ollama_ps=ON_CPU, compute_apps=0, now=1400
+    )
 
 
 def test_the_script_is_executable_and_valid_shell() -> None:

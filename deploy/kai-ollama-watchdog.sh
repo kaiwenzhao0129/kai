@@ -33,7 +33,26 @@
 set -u
 
 STAMP=/run/kai-ollama-watchdog.last-restart
+SEEN=/run/kai-ollama-watchdog.cpu-since
 COOLDOWN=900
+
+# How long the CPU condition must persist before it is believed.
+#
+# Because a model *load* looks exactly like the fault. Changing num_ctx forces
+# a reload, and while that runs `ollama ps` reports the model at 100% CPU with
+# nothing yet on the GPU - which is character for character the restart
+# condition below. On 2026-09-03 this script did precisely that: it ticked
+# mid-load, restarted the container, and killed an in-flight request that had
+# been running for 72 seconds.
+#
+# Two minutes clears any plausible load (7-25 s measured on this host) while
+# still fixing a real fallback inside three minutes. Nothing is urgent here:
+# the speed check needs two ticks to notice a fallback at all, so a watchdog
+# that waits two minutes costs nothing anybody can perceive.
+#
+# It is the same reasoning as CONSECUTIVE_BELOW_FLOOR in the speed check, for
+# the same reason: one observation of a system in motion is not a fault.
+CONFIRM=120
 
 # No GPU on the bus. Nothing here can fix that - it is a hardware or
 # Thunderbolt question - and a restart would only churn a container that is
@@ -48,7 +67,10 @@ docker start ollama >/dev/null 2>&1 || true
 # the truth here; the server's own log claims CUDA even while serving from the
 # CPU, which is what made this invisible for three days.
 loaded=$(docker exec ollama ollama ps 2>/dev/null) || exit 0
-echo "$loaded" | grep -q "100% CPU" || exit 0
+if ! echo "$loaded" | grep -q "100% CPU"; then
+    rm -f "$SEEN"
+    exit 0
+fi
 
 # ...but only when the GPU is idle. A model that genuinely does not fit falls
 # back to the CPU for a reason no restart will change, and restarting it every
@@ -61,13 +83,26 @@ echo "$loaded" | grep -q "100% CPU" || exit 0
 # is a capacity problem for a human to decide about, not a fault to restart.
 if [ "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader | wc -l)" -ne 0 ]
 then
+    rm -f "$SEEN"
+    exit 0
+fi
+
+# Both conditions hold. Believe them only once they have held for a while: see
+# CONFIRM. The marker is cleared above the moment either condition lifts, so a
+# load that finishes normally leaves nothing behind to accumulate.
+now=$(date +%s)
+if [ ! -f "$SEEN" ]; then
+    echo "$now" > "$SEEN" 2>/dev/null || true
+    exit 0
+fi
+since=$(cat "$SEEN" 2>/dev/null || echo "$now")
+if [ $((now - since)) -lt "$CONFIRM" ]; then
     exit 0
 fi
 
 # A restart that did not help must not become a restart loop. If the next check
 # a minute later still sees the CPU, something else is wrong and hammering the
 # container will not find it.
-now=$(date +%s)
 if [ -f "$STAMP" ]; then
     last=$(cat "$STAMP" 2>/dev/null || echo 0)
     if [ $((now - last)) -lt "$COOLDOWN" ]; then
