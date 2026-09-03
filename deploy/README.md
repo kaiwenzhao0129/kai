@@ -62,8 +62,17 @@ every measure it took, and serving every request from the CPU at a fortieth of
 the speed. `docker start` on a running container is a no-op, so it did nothing
 — correctly, 4320 times.
 
-A restart only happens when `ollama ps` reports `100% CPU` **and** the GPU is
-idle. A busy card underneath a CPU fallback means the model genuinely does not
+A restart only happens when `ollama ps` reports `100% CPU`, the GPU is idle,
+**and both have held for two minutes**. That last condition is not caution for
+its own sake: a model *load* looks exactly like the fault. Changing `num_ctx`
+forces a reload, and while it runs `ollama ps` reports 100% CPU with nothing yet
+on the GPU. On 2026-09-03 an earlier version of this script ticked mid-load,
+restarted the container, and killed an in-flight request 72 seconds in. A load
+takes 7–25 s here, so it cannot survive the window; a real fallback is still
+fixed inside three minutes, and nothing about that is urgent — the speed check
+needs two ticks to notice one at all.
+
+The rest of the guard: A busy card underneath a CPU fallback means the model genuinely does not
 fit, which no restart will change; and a partial spill (`91%/9% CPU/GPU`, which
 is what `embeddinggemma` does when `qwen3:14b` at a 16384 context holds 10 GB
 of 12) is a capacity decision for a human, not a fault. There is a 15-minute
