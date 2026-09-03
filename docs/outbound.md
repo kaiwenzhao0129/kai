@@ -126,6 +126,47 @@ Deduplication measures from the last delivery that actually **reached** somebody
 forward and silence a repeating alert for ever, which is precisely the case where
 it most needs to get out again.
 
+## Recovery
+
+Kai told you every hour that a check was failing and said nothing at all when it
+recovered. The only signal that a fault was over was the alerts stopping — which
+is indistinguishable from the notifications having broken. An alerting channel
+you cannot tell apart from a silent one is not much of a channel.
+
+`outbound.resolve(prefix=...)` sends a recovery notice, and **only when
+something is outstanding**. A system that greets you every thirty minutes to say
+it is still fine is one you stop reading by the end of the day, which costs
+exactly the alert this module exists to deliver.
+
+A resolution's key is the alert's key plus `:resolved`, so the two are joinable
+and "has this already been resolved" is a lookup rather than a flag somebody has
+to remember to clear.
+
+### Why a prefix, not a key
+
+The thing being resolved may have changed while it was broken. The self-check
+keys on *which* checks are failing, so one failure becoming two rewrites the key
+from `self-check:brain-answers` to `self-check:brain-answers,memory-recall`.
+What has to be resolved is whichever notification actually went out, so
+`resolve` looks up the most recent delivered alert in the key family and answers
+that one.
+
+### Deduplication is resolution-aware
+
+Two rules meet here, and the order matters.
+
+A resolution is sent with deduplication **off**: its own guard is stronger and
+more specific — it goes out only when it is newer than the alert it answers — and
+the hour-long window would otherwise swallow the second recovery of a fault that
+came back quickly.
+
+And an alert that has since been **resolved** is no longer a duplicate. Once a
+fault has been declared over, the same fault happening again is news rather than
+more of the same. Without that, a flapping failure would hide behind the report
+that it had stopped, for the rest of the window.
+
+The ordinary case is unchanged: repeating something still true stays suppressed.
+
 ## Recorded before attempted
 
 A row is written, then the send happens, then the row is settled. A store
@@ -174,6 +215,9 @@ exists — without anybody having to know the task needed editing. Set
   a much larger question.
 - **No escalation policy.** No paging, no severities, no on-call rota. One
   person, one machine.
+- **No reminders.** An unresolved fault is re-sent once a deduplication window,
+  and never escalates for being old. Deciding that something has gone unfixed
+  for too long is the policy question this module still does not answer.
 - **No templating.** A task says what it says. Substituting state into a message
   is the beginning of a message a person did not write.
 - **No retry queue.** See above; the next occurrence is the retry.

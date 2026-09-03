@@ -59,6 +59,15 @@ class Context:
 Action = Callable[[Mapping[str, Any], Context], str]
 """Does the work and returns one line describing what happened, for the log."""
 
+SELF_CHECK_KEY = "self-check:"
+"""The notification key family the self-check alerts under.
+
+A prefix, not a key. What follows it is the sorted names of the failing checks,
+so a *different* failure is a different notification and gets through the
+deduplication window - while `outbound.resolve` can still find whichever one is
+outstanding by looking for the family.
+"""
+
 
 def noop(arguments: Mapping[str, Any], context: Context) -> str:
     """Does nothing, on purpose. For proving a schedule fires."""
@@ -103,8 +112,10 @@ def self_check(arguments: Mapping[str, Any], context: Context) -> str:
     failing = [r for r in results if r.verdict.value == "fail"]
     summary = ", ".join(f"{n} {k}" for k, n in sorted(tally.items()))
 
-    if failing and arguments.get("notify", True):
-        summary += _report_failures(failing, context)
+    if arguments.get("notify", True):
+        summary += (
+            _report_failures(failing, context) if failing else _report_recovery(context)
+        )
     return summary + (
         f" - failing: {', '.join(r.name for r in failing)}" if failing else ""
     )
@@ -130,12 +141,44 @@ def _report_failures(failing: list[Any], context: Context) -> str:
     deliveries = outbound.notify(
         title=f"Kai self-check: {count} failing",
         body="\n".join(f"{r.name} - expected {r.expected}" for r in failing),
+        key=SELF_CHECK_KEY + ",".join(sorted(r.name for r in failing)),
     )
     sent = [d for d in deliveries if d.delivered]
     if sent:
         return f" - notified via {', '.join(d.channel for d in sent)}"
     why = deliveries[0].detail if deliveries else "nothing to send through"
     return f" - not notified ({why})"
+
+
+def _report_recovery(context: Context) -> str:
+    """Say that the checks are clean again, if we said they were not.
+
+    Only when something is outstanding. `outbound.resolve` is what enforces
+    that, and it matters: a self-check that announced "all fine" every thirty
+    minutes would be a notification channel nobody reads by the end of the day,
+    which costs exactly the alert this whole module exists to deliver.
+
+    Keyed by prefix rather than by name, because the alert's key carries *which*
+    checks were failing and that can change while the fault is open. One failure
+    becoming two rewrites the key; what has to be resolved is whichever
+    notification actually went out.
+    """
+    outbound = context.parts.get("outbound")
+    if outbound is None:
+        return ""
+    deliveries = outbound.resolve(
+        prefix=SELF_CHECK_KEY,
+        title="Kai self-check: recovered",
+        body="Every check that was failing now passes.",
+    )
+    if not deliveries:
+        return ""
+    sent = [d for d in deliveries if d.delivered]
+    return (
+        f" - recovery notified via {', '.join(d.channel for d in sent)}"
+        if sent
+        else " - recovery not notified"
+    )
 
 
 def notify(arguments: Mapping[str, Any], context: Context) -> str:
