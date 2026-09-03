@@ -156,8 +156,13 @@ the same two-token prompt, on the same machine, on either side of the fault:
     GPU     19-29 ms      69-105 tok/s
     CPU    926-1391 ms     1.4-2.2 tok/s
 
-A factor of forty, with no sign of fixed per-call overhead inflating the short
-generations: 10 ms a token here against ~13 ms a token at a warm 75 tok/s.
+A factor of forty, which is all this check needs.
+
+These are two-token numbers and are not the machine's throughput: fixed
+per-call overhead is a large share of a two-token generation. The same host at
+the same context over a 200-token generation measures 66.9 tok/s, agreeing with
+the 65.7 in `docs/brain.md`. The floor below is calibrated against the probes
+this check actually sees, not against that.
 """
 
 

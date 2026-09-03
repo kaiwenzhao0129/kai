@@ -304,11 +304,32 @@ same machine, either side of the fault:
 | GPU | 19–29 ms | 69–105 tok/s |
 | CPU | 926–1391 ms | 1.4–2.2 tok/s |
 
-Under real load the GPU figure is lower — 21–28 tok/s measured on 2026-09-03
-with `embeddinggemma` resident on the same card and `qwen3:14b` at a 16384
-context. Still comfortably above the floor, and still an order of magnitude
-clear of a fallback, but the headline numbers above are a best case rather than
-a working one.
+### These are two-token numbers, and that matters
+
+Everything above is measured over a **two-token** generation, because that is
+what `brain-answers` produces and therefore all this check ever sees. Fixed
+per-call overhead is a large share of a two-token generation, so the figures
+are not the machine's throughput and must not be read as it.
+
+The same host, same model, same 16384 context, measured over a 200-token
+generation on 2026-09-03:
+
+| | throughput |
+|---|---|
+| 200-token generation | **66.9 tok/s** |
+| 2-token probe | 21–28 tok/s |
+
+Both are correct; they measure different things. `docs/brain.md` quotes 65.7
+tok/s and the long generation agrees with it — the GPU is doing exactly what it
+is documented to do.
+
+An earlier version of this page reported the 21–28 figure as what the host
+"really does under load", which was wrong and worth correcting rather than
+quietly dropping: it invites somebody to set
+`KAI_SELF_CHECK_MIN_TOKENS_PER_SECOND` against a number this check never
+observes. **Calibrate the floor against two-token probes**, which is the 10 in
+the empty space between 21–28 and 1.4–2.2 — not against what the model does on
+a real answer.
 
 Nothing older than 90 minutes counts. That is a staleness bound, not an
 averaging window: a check that can only see old generations skips rather than
