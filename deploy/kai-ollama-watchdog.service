@@ -16,8 +16,14 @@
 # bus, CDI cannot resolve `nvidia.com/gpu=all` and creation fails. Docker has
 # nothing to restart, so it does not try — correctly, and unhelpfully.
 #
-# Install (system units, because Docker is a system service):
+# It also covers a second, costlier fault: the container running but silently
+# on the CPU. See kai-ollama-watchdog.sh, which is where the logic now lives.
 #
+# Install (system units, because Docker is a system service). The script goes to
+# /usr/local/bin rather than being run out of the checkout: this runs as root,
+# and root must not execute a file a non-root user can edit.
+#
+#     sudo install -m 755 deploy/kai-ollama-watchdog.sh /usr/local/bin/
 #     sudo cp deploy/kai-ollama-watchdog.{service,timer} /etc/systemd/system/
 #     sudo systemctl daemon-reload
 #     sudo systemctl enable --now kai-ollama-watchdog.timer
@@ -35,14 +41,12 @@ Requires=docker.service
 [Service]
 Type=oneshot
 
-# Both halves are idempotent and verified on the host: `nvidia-smi -L` exits 0
-# only with a GPU on the bus, and `docker start` on a running container is a
-# no-op that also exits 0. So the ordinary case is a no-op costing one probe.
-#
-# `|| true` because a timer unit that fails every minute while the GPU is
-# genuinely unplugged fills the journal with an alarm nobody can act on — which
-# is how a real alarm stops being read.
-ExecStart=/bin/sh -c 'nvidia-smi -L >/dev/null 2>&1 && docker start ollama >/dev/null 2>&1 || true'
+# Every step is idempotent, and the ordinary case costs one `nvidia-smi -L`
+# plus one `ollama ps`. The script exits 0 on every path, deliberately: a timer
+# unit that fails every minute while the GPU is genuinely unplugged fills the
+# journal with an alarm nobody can act on, which is how a real alarm stops
+# being read. When it does act, it says so through `logger`.
+ExecStart=/usr/local/bin/kai-ollama-watchdog.sh
 
 [Install]
 WantedBy=multi-user.target

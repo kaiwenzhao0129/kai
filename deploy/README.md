@@ -39,13 +39,39 @@ restart, so it does not try.
 So recovery needs something outside Docker:
 
 ```bash
+sudo install -m 755 deploy/kai-ollama-watchdog.sh /usr/local/bin/
 sudo cp deploy/kai-ollama-watchdog.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now kai-ollama-watchdog.timer
 ```
 
-It probes for a GPU once a minute and starts the container when one appears.
-Both halves are idempotent, so the ordinary case costs one `nvidia-smi -L`.
+The script goes to `/usr/local/bin` rather than running out of the checkout,
+because this runs as root and root must not execute a file a non-root user can
+edit.
+
+It answers two questions once a minute, and they are not the same question:
+
+| | fault | action |
+|---|---|---|
+| is it running? | the eGPU was absent at boot, so it never started | `docker start` |
+| is it on the GPU? | the container lost its device cgroup and fell back | `docker restart` |
+
+The second was added on 2026-09-03, after the liveness-only version ran every
+sixty seconds for **three days** beside a container that was up, healthy by
+every measure it took, and serving every request from the CPU at a fortieth of
+the speed. `docker start` on a running container is a no-op, so it did nothing
+— correctly, 4320 times.
+
+A restart only happens when `ollama ps` reports `100% CPU` **and** the GPU is
+idle. A busy card underneath a CPU fallback means the model genuinely does not
+fit, which no restart will change; and a partial spill (`91%/9% CPU/GPU`, which
+is what `embeddinggemma` does when `qwen3:14b` at a 16384 context holds 10 GB
+of 12) is a capacity decision for a human, not a fault. There is a 15-minute
+cooldown so a restart that did not help cannot become a restart every minute.
+
+The decision matrix is tested — `tests/test_watchdog.py` runs the script against
+stub `nvidia-smi` and `docker`. Worth the trouble: the previous version was
+three lines that looked obviously correct.
 
 It does **not** fix the eGPU dropping — that happened twice on 2026-08-29 and is
 a hardware question. It makes the recovery automatic rather than manual, which
