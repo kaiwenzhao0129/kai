@@ -266,26 +266,53 @@ would measure a synthetic prompt rather than the work Kai is actually doing.
 `eval_duration`), so it excludes model load and prompt evaluation. A cold load
 cannot make this check fire.
 
-### The median, not the mean
+### Two in a row, not an average
 
-One slow generation is not a fault; a slow *system* is. The median of the recent
-window ignores the single call that landed while something else had the card,
-and still moves the moment everything is slow.
+One slow generation is not a fault; a slow *system* is. The check fails when
+**two consecutive** generations fall below the floor, and a single good one
+clears it.
+
+It first shipped taking the median of everything in a 90-minute window, and the
+live host disproved that within the hour. Minutes after the GPU came back:
+
+```
+10:49  28.2 tok/s   <- fixed
+10:43  21.1 tok/s   <- fixed
+10:31   1.5 tok/s
+10:01   1.9 tok/s
+09:31   1.6 tok/s   -> median 1.9, still FAIL
+```
+
+The fault was over and the check could not say so, because two good samples
+cannot outvote three bad ones. The same arithmetic runs the other way when a
+fault *starts*: three slow generations at one every thirty minutes means
+detection takes an hour and a half, not the half hour originally claimed here.
+
+Consecutive fixes both ends. A blip is still tolerated, the second slow
+generation is believed at once, and a recovery is followed as fast as a fault.
+With a fortyfold gap between GPU and CPU there is nothing worth averaging.
 
 Only single-token generations are skipped, and that number came from the live
 store rather than from intuition. This check first shipped ignoring anything
 under 8 tokens — but `brain-answers` asks for one word, so **every** generation
 this host records is two, and the check would have skipped for ever while
-looking perfectly healthy. Two tokens turn out to discriminate fine; the same
-prompt on the same machine, either side of the fault:
+looking perfectly healthy. Two tokens discriminate fine; the same prompt on the
+same machine, either side of the fault:
 
 | | duration | throughput |
 |---|---|---|
 | GPU | 19–29 ms | 69–105 tok/s |
 | CPU | 926–1391 ms | 1.4–2.2 tok/s |
 
-A factor of forty, with no sign of per-call overhead inflating the short
-generations — 10 ms a token here against ~13 ms at a warm 75 tok/s.
+Under real load the GPU figure is lower — 21–28 tok/s measured on 2026-09-03
+with `embeddinggemma` resident on the same card and `qwen3:14b` at a 16384
+context. Still comfortably above the floor, and still an order of magnitude
+clear of a fallback, but the headline numbers above are a best case rather than
+a working one.
+
+Nothing older than 90 minutes counts. That is a staleness bound, not an
+averaging window: a check that can only see old generations skips rather than
+reporting on a state that may be long gone.
 
 ### SKIPPED when the brain is down
 
@@ -296,8 +323,8 @@ This is **not** the mistake that check made when it used to skip on an
 unreachable backend. "Is it answering" is that check's subject and this one's
 precondition. Two FAILs for one fault is noise; a FAIL from a check that
 measured nothing is a lie. A PASS also never rests on stale numbers: nothing
-older than 90 minutes counts, so a check that cannot see fresh traffic skips
-rather than reporting yesterday's speed.
+older than 90 minutes counts, and fewer than two usable generations inside that
+bound is a SKIPPED rather than a guess.
 
 ### The floor
 
