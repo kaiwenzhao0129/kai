@@ -316,3 +316,51 @@ def test_a_stopped_kai_does_not_notify(
     assert body["deliveries"][0]["state"] == "refused"
     built.close()
     governor.close()
+
+
+# -- recovery, at the action level -------------------------------------------
+
+
+def test_the_self_check_reports_its_own_recovery(recorder, outbound, channel) -> None:
+    """2026-09-03, in the shape it actually happened: three days of alerts,
+    then `docker restart ollama`, then silence that looked exactly like the
+    notifications having broken."""
+    broken = Context({"recorder": recorder, "brain": DeadBrain(), "outbound": outbound})
+    self_check({"name": "brain-answers"}, broken)
+    assert [n.title for n in channel.sent] == ["Kai self-check: 1 failing"]
+
+    fixed = Context({"recorder": recorder, "outbound": outbound})
+    detail = self_check({"name": "brain-answers"}, fixed)
+
+    assert channel.sent[-1].title == "Kai self-check: recovered"
+    assert "recovery notified via recording" in detail
+
+
+def test_a_healthy_kai_does_not_announce_itself(recorder, outbound, channel) -> None:
+    """Nothing was outstanding, so nothing is said. A check that reported "all
+    fine" every thirty minutes would cost the alert it exists to deliver."""
+    parts = Context({"recorder": recorder, "outbound": outbound})
+    for _ in range(3):
+        self_check({"name": "brain-answers"}, parts)
+    assert channel.sent == []
+
+
+def test_recovery_resolves_a_changed_failure_set(recorder, outbound, channel) -> None:
+    """The alert key carries which checks failed, so it changes while the fault
+    is open. The recovery has to answer whichever alert actually went out."""
+    broken = Context({"recorder": recorder, "brain": DeadBrain(), "outbound": outbound})
+    self_check({"name": "brain-answers"}, broken)
+    self_check({}, broken)
+
+    fixed = Context({"recorder": recorder, "outbound": outbound})
+    self_check({"name": "brain-answers"}, fixed)
+    assert channel.sent[-1].title == "Kai self-check: recovered"
+
+    resolved = [d for d in outbound.history() if d.key.endswith(":resolved")]
+    assert len(resolved) == 1
+
+
+def test_recovery_is_silent_without_outbound(recorder) -> None:
+    assert "recovery" not in self_check(
+        {"name": "brain-answers"}, Context({"recorder": recorder})
+    )

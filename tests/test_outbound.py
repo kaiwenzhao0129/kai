@@ -400,3 +400,89 @@ def test_sent_since_ignores_older_rows(outbound) -> None:
     outbound.notify(title="recent")
     assert outbound._store.sent_since(datetime.now(UTC) - timedelta(hours=1)) == 1
     assert outbound._store.sent_since(datetime.now(UTC) + timedelta(hours=1)) == 0
+
+
+# -- recovery ----------------------------------------------------------------
+#
+# Kai alerted hourly that a check was failing and said nothing when it
+# recovered, so "fixed" and "the notifications broke" looked identical.
+
+
+def test_nothing_outstanding_sends_nothing(outbound, channel) -> None:
+    """A system that greets you every half hour to say it is still fine is one
+    you stop reading, which costs the alert this module exists to deliver."""
+    assert outbound.resolve(prefix="self-check:", title="recovered") == []
+    assert channel.sent == []
+
+
+def test_a_recovery_is_sent_after_an_alert(outbound, channel) -> None:
+    outbound.notify(title="1 failing", key="self-check:brain-answers")
+    (delivery,) = outbound.resolve(prefix="self-check:", title="recovered")
+    assert delivery.state is State.SENT
+    assert [n.title for n in channel.sent] == ["1 failing", "recovered"]
+
+
+def test_a_recovery_is_sent_once(outbound, channel) -> None:
+    outbound.notify(title="1 failing", key="self-check:brain-answers")
+    outbound.resolve(prefix="self-check:", title="recovered")
+    assert outbound.resolve(prefix="self-check:", title="recovered") == []
+    assert len(channel.sent) == 2
+
+
+def test_a_fault_that_returns_is_reported_again(outbound, channel) -> None:
+    """A flapping failure must not hide behind the report that it stopped.
+
+    Deduplication suppresses the repetition of something *still true*. Once a
+    fault has been declared over, the same fault happening again is news - so
+    the second alert gets through even inside the hour-long window, and can be
+    resolved in its turn.
+    """
+    for _ in range(2):
+        outbound.notify(title="1 failing", key="self-check:brain-answers")
+        outbound.resolve(prefix="self-check:", title="recovered")
+    assert [n.title for n in channel.sent] == [
+        "1 failing",
+        "recovered",
+        "1 failing",
+        "recovered",
+    ]
+
+
+def test_an_unresolved_alert_is_still_suppressed(outbound, channel) -> None:
+    """The ordinary case, unchanged: repeating something still true is noise."""
+    outbound.notify(title="1 failing", key="self-check:brain-answers")
+    outbound.notify(title="1 failing", key="self-check:brain-answers")
+    assert [n.title for n in channel.sent] == ["1 failing"]
+
+
+def test_a_recovery_resolves_whichever_alert_went_out(outbound, channel) -> None:
+    """The alert key carries *which* checks failed, so it changes while the
+    fault is open. One failure becoming two rewrites it."""
+    outbound.notify(title="1 failing", key="self-check:brain-answers")
+    outbound.notify(title="2 failing", key="self-check:brain-answers,memory-recall")
+    (delivery,) = outbound.resolve(prefix="self-check:", title="recovered")
+    assert delivery.key == "self-check:brain-answers,memory-recall:resolved"
+
+
+def test_a_resolution_is_never_itself_outstanding(outbound) -> None:
+    outbound.notify(title="1 failing", key="self-check:brain-answers")
+    outbound.resolve(prefix="self-check:", title="recovered")
+    # The resolution shares the family prefix by construction; if it counted as
+    # outstanding, resolving would resolve the resolution, for ever.
+    assert outbound.resolve(prefix="self-check:", title="recovered") == []
+
+
+def test_an_unrelated_family_is_not_resolved(outbound, channel) -> None:
+    outbound.notify(title="backups failed", key="backups:nightly")
+    assert outbound.resolve(prefix="self-check:", title="recovered") == []
+    assert len(channel.sent) == 1
+
+
+def test_a_stopped_kai_does_not_send_a_recovery(channel) -> None:
+    made = Outbound.in_memory(channels=(channel,))
+    made.notify(title="1 failing", key="self-check:brain-answers")
+    made._governor = Stopped()
+    (delivery,) = made.resolve(prefix="self-check:", title="recovered")
+    assert delivery.state is State.REFUSED
+    assert len(channel.sent) == 1
+    made.close()

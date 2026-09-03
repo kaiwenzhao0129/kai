@@ -47,6 +47,7 @@ from kai.outbound.channels import Channel, build_channels
 from kai.outbound.models import (
     MAX_BODY,
     MAX_TITLE,
+    RESOLVED_SUFFIX,
     Delivery,
     Notification,
     State,
@@ -138,7 +139,12 @@ class Outbound:
     # -- sending ----------------------------------------------------------
 
     def notify(
-        self, *, title: str, body: str = "", key: str | None = None
+        self,
+        *,
+        title: str,
+        body: str = "",
+        key: str | None = None,
+        deduplicate: bool = True,
     ) -> builtins.list[Delivery]:
         """Try to tell the user one thing. Records whatever happens.
 
@@ -154,7 +160,7 @@ class Outbound:
         body = body.strip()[:MAX_BODY]
         identity = fingerprint(title, body, key)
 
-        refusal = self._refuse(identity)
+        refusal = self._refuse(identity, deduplicate=deduplicate)
         if refusal is not None:
             state, detail = refusal
             log.info("notification %r not sent: %s", title, detail)
@@ -181,6 +187,44 @@ class Outbound:
             deliveries.append(stored)
         return deliveries
 
+    def resolve(
+        self, *, prefix: str, title: str, body: str = ""
+    ) -> builtins.list[Delivery]:
+        """Say that something previously reported is over.
+
+        Kai told you every hour that a check was failing and said nothing at all
+        when it recovered, so the only signal that it was fixed was the alerts
+        stopping - which is indistinguishable from the notifications breaking.
+        An alerting channel you cannot tell apart from a silent one is not much
+        of a channel.
+
+        Nothing is sent unless something is actually outstanding. A recovery
+        notice for a fault that was never reported is noise, and a system that
+        greets you every half hour to say it is still fine is one you stop
+        reading.
+
+        `prefix` rather than an exact key because the thing being resolved may
+        have changed while it was broken: the self-check keys on *which* checks
+        are failing, so one failure becoming two changes the key. What has to be
+        resolved is whichever notification was last actually sent.
+
+        Deduplication is switched off for the send. The guard here is stronger
+        and more specific - a resolution goes out only when it is newer than the
+        alert it answers - and the hour-long window would otherwise swallow the
+        second recovery in a fault that came back quickly.
+        """
+        outstanding = self._store.last_sent_with_prefix(prefix)
+        if outstanding is None:
+            return []
+
+        settled = f"{outstanding.key}{RESOLVED_SUFFIX}"
+        already = self._store.last_sent(settled)
+        if already is not None and already.created_at >= outstanding.created_at:
+            return []
+
+        log.info("notifying that %r is resolved", outstanding.title)
+        return self.notify(title=title, body=body, key=settled, deduplicate=False)
+
     # -- reading ----------------------------------------------------------
 
     def get(self, delivery_id: int) -> Delivery | None:
@@ -195,7 +239,9 @@ class Outbound:
 
     # -- refusals ---------------------------------------------------------
 
-    def _refuse(self, identity: str) -> tuple[State, str] | None:
+    def _refuse(
+        self, identity: str, *, deduplicate: bool = True
+    ) -> tuple[State, str] | None:
         """Everything that stops a notification before a channel sees it.
 
         Order is load-bearing. The stop switch comes first because a halted Kai
@@ -210,11 +256,13 @@ class Outbound:
             return State.REFUSED, f"Kai is stopped{reason} and is not sending"
 
         window = self._config.dedup_minutes
-        if window > 0:
+        if deduplicate and window > 0:
             previous = self._store.last_sent(identity)
-            if previous is not None and previous.created_at >= datetime.now(
-                UTC
-            ) - timedelta(minutes=window):
+            if (
+                previous is not None
+                and previous.created_at >= datetime.now(UTC) - timedelta(minutes=window)
+                and not self._resolved_since(identity, previous)
+            ):
                 return (
                     State.SUPPRESSED,
                     f"the same notification was sent at "
@@ -236,6 +284,18 @@ class Outbound:
                 "being dropped rather than trained into background noise",
             )
         return None
+
+    def _resolved_since(self, identity: str, alert: Delivery) -> bool:
+        """Whether this notification was declared over after it was last sent.
+
+        Deduplication suppresses the *repetition* of something still true. Once
+        a fault has been reported as resolved, the same fault happening again is
+        news rather than more of the same, and holding it for the rest of the
+        window would hide a flapping failure behind the report that it had
+        stopped.
+        """
+        resolved = self._store.last_sent(f"{identity}{RESOLVED_SUFFIX}")
+        return resolved is not None and resolved.created_at >= alert.created_at
 
     def _settled(
         self, key: str, channel: str, title: str, body: str, state: State, detail: str

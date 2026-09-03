@@ -19,6 +19,15 @@ that has been put in the wrong field."""
 
 MAX_BODY = 2000
 
+RESOLVED_SUFFIX = ":resolved"
+"""What a recovery notification's key is built from.
+
+`<the key that alerted>:resolved`, so the two are joinable and a resolution can
+be told apart from the thing it resolves without another column. It also means
+"has this already been resolved" is a lookup rather than a flag somebody has to
+remember to clear.
+"""
+
 
 class State(StrEnum):
     """What happened to one delivery."""

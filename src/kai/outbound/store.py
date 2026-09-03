@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from kai.outbound.models import Delivery, State
+from kai.outbound.models import RESOLVED_SUFFIX, Delivery, State
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS deliveries (
@@ -136,6 +136,26 @@ class Store:
             "SELECT * FROM deliveries WHERE key = ? AND state = ?"
             " ORDER BY id DESC LIMIT 1",
             (key, State.SENT.value),
+        )
+        return self._to_delivery(rows[0]) if rows else None
+
+    def last_sent_with_prefix(self, prefix: str) -> Delivery | None:
+        """The most recent delivered notification whose key starts with `prefix`.
+
+        Used to answer "what is currently outstanding" for a family of related
+        notifications. The self-check keys on which checks are failing, so the
+        key changes as the failure does - `self-check:brain-answers` becomes
+        `self-check:brain-answers,memory-recall` - and a resolution has to find
+        whichever one was last actually sent rather than guess at the wording.
+
+        Resolutions themselves are excluded. They share the family prefix by
+        construction (`<key>:resolved`), and a resolution that counted as
+        something outstanding would be a thing that needed resolving.
+        """
+        rows = self._query(
+            "SELECT * FROM deliveries WHERE key LIKE ? AND key NOT LIKE ?"
+            " AND state = ? ORDER BY id DESC LIMIT 1",
+            (f"{prefix}%", f"%{RESOLVED_SUFFIX}", State.SENT.value),
         )
         return self._to_delivery(rows[0]) if rows else None
 
