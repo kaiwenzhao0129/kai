@@ -190,6 +190,8 @@ def dashboard(
                 calls=row["calls"],
                 avg_ms=round(row["avg_ms"], 1) if row["avg_ms"] else None,
                 max_ms=round(row["max_ms"], 1) if row["max_ms"] else None,
+                tokens=row["tokens"],
+                prompt_tokens=row["prompt_tokens"],
                 failures=row["failures"],
             )
             for row in recorder.summary(minutes=60)

@@ -160,3 +160,41 @@ def test_the_confirmation_invariant_is_checked_over_http(client):
     ).json()[0]
     assert result["verdict"] == "pass"
     assert "confirmation" in result["observed"].lower()
+
+
+# -- token usage on the dashboard --------------------------------------------
+
+
+def test_the_dashboard_reports_tokens_per_model(client, adapter) -> None:
+    """ "How much has this cost me" is a question the store could always answer
+    and the dashboard could not."""
+    adapter.prompt_tokens = 400
+    client.post("/chat", json={"prompt": "hello"})
+
+    usage = client.get("/observability").json()["models"]
+    assert usage, "a completion should appear in the window"
+    row = usage[0]
+    assert row["tokens"] == 7, "the fake adapter reports 7 generated"
+    assert row["prompt_tokens"] == 400
+
+
+def test_token_totals_add_up_across_calls(client, adapter) -> None:
+    adapter.prompt_tokens = 100
+    for _ in range(3):
+        client.post("/chat", json={"prompt": "hello"})
+
+    row = client.get("/observability").json()["models"][0]
+    assert row["calls"] == 3
+    assert row["tokens"] == 21
+    assert row["prompt_tokens"] == 300
+
+
+def test_a_backend_that_counts_nothing_reports_zero(client, adapter) -> None:
+    """Both token columns are nullable, and SUM over nothing but NULLs is NULL.
+    A dashboard answering "how much" with `null` is worse than one saying 0."""
+    adapter.prompt_tokens = None
+    client.post("/chat", json={"prompt": "hello"})
+
+    row = client.get("/observability").json()["models"][0]
+    assert row["prompt_tokens"] == 0
+    assert row["tokens"] == 7

@@ -178,7 +178,14 @@ class Store:
         ]
 
     def generation_summary(self, since: datetime) -> list[dict]:
-        """Per model: how many, how slow, how many failed.
+        """Per model: how many, how slow, how many tokens, how many failed.
+
+        `COALESCE` on the sums because both token columns are nullable - a
+        backend that does not report counts leaves them NULL, and `SUM` over
+        nothing but NULLs is NULL rather than 0. Reporting "no tokens" as an
+        absent number rather than zero would be more honest in the abstract and
+        useless on a dashboard, where the question is "how much has this cost
+        me" and the answer needs to add up.
 
         Grouped in SQL rather than in Python because the interesting version of
         this question is asked over a window that does not fit in memory once
@@ -189,6 +196,8 @@ class Store:
                 "SELECT model, COUNT(*) AS calls, "
                 "       AVG(duration_ms) AS avg_ms, "
                 "       MAX(duration_ms) AS max_ms, "
+                "       COALESCE(SUM(tokens), 0) AS tokens, "
+                "       COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "
                 "       SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS failures "
                 "FROM generations WHERE at >= ? GROUP BY model ORDER BY calls DESC",
                 (since.isoformat(),),

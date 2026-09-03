@@ -359,6 +359,23 @@ regression would fire every time something else touched the card. A machine
 that is legitimately slower should lower the floor rather than learn to ignore
 a red check; `0` switches the check off.
 
+## Token usage
+
+`GET /observability` reports, per model and over the last hour, how many calls
+were made, how long they took, and **how many tokens they cost** — generated and
+prompt, counted by the backend rather than estimated.
+
+`prompt_tokens` is usually much the larger of the two, and that is the point of
+showing it. A conversation is re-sent in full on every turn, so the prompt side
+grows with the conversation while the generated side stays roughly constant. A
+usage figure that showed only what the model wrote would read as though Kai
+were cheap.
+
+Both columns are nullable — a backend that does not report counts leaves them
+NULL — and the sums coalesce to zero. Reporting "no tokens" as an absent number
+is more honest in the abstract and useless on a dashboard, where the question is
+"how much has this cost me" and the answer has to add up.
+
 ## Deliberate non-goals
 
 - **No metrics backend.** No Prometheus, no time-series database. A counter
