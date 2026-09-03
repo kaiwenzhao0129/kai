@@ -92,6 +92,33 @@ and `OLLAMA_KV_CACHE_TYPE=q8_0`. Both are set in `deploy/ollama.yml`, which is
 in this repository for exactly that reason: without them 16384 is a fourfold
 slowdown rather than a larger window, and nothing logs the difference.
 
+### What 16384 actually costs: the embedder, not the chat
+
+The table above measures `qwen3:14b` alone. In practice `embeddinggemma` shares
+the card, and it is the one that pays. Measured 2026-09-03 with both resident:
+
+| Window | chat | `qwen3:14b` | `embeddinggemma` | one embedding |
+|---|---|---|---|---|
+| 4096 | 66.2 tok/s | 9.3 GB | 100% GPU | 57 ms |
+| 8192 | 66.5 tok/s | 9.7 GB | 100% GPU | — |
+| **16384** | 64.6–66.9 tok/s | 10 GB | **91%/9% CPU/GPU** | **109 ms** |
+
+Chat throughput is flat across a fourfold range of window — 64.6 to 66.9 is
+noise. The window does not cost generation speed at all, once the cache is
+quantized.
+
+What it costs is 700 MB of headroom. At 16384 the embedder no longer fits
+beside the model and spills, and embedding takes about twice as long. That is
+the whole trade: **16384 tokens of context against roughly 52 ms per embedding
+call**, a handful of which happen per turn, against a reply measured in seconds.
+
+Keep 16384. This is recorded because the opposite was proposed on the strength
+of a number that turned out to be an artifact - self-check probes generate two
+tokens, where fixed per-call overhead dominates and the GPU reads as 21-28
+tok/s. Over a real 200-token generation it is 66.9, which agrees with the table
+above. See `docs/observability.md`; the short version is that a two-token
+throughput figure is not a throughput figure.
+
 ## Trimming, and why it is estimated
 
 `kai.brain.budget` measures a conversation before it is sent and, if it does not
