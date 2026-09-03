@@ -110,12 +110,36 @@ It is a floor on *usability*, not a benchmark. A number tuned to catch a 10%
 regression would fire every time something else touched the card.
 """
 
-RECENT_MINUTES = 90.0
-"""How far back to look for something to measure.
+STALE_AFTER_MINUTES = 90.0
+"""How old a generation may be and still count.
 
-Longer than the self-check interval, so an ordinary tick always has the
-generation `brain-answers` just made. Short enough that a PASS is never carried
-by numbers from before whatever went wrong.
+A staleness bound, not an averaging window. Nothing older than this is
+evidence about the system as it is now, so a check that can only see older
+generations skips rather than reporting on a state that may be long gone.
+"""
+
+CONSECUTIVE_BELOW_FLOOR = 2
+"""How many generations in a row must be slow before this is a fault.
+
+This check first shipped taking the *median* of everything inside the 90-minute
+window. That was wrong in both directions, and the live host showed it within
+the hour:
+
+    10:49  28.2 tok/s   <- fixed
+    10:43  21.1 tok/s   <- fixed
+    10:31   1.5 tok/s
+    10:01   1.9 tok/s
+    09:31   1.6 tok/s   -> median 1.9, still FAIL
+
+The fault was over and the check could not say so, because two good samples
+cannot outvote three bad ones. The same arithmetic runs the other way when a
+fault *starts*: three slow generations at one every thirty minutes means
+detection takes an hour and a half, not the half hour the docs claimed.
+
+Consecutive is the better shape. One slow generation is still tolerated - a
+call that landed while something else had the card is not a fault - but the
+second in a row is believed immediately, and a single good one clears it. With
+a fortyfold gap between GPU and CPU there is no need to average anything.
 """
 
 MIN_TOKENS_TO_JUDGE = 2
@@ -162,11 +186,13 @@ def _brain_answers_quickly(parts: dict[str, Any]) -> Outcome:
     the last one already knew - and would measure a synthetic prompt instead
     of the work Kai is actually doing.
 
-    ## Why the median
+    ## Why consecutive rather than averaged
 
-    One slow generation is not a fault; a slow *system* is. The median of the
-    recent window ignores the single call that landed while something else had
-    the card, and still moves immediately when everything is slow.
+    One slow generation is not a fault; a slow *system* is. Requiring two in a
+    row tolerates the single call that landed while something else had the
+    card, and believes the second one at once. A single good generation clears
+    it, so the check follows a recovery as fast as it follows a fault - which
+    the median it used to take could not do. See `CONSECUTIVE_BELOW_FLOOR`.
 
     ## Validated against the real store, not a fixture
 
@@ -193,9 +219,13 @@ def _brain_answers_quickly(parts: dict[str, Any]) -> Outcome:
     if recorder is None:
         return skipped(expected, "nothing is recording generations")
 
-    cutoff = datetime.now(UTC) - timedelta(minutes=RECENT_MINUTES)
+    cutoff = datetime.now(UTC) - timedelta(minutes=STALE_AFTER_MINUTES)
     rates: list[float] = []
     for generation in recorder.generations(limit=40):
+        # Newest first, so the first CONSECUTIVE_BELOW_FLOOR that survive the
+        # filters are the most recent ones - which is the whole point.
+        if len(rates) == CONSECUTIVE_BELOW_FLOOR:
+            break
         at = generation.at
         if at.tzinfo is None:
             at = at.astimezone()
@@ -207,22 +237,22 @@ def _brain_answers_quickly(parts: dict[str, Any]) -> Outcome:
             continue
         rates.append(generation.tokens / (generation.duration_ms / 1000))
 
-    if not rates:
+    if len(rates) < CONSECUTIVE_BELOW_FLOOR:
         return skipped(
             expected,
-            f"no generation in the last {RECENT_MINUTES:g} minutes reported both "
-            "a token count and a duration",
+            f"{len(rates)} usable generation(s) in the last "
+            f"{STALE_AFTER_MINUTES:g} minutes; {CONSECUTIVE_BELOW_FLOOR} in a "
+            "row are needed to call it",
         )
 
-    rates.sort()
-    median = rates[len(rates) // 2]
-    seen = f"{median:.1f} tok/s (median of {len(rates)})"
-    if median >= floor:
+    seen = ", ".join(f"{rate:.1f}" for rate in rates) + " tok/s (newest first)"
+    if any(rate >= floor for rate in rates):
         return passed(expected, seen)
     return failed(
         expected,
-        f"{seen}, below {floor:g} - inference is usually falling back to the "
-        "CPU when this fires; check `ollama ps` for the processor column",
+        f"{seen}, {CONSECUTIVE_BELOW_FLOOR} in a row below {floor:g} - "
+        "inference is usually falling back to the CPU when this fires; check "
+        "`ollama ps` for the processor column",
     )
 
 

@@ -567,44 +567,84 @@ def _cpu(n=5):
 def test_gpu_speed_passes() -> None:
     outcome = _speed(_gpu())
     assert outcome.verdict is Verdict.PASS
-    assert "70.0 tok/s" in outcome.observed
+    assert "70.0" in outcome.observed
 
 
 def test_cpu_fallback_fails() -> None:
-    """2026-08-30: this host served qwen3:14b at 100% CPU for over an hour
-    while `brain-answers` reported PASS on every tick."""
+    """2026-08-30: this host served qwen3:14b at 100% CPU for three days while
+    `brain-answers` reported PASS on every tick."""
     outcome = _speed(_cpu())
     assert outcome.verdict is Verdict.FAIL
-    assert "3.0 tok/s" in outcome.observed
+    assert "3.0" in outcome.observed
     assert "ollama ps" in outcome.observed
 
 
 def test_one_slow_generation_is_not_a_fault() -> None:
-    """A single call that landed while something else had the card. The median
-    is what makes this a report about the system rather than about one call."""
-    outcome = _speed([*_gpu(4), _FakeGeneration(30, 10000.0)])
+    """A single call that landed while something else had the card."""
+    outcome = _speed([_FakeGeneration(30, 10000.0), *_gpu(4)])
     assert outcome.verdict is Verdict.PASS
 
 
-def test_everything_slow_is_a_fault() -> None:
-    outcome = _speed([*_cpu(4), _FakeGeneration(140, 2000.0)])
+def test_two_slow_in_a_row_is_a_fault() -> None:
+    """The second one is believed at once. There is a fortyfold gap between
+    GPU and CPU; nothing needs averaging."""
+    outcome = _speed([*_cpu(2), *_gpu(4)])
     assert outcome.verdict is Verdict.FAIL
+
+
+def test_one_good_generation_clears_it() -> None:
+    """The bug this rewrite fixes, in the shape it actually appeared.
+
+    Live host, 2026-09-03, minutes after the GPU came back:
+
+        10:49  28.2 tok/s   <- fixed
+        10:43  21.1 tok/s   <- fixed
+        10:31   1.5 tok/s
+        10:01   1.9 tok/s
+        09:31   1.6 tok/s   -> median 1.9, still FAIL
+
+    Two good samples could not outvote three bad ones, so the check could not
+    say the fault was over. Consecutive follows a recovery as fast as it
+    follows a fault.
+    """
+    live = [
+        _FakeGeneration(2, 71.0),
+        _FakeGeneration(2, 94.9),
+        _FakeGeneration(2, 1356.5),
+        _FakeGeneration(2, 1040.5),
+        _FakeGeneration(2, 1260.4),
+    ]
+    assert _speed(live).verdict is Verdict.PASS
+
+
+def test_detection_does_not_wait_for_a_majority() -> None:
+    """The same arithmetic, running the other way. Under the median a fault
+    needed three slow generations - an hour and a half at one every thirty
+    minutes - before it was reported."""
+    starting = [*_cpu(2), *_gpu(6)]
+    assert _speed(starting).verdict is Verdict.FAIL
 
 
 def test_stale_generations_cannot_carry_a_pass() -> None:
     """A PASS must never rest on numbers from before the thing went wrong."""
-    outcome = _speed([_FakeGeneration(140, 2000.0, minutes_ago=600)])
+    outcome = _speed([_FakeGeneration(140, 2000.0, minutes_ago=600)] * 3)
     assert outcome.verdict is Verdict.SKIPPED
-    assert "no generation in the last" in outcome.observed
+    assert "usable generation" in outcome.observed
 
 
 def test_failed_generations_are_not_measured() -> None:
-    outcome = _speed([_FakeGeneration(140, 2000.0, ok=False)])
+    outcome = _speed([_FakeGeneration(140, 2000.0, ok=False)] * 3)
     assert outcome.verdict is Verdict.SKIPPED
 
 
+def test_a_single_generation_is_not_enough_to_judge() -> None:
+    outcome = _speed([_FakeGeneration(140, 2000.0)])
+    assert outcome.verdict is Verdict.SKIPPED
+    assert "in a row are needed" in outcome.observed
+
+
 def test_single_token_generations_are_ignored() -> None:
-    outcome = _speed([_FakeGeneration(1, 3000.0)])
+    outcome = _speed([_FakeGeneration(1, 3000.0)] * 3)
     assert outcome.verdict is Verdict.SKIPPED
 
 
@@ -622,7 +662,7 @@ def test_the_two_token_generations_this_host_actually_records() -> None:
     cpu = [_FakeGeneration(2, ms) for ms in (926.7, 973.8, 1026.3, 1391.1)]
     outcome = _speed(cpu)
     assert outcome.verdict is Verdict.FAIL
-    assert "2.1 tok/s" in outcome.observed
+    assert "2.2, 2.1 tok/s" in outcome.observed
 
 
 def test_a_down_brain_skips_rather_than_double_reporting() -> None:
