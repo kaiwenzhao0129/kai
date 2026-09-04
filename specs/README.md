@@ -68,6 +68,10 @@ Prioritize long-term maintainability over quick solutions.
 | 20 | [Observability & Self-Evaluation](20-observability.md) | 13, 19 |
 | 21 | [Outbound Notification](21-outbound.md) | 17, 19, 20 |
 
+Modules 0-21 are built. The next phase is integration rather than more
+subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
+question changes at this point.
+
 13 was built before 11 and 12 deliberately - it needed no hardware decision,
 and both halves of it were already built and merely unconnected. 11's gate was
 the network between the machines, now inspected and written down in
