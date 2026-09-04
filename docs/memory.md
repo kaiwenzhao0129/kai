@@ -54,6 +54,66 @@ what the backend is for.
 The practical payoff: `summarize()` is tested with `lambda text: "a summary"` and
 no model, GPU or network.
 
+## Deciding what to remember
+
+For a long time nothing did. Memories had to be written by hand, which meant Kai
+remembered exactly what someone had thought to tell it to remember — and nobody
+stops mid-conversation to file a preference.
+
+`distil()` closes that. It reads a finished conversation, asks a model what was
+worth keeping, and stores the few things that survive:
+
+```python
+memory.distil(conversation_id, distiller=brain.ask, limit=5)
+```
+
+The boundary is the same one `summarize()` draws, and for the same reason: **the
+distiller decides what the conversation meant; memory decides what a memory
+is.** So the parser here is deliberately strict — a proposal with an unknown
+kind, no content, or content too short to be worth storing is dropped rather
+than guessed at. Losing a good line costs less than filing a bad one under the
+wrong kind, where it will be recalled at the wrong times forever.
+
+`summary` is the one kind a model may not propose. A summary is written from the
+whole transcript by `summarize()`; letting the model file one as though it were
+a durable fact about the user is how a memory system fills up with descriptions
+of itself.
+
+### Knowing a conversation is over
+
+Nothing declares one over. There is no "end conversation" call, and adding a
+button nobody presses would not help. So `settled()` infers it: a conversation
+whose last turn is older than `KAI_MEMORY_DISTIL_IDLE_MINUTES` (an hour by
+default) has ended in every sense that matters.
+
+The second half of that query is what stops the same conversation being read
+back every night forever — it skips any conversation that already has a summary
+sourced to it. **The summary is the mark, not the memories**, so a run that
+extracted memories and then failed before summarising is retried tomorrow
+rather than abandoned half-done. Retrying is cheap because `store()` collapses
+identical content; the cost of a retry is only the near-duplicates a model
+produces when it rephrases, which is the consolidation gap below and not a new
+one.
+
+### When it runs
+
+In the nightly pass, before the diary — `backend/nightly.py`. The order is
+deliberate: the diary reads the day's memories as part of its material, so
+distilling first is what lets the entry be written knowing what the day was
+actually about.
+
+That timing is the one real compromise. A conversation that ends at nine in the
+morning is not distilled until after midnight, so nothing learned today is
+recalled today. Wiring it to an idle timer instead would fix that and cost a
+second scheduler; it is worth doing when same-day recall turns out to matter,
+and not before.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KAI_MEMORY_DISTIL_ENABLED` | `true` | Off returns memory to storing only what was written to it deliberately |
+| `KAI_MEMORY_DISTIL_IDLE_MINUTES` | `60` | Silence before a conversation counts as finished |
+| `KAI_MEMORY_DISTIL_MAX` | `5` | Ceiling per conversation, applied after sorting by claimed importance |
+
 ## Search: keywords, and optionally meaning
 
 `search()` uses SQLite's **FTS5**, which ships with SQLite, so Kai's most useful
@@ -205,11 +265,12 @@ writer.
 - **`search()` is still keyword-only** (above). Only `context_for()` fuses.
 - **The stopword list is English.** FTS5 emits a CJK run as a single token, so
   nothing is wrongly dropped, but Chinese gets no equivalent filtering.
-- **Nothing decides what to remember.** A human or an explicit call must store
-  memories; Kai does not yet notice "that was worth keeping". That is the
-  natural next step, and it needs the brain, so it belongs to whatever composes
-  them — not here.
-- **Summaries are not automatic.** Nothing summarises a conversation on close.
+- **Distillation is unmeasured.** It has never run against a real model. The
+  prompt, the importance scale and the ceiling of five are reasoned defaults;
+  whether `qwen3:14b` proposes five useful memories or five restatements of the
+  question is not yet known.
+- **Distillation is nightly, not on close.** Nothing learned today is recalled
+  today (above).
 - **No consolidation.** Near-duplicates ("likes concise answers" versus
   "prefers concise replies") both survive; only exact matches deduplicate.
 - **`limit` on history is a turn count, not a token count.** A long conversation

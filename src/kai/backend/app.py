@@ -285,12 +285,13 @@ def create_app(
         # caller - and in tests that caller is a fake with no model to load.
         if brain is None and resolved_config.brain.generation.preload:
             _start_up(app.state.brain, app.state.memory)
-        # Only run the diary against a brain we built. An injected one belongs
-        # to the caller, and in tests it is a fake that must not be woken by a
-        # background thread the test did not ask for.
+        # Only run the nightly pass against a brain we built. An injected one
+        # belongs to the caller, and in tests it is a fake that must not be
+        # woken by a background thread the test did not ask for.
         app.state.diary_stop = (
             nightly.start(
                 resolved_config.diary,
+                resolved_config.memory,
                 diary=app.state.diary,
                 memory=app.state.memory,
                 brain=app.state.brain,

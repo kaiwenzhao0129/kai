@@ -473,6 +473,50 @@ class Store:
             )
         ]
 
+    def settled_conversations(self, before: datetime, limit: int) -> list[Conversation]:
+        """Conversations that look finished and have never been distilled.
+
+        "Finished" is inferred rather than declared: nothing in the API says a
+        conversation is over, and asking the user to say so would be a button
+        nobody presses. A conversation whose last turn is older than the cutoff
+        is over in every sense that matters here - and if it turns out not to
+        be, the worst case is that it gets distilled again later, which the
+        unique index on `(kind, content)` collapses.
+
+        The `NOT EXISTS` clause is what stops the same conversation being
+        distilled every night forever. It looks for the summary specifically,
+        not for any memory sourced here, so that a run which extracted memories
+        and then failed before summarising is retried rather than abandoned
+        half-done.
+
+        Empty conversations never appear: the `JOIN` requires a turn, and there
+        is nothing to distil out of silence.
+        """
+        return [
+            Conversation(
+                id=row["id"],
+                title=row["title"],
+                started_at=_parse(row["started_at"]),
+                turn_count=row["turn_count"],
+            )
+            for row in self._query(
+                """
+                SELECT c.id, c.title, c.started_at, COUNT(t.id) AS turn_count
+                FROM conversations c
+                JOIN turns t ON t.conversation_id = c.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM memories m
+                    WHERE m.kind = ? AND m.source = 'conversation:' || c.id
+                )
+                GROUP BY c.id
+                HAVING MAX(t.created_at) < ?
+                ORDER BY c.id
+                LIMIT ?
+                """,
+                (Kind.SUMMARY.value, _bound(before), limit),
+            )
+        ]
+
     def delete_conversation(self, conversation_id: int) -> bool:
         with self._write() as connection:
             return (
