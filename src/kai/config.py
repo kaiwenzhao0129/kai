@@ -159,6 +159,17 @@ DEFAULT_SPEECH_COMPUTE: Final[str] = "auto"
 # resident model, which is free at 65 tok/s, and it cannot fail loudly - the
 # writer catches its own errors and the day stays owed, so a host with no model
 # running simply has no diary rather than a broken backend.
+DEFAULT_MEMORY_DISTIL_ENABLED: Final[str] = "true"
+"""On by default, like the diary: an assistant that only remembers what it was
+explicitly told to remember is the thing this setting exists to stop being."""
+
+DEFAULT_MEMORY_DISTIL_IDLE_MINUTES: Final[int] = 60
+"""An hour of silence. Long enough that a coffee break does not end a
+conversation, short enough that everything from today is settled by the
+nightly run."""
+
+DEFAULT_MEMORY_DISTIL_MAX: Final[int] = 5
+
 DEFAULT_DIARY_ENABLED: Final[str] = "true"
 
 # Local time, just after midnight, so the day being written about has actually
@@ -394,6 +405,21 @@ class MemoryConfig:
 
     path: Path
     """SQLite file. Everything Kai remembers lives here and nowhere else."""
+
+    distil_enabled: bool
+    """Whether the nightly run reads finished conversations and keeps what was
+    worth keeping. Off means memory returns to what it was: a store that only
+    holds what someone deliberately wrote to it."""
+
+    distil_idle_minutes: int
+    """How long a conversation must be silent before it counts as finished.
+    Nothing declares a conversation over, so this is the only signal there is,
+    and setting it too low means distilling a conversation someone is still
+    having."""
+
+    distil_max: int
+    """Ceiling on memories kept per conversation, applied after sorting by the
+    importance the model claimed. The point of memory is that it is small."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -866,7 +892,24 @@ def load_config(
             Path(raw_memory).expanduser()
             if raw_memory
             else data_dir / DEFAULT_MEMORY_FILENAME
-        )
+        ),
+        distil_enabled=_bool(
+            "KAI_MEMORY_DISTIL_ENABLED",
+            get("KAI_MEMORY_DISTIL_ENABLED", DEFAULT_MEMORY_DISTIL_ENABLED),
+        ),
+        distil_idle_minutes=_int(
+            "KAI_MEMORY_DISTIL_IDLE_MINUTES",
+            get(
+                "KAI_MEMORY_DISTIL_IDLE_MINUTES",
+                str(DEFAULT_MEMORY_DISTIL_IDLE_MINUTES),
+            ),
+            minimum=1,
+        ),
+        distil_max=_int(
+            "KAI_MEMORY_DISTIL_MAX",
+            get("KAI_MEMORY_DISTIL_MAX", str(DEFAULT_MEMORY_DISTIL_MAX)),
+            minimum=1,
+        ),
     )
 
     raw_personality = get("KAI_PERSONALITY_PATH", "")

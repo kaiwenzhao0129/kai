@@ -189,7 +189,7 @@ course, to an unrelated test.
   task can name the `notify` action, and the policy question stays answered by
   the person who wrote that task rather than by any module.
   See [`docs/outbound.md`](outbound.md).
-- **`nightly.py` still runs the diary on its own thread.** The `write_diary`
-  action exists, so the diary *could* become an ordinary task, but migrating a
-  working nightly job to prove a point is how a working nightly job stops
-  working.
+- **`nightly.py` still runs its own thread**, now for two jobs: memory
+  distillation and then the diary. The `write_diary` action exists, so the diary
+  *could* become an ordinary task, but migrating a working nightly job to prove
+  a point is how a working nightly job stops working.

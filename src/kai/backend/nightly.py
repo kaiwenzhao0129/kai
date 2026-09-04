@@ -1,10 +1,16 @@
-"""Wiring the diary to the modules it is not allowed to import, and running it.
+"""The nightly jobs, and the wiring they need.
 
-Two jobs, both of them this layer's by definition. The diary takes its material
-and its model as injected callables so that it never imports memory or the
-brain; somebody has to supply them, and the backend is the somebody. And the
-nightly run is a scheduling concern, which belongs to the service that is
-already always-on rather than to a module that should stay a library.
+Composition, both of them, and this layer's by definition. The diary takes its
+material and its model as injected callables so that it never imports memory or
+the brain; memory takes its distiller the same way so that it never learns a
+model exists. Somebody has to supply them, and the backend is the somebody. The
+nightly run itself is a scheduling concern, which belongs to the service that
+is already always-on rather than to a module that should stay a library.
+
+Distillation runs **before** the diary, in the same pass, for a reason worth
+stating: the diary reads the day's memories as part of its material, so the
+order decides whether the entry is written knowing what the day was actually
+about.
 """
 
 from __future__ import annotations
@@ -12,9 +18,10 @@ from __future__ import annotations
 import threading
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
+from functools import partial
 
 from kai.brain import Brain
-from kai.config import DiaryConfig
+from kai.config import DiaryConfig, MemoryConfig
 from kai.diary import Diary, Entry, Source
 from kai.logging import get_logger
 from kai.memory import Memory
@@ -98,6 +105,73 @@ def catch_up(
     return len(written)
 
 
+SUMMARY_PROMPT = """Summarise this conversation in three sentences or fewer,
+in the third person, so that reading it a month from now says what it was about
+and what came of it. Reply with the summary and nothing else.
+
+Conversation:
+"""
+
+
+def summariser_from(brain: Brain):
+    """A `Summariser` callable: one string in, one string out.
+
+    Separate from `writer_from` because the shapes genuinely differ - the diary
+    is handed a voice as a system prompt, while a summary wants no personality
+    at all. A summary written in character is a summary that has to be read
+    past to find the facts.
+    """
+
+    def summarise(text: str) -> str:
+        return brain.ask(SUMMARY_PROMPT + text)
+
+    return summarise
+
+
+def distil_settled(
+    config: MemoryConfig,
+    *,
+    memory: Memory,
+    brain: Brain,
+    now: datetime | None = None,
+) -> int:
+    """Keep what was worth keeping out of every finished conversation.
+
+    Returns how many conversations were distilled. Each one gets two writes:
+    the memories the model proposed, and then a summary - in that order,
+    because the summary is also the mark that says this conversation is done.
+    A crash between them leaves the conversation eligible again tomorrow,
+    which is the failure mode to want.
+
+    One conversation failing does not stop the rest. The transcript goes to a
+    model, and a model can refuse, time out, or return something unparseable
+    for one conversation and be perfectly fine for the next.
+    """
+    if not config.distil_enabled:
+        return 0
+
+    now = now or datetime.now().astimezone()
+    cutoff = now - timedelta(minutes=config.distil_idle_minutes)
+    settled = memory.settled(cutoff)
+    if not settled:
+        return 0
+
+    done = 0
+    for conversation in settled:
+        try:
+            memory.distil(conversation.id, brain.ask, limit=config.distil_max)
+            memory.summarize(conversation.id, summariser_from(brain))
+        except Exception:
+            log.exception(
+                "could not distil conversation %s; it stays owed", conversation.id
+            )
+            continue
+        done += 1
+    if done:
+        log.info("distilled %d conversation%s", done, "" if done == 1 else "s")
+    return done
+
+
 def _seconds_until(target: time, now: datetime | None = None) -> float:
     """Seconds from now to the next local occurrence of a time of day."""
     now = now or datetime.now().astimezone()
@@ -109,50 +183,89 @@ def _seconds_until(target: time, now: datetime | None = None) -> float:
 
 def start(
     config: DiaryConfig,
+    memory_config: MemoryConfig,
     *,
     diary: Diary,
     memory: Memory,
     brain: Brain,
     personality: Personality,
 ) -> threading.Event | None:
-    """Run the diary nightly, in the background. Returns its stop switch.
+    """Run the nightly pass in the background. Returns its stop switch.
 
-    A daemon thread and `Event.wait`, not a scheduler dependency. One job a day
-    does not justify a library, and this shape follows `_start_up` in `app.py`:
-    nothing in here may take the backend down, so the loop catches everything
-    and simply tries again tomorrow.
+    A daemon thread and `Event.wait`, not a scheduler dependency. Two jobs a
+    day does not justify a library, and this shape follows `_start_up` in
+    `app.py`: nothing in here may take the backend down, so the loop catches
+    everything and simply tries again tomorrow.
 
     Sleeping to a wall-clock time rather than looping on an interval means a
-    host that suspends for six hours wakes up and writes what it owes, instead
-    of drifting six hours later every time it happens.
+    host that suspends for six hours wakes up and does what it owes, instead of
+    drifting six hours later every time it happens.
+
+    The thread starts if *either* job is enabled, and each job checks its own
+    switch inside the pass. Gating the thread on the diary alone was correct
+    when the diary was the only thing in it, and would now quietly disable
+    distillation for anyone who had turned the diary off.
     """
+    if not (config.enabled or memory_config.distil_enabled):
+        log.info("nothing is scheduled nightly; no background thread started")
+        return None
     if not config.enabled:
         log.info("diary is disabled; no entries will be written")
-        return None
+    if not memory_config.distil_enabled:
+        log.info("distillation is disabled; conversations will not be read back")
 
     stop = threading.Event()
+    tonight = partial(
+        _pass,
+        config=config,
+        memory_config=memory_config,
+        diary=diary,
+        memory=memory,
+        brain=brain,
+        personality=personality,
+    )
 
     def run() -> None:
         # At startup, before the first sleep: a restart is the common way a
         # night gets missed, and the whole point of catch-up is that it does
         # not matter when it runs.
-        _safely(diary=diary, memory=memory, brain=brain, personality=personality)
+        tonight()
         while not stop.is_set():
             if stop.wait(_seconds_until(config.write_at)):
                 return
-            _safely(diary=diary, memory=memory, brain=brain, personality=personality)
+            tonight()
 
-    threading.Thread(target=run, name="kai-diary", daemon=True).start()
+    threading.Thread(target=run, name="kai-nightly", daemon=True).start()
     log.info(
-        "diary will be written daily at %s local",
+        "the nightly pass runs daily at %s local",
         config.write_at.strftime("%H:%M"),
     )
     return stop
 
 
-def _safely(**kwargs) -> None:
+def _pass(
+    *,
+    config: DiaryConfig,
+    memory_config: MemoryConfig,
+    diary: Diary,
+    memory: Memory,
+    brain: Brain,
+    personality: Personality,
+) -> None:
+    """One nightly pass: distil, then write the diary.
+
+    Each half is wrapped separately. A model that cannot summarise one
+    conversation should not also cost the day its diary entry, and the diary
+    failing should not mean tomorrow re-reads every conversation from today.
+    """
     try:
-        catch_up(**kwargs)
+        distil_settled(memory_config, memory=memory, brain=brain)
+    except Exception:  # pragma: no cover - defensive
+        log.exception("distillation failed; those conversations stay owed")
+    if not config.enabled:
+        return
+    try:
+        catch_up(diary=diary, memory=memory, brain=brain, personality=personality)
     except Exception:  # pragma: no cover - defensive
         log.exception("the diary run failed; the day stays owed")
 
@@ -160,6 +273,8 @@ def _safely(**kwargs) -> None:
 __all__ = [
     "sources_from",
     "writer_from",
+    "summariser_from",
+    "distil_settled",
     "write_day",
     "catch_up",
     "start",

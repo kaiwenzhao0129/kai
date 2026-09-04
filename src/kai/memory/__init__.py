@@ -21,6 +21,7 @@ Specification: `specs/05-memory.md`
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -40,6 +41,7 @@ __all__ = [
     "Turn",
     "Conversation",
     "Summariser",
+    "Distiller",
     "Embedder",
     "NAME",
     "SPEC",
@@ -53,6 +55,11 @@ log = get_logger(__name__)
 Summariser = Callable[[str], str]
 """Turns conversation text into a summary. Supplied by the caller - the backend
 wires the brain in. Memory never imports it."""
+
+Distiller = Callable[[str], str]
+"""Reads a transcript and proposes memories as JSON. Injected for the same
+reason as `Summariser`: the model decides what a conversation *meant*, this
+module decides what a memory *is*."""
 
 Embedder = Callable[[Sequence[str]], list[list[float]]]
 """Turns text into vectors, one per input. Supplied by the caller for the same
@@ -100,6 +107,85 @@ def _normalise(vector: Sequence[float]) -> tuple[float, ...]:
 def _similarity(left: Sequence[float], right: Sequence[float]) -> float:
     """Cosine similarity of two already-normalised vectors."""
     return sum(a * b for a, b in zip(left, right, strict=False))
+
+
+DISTIL_PROMPT = """Read the conversation and list what is worth remembering
+about the user in a month's time.
+
+Reply with JSON only, as a list of objects with these keys:
+  kind, content, subject, importance
+
+kind must be one of: fact, preference, project, decision.
+content is one short sentence, written about the user in the third person.
+subject is one or two words naming what it is about, or null.
+importance is 1 to 5, where 5 is something that changes how to answer almost
+anything and 1 is a passing detail.
+
+Keep only what would still be true and still be useful later. Do not record the
+questions asked, the answers given, what the assistant did, or anything about
+this conversation as an event. Return [] if the conversation contained nothing
+durable, which is the common case for a short one.
+
+Conversation:
+"""
+
+
+def _parse_memories(raw: str) -> list[dict]:
+    """Pull the proposed memories out of whatever the model replied with.
+
+    Deliberately the same shape as `knowledge._parse_proposals`, including its
+    tolerance for a fenced block and for prose either side, because a model
+    told to reply with JSON only will still sometimes explain itself first.
+
+    Nothing is trusted. An unparseable reply yields nothing rather than
+    raising: a distillation run that finds nothing is a normal night, and a
+    model having a bad day must not be able to take a background job down.
+    Unlike the knowledge parser this does *not* substitute a default kind for
+    an unrecognised one - a memory filed under the wrong kind is recalled at
+    the wrong times, and a dropped line costs less than a misfiled one.
+    """
+    text = raw.strip()
+    if "```" in text:
+        parts = text.split("```")
+        text = max(parts, key=len).removeprefix("json").strip()
+    start, end = text.find("["), text.rfind("]")
+    if start == -1 or end == -1:
+        return []
+
+    try:
+        parsed = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+
+    # A summary is written by `summarize()` from the whole transcript, and is
+    # the one kind the model may not propose: it would be proposing a
+    # compressed conversation as though it were a durable fact about the user.
+    allowed = {kind.value for kind in Kind} - {Kind.SUMMARY.value}
+
+    proposals = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        content = str(item.get("content", "")).strip()
+        kind = str(item.get("kind", "")).strip().lower()
+        if not content or kind not in allowed:
+            continue
+        subject = str(item.get("subject") or "").strip()
+        try:
+            importance = int(item.get("importance", 1))
+        except (TypeError, ValueError):
+            importance = 1
+        proposals.append(
+            {
+                "kind": Kind(kind),
+                "content": content,
+                "subject": subject or None,
+                "importance": max(1, min(5, importance)),
+            }
+        )
+    return proposals
 
 
 MIN_CONTENT_LENGTH = 3
@@ -507,6 +593,82 @@ class Memory:
             importance=2,
             source=f"conversation:{conversation_id}",
         )
+
+    def settled(self, before: datetime, *, limit: int = 20) -> list[Conversation]:
+        """Conversations that have gone quiet and have never been distilled.
+
+        The reason this is a query and not an event: nothing tells Kai a
+        conversation is over. A window of silence is the only signal available,
+        and it is a good enough one.
+        """
+        return self._store.settled_conversations(before, limit)
+
+    def distil(
+        self,
+        conversation_id: int,
+        distiller: Distiller,
+        *,
+        limit: int = 5,
+    ) -> list[Record]:
+        """Read a conversation and keep the few things worth keeping.
+
+        This is the piece that closes the oldest gap in this module: memories
+        had to be written by hand, so Kai only remembered what someone thought
+        to tell it to remember.
+
+        The division of labour is the same one `summarize()` and
+        `knowledge.learn()` use, and it is the reason this is testable without
+        a model: **the distiller decides what the conversation meant; this
+        method decides what a memory is.** A proposal with an unknown kind, no
+        content, or content too short to be worth storing is dropped rather
+        than guessed at - losing a good line to a strict parser is cheaper than
+        filling long-term memory with the model's throat-clearing.
+
+        `limit` is a ceiling on how many survive, applied after sorting by
+        stated importance. A model asked for "the important things" in a long
+        conversation will happily return thirty, and a memory system that
+        accepts thirty per conversation is a memory system that will need to be
+        turned off.
+
+        Idempotent in practice rather than by design: `store()` collapses
+        identical content, so distilling the same conversation twice is
+        harmless when the model phrases things the same way and produces
+        near-duplicates when it does not. That is the known consolidation gap,
+        not a new one.
+        """
+        turns = self.history(conversation_id)
+        if not turns:
+            raise ValueError(f"conversation {conversation_id} has no turns")
+
+        transcript = "\n".join(f"{turn.role}: {turn.content}" for turn in turns)
+        proposals = _parse_memories(distiller(DISTIL_PROMPT + transcript))
+        if not proposals:
+            log.info("distilling conversation %s produced nothing", conversation_id)
+            return []
+
+        proposals.sort(key=lambda item: item["importance"], reverse=True)
+        kept = []
+        for proposal in proposals[:limit]:
+            try:
+                kept.append(
+                    self.store(
+                        proposal["content"],
+                        kind=proposal["kind"],
+                        subject=proposal["subject"],
+                        importance=proposal["importance"],
+                        source=f"conversation:{conversation_id}",
+                    )
+                )
+            except ValueError as exc:
+                log.info("dropped a proposed memory: %s", exc)
+        log.info(
+            "kept %d memor%s of %d proposed from conversation %s",
+            len(kept),
+            "y" if len(kept) == 1 else "ies",
+            len(proposals),
+            conversation_id,
+        )
+        return kept
 
     def context_for(self, prompt: str, *, limit: int = 5) -> Sequence[Record]:
         """Memories worth putting in front of the model for this prompt.
