@@ -20,6 +20,20 @@ do something are `kai-backend` (the API and the dashboard) and `kai-desktop`.
 
 ## Quick start
 
+On a machine that has never built this before, install the venv package first.
+Ubuntu splits it out of the Python package, so `python3 -m venv` is present but
+cannot bootstrap pip without it:
+
+```bash
+sudo apt install python3.14-venv
+```
+
+Skipping it fails at the first command with *"ensurepip is not available"* and
+leaves a `.venv` that has no `pip` in it — which then fails again, more
+confusingly, on the second. The venv in this repository was originally created
+with `--without-pip` to work around exactly that, so the prerequisite has cost
+somebody an afternoon once already.
+
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -e ".[dev]"
