@@ -115,16 +115,23 @@ about the user in a month's time.
 Reply with JSON only, as a list of objects with these keys:
   kind, content, subject, importance
 
-kind must be one of: fact, preference, project, decision.
+kind must be one of:
+  preference - how they want you to behave
+  decision   - a choice they made, so that it is not reopened later
+  project    - work they are in the middle of, which will finish
+  fact       - something true about them or their world that is none of the
+               above
+
 content is one short sentence, written about the user in the third person.
 subject is one or two words naming what it is about, or null.
 importance is 1 to 5, where 5 is something that changes how to answer almost
 anything and 1 is a passing detail.
 
-Keep only what would still be true and still be useful later. Do not record the
-questions asked, the answers given, what the assistant did, or anything about
-this conversation as an event. Return [] if the conversation contained nothing
-durable, which is the common case for a short one.
+Before keeping anything, ask whether it will still be true in a month. What
+they are doing this afternoon will not be, and is either a project or nothing.
+Do not record the questions asked, the answers given, what the assistant did,
+or anything about this conversation as an event. Return [] if the conversation
+contained nothing durable, which is the common case for a short one.
 
 Conversation:
 """
