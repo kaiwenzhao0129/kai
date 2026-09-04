@@ -8,12 +8,15 @@ replaceable parts instead of one monolith.
 
 ## Status
 
-Early. Infrastructure is being established before any assistant functionality is
-built — see the build order in [CLAUDE.md](CLAUDE.md).
+All twenty-two specified modules (0-21) are implemented — brain, backend,
+desktop frontend, memory, tools, planner, vision, personality, diary, nodes,
+router, orchestrator, context, knowledge, skills, tasks, events, governance,
+observability, outbound. Runtime infrastructure is in place too; the build order
+in [CLAUDE.md](CLAUDE.md) is at its last item.
 
-Module 0 (foundation) is in place: configuration, logging, an error hierarchy,
-packaging, tests, and a stub package per module. There is no assistant
-functionality yet — `python -m kai` reports its configuration and exits.
+`python -m kai` still only reports its configuration and exits — wiring modules
+together is the backend's job, not the entry point's. The two entry points that
+do something are `kai-backend` (the API and the dashboard) and `kai-desktop`.
 
 ## Quick start
 
@@ -66,18 +69,21 @@ The intended shape of the assistant itself:
    scheduler         remote models
 ```
 
-Local models run on the home server's RTX 3080; heavier work is intended to route
-to a second machine. That routing is not implemented, and will not be until the
-network architecture between the two is documented.
+Local models run on the home server's RTX 3080. Routing to a second machine is
+implemented (modules 11 and 12) but rarely exercised: the gaming PC is at a
+different site and usually off, as measured in [`docs/network.md`](docs/network.md).
+Routing rules name capabilities, never machines.
 
 ## Repository layout
-
-Nothing but scaffolding so far:
 
 | Path | Purpose |
 |---|---|
 | `CLAUDE.md` | Architecture, conventions, and the standing brief for agents |
-| `.gitignore` | Secret, model, and runtime-state exclusions |
+| `src/kai/` | One package per module; `backend/` wires them together |
+| `specs/` | The module specifications, and the order they were built in |
+| `docs/` | What each module does, and the measurements behind the decisions |
+| `tests/` | One file per module; `pytest` runs the lot in ~35 s |
+| `deploy/` | systemd units, the Ollama container, the GPU watchdog |
 
 ## Working on this
 
