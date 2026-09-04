@@ -114,6 +114,34 @@ and not before.
 | `KAI_MEMORY_DISTIL_IDLE_MINUTES` | `60` | Silence before a conversation counts as finished |
 | `KAI_MEMORY_DISTIL_MAX` | `5` | Ceiling per conversation, applied after sorting by claimed importance |
 
+### Measured against the real model
+
+Run against `qwen3:14b` on the host, 2026-09-04, on two hand-written
+transcripts. Warm, a distillation costs **~100 tokens in under two seconds**,
+and the reply was clean JSON with no fence and no preamble both times — the
+tolerant parser earned nothing, which is the outcome to want from it.
+
+Two things the reasoned-about version got wrong, and the measurement caught:
+
+**The prompt used to list the kinds without saying what separated them.** The
+model then never once chose `decision` or `project`: a stated decision ("not
+going back to llama") came back as a preference, and "what I am doing this
+afternoon" came back as a durable fact. One line per kind, plus an explicit
+"will this still be true in a month", fixed both.
+
+**Examples in the prompt came back as memories.** The first fix illustrated
+each kind with a quoted example. The model copied one of them — `Prefers metric
+units` — into its output as though the user had said it. Nothing in the
+transcript was about units. That is a fabricated memory arriving through the
+front door, and it is exactly the failure a memory system cannot afford, so the
+prompt now describes the kinds and quotes nothing.
+
+What remains, at temperature 0.2: mild embellishment. "I am in the middle of
+the router work" came back as "is currently working on router-related tasks and
+is not available for other activities" — the second clause is not in the
+transcript. Small, and not obviously worth a stricter prompt, but it is the
+direction to watch.
+
 ## Search: keywords, and optionally meaning
 
 `search()` uses SQLite's **FTS5**, which ships with SQLite, so Kai's most useful
@@ -265,10 +293,10 @@ writer.
 - **`search()` is still keyword-only** (above). Only `context_for()` fuses.
 - **The stopword list is English.** FTS5 emits a CJK run as a single token, so
   nothing is wrongly dropped, but Chinese gets no equivalent filtering.
-- **Distillation is unmeasured.** It has never run against a real model. The
-  prompt, the importance scale and the ceiling of five are reasoned defaults;
-  whether `qwen3:14b` proposes five useful memories or five restatements of the
-  question is not yet known.
+- **The distiller embellishes slightly.** It adds clauses the transcript does
+  not contain (above). Measured once, on two transcripts, at one temperature —
+  which is enough to have found two real faults and not enough to call the
+  prompt tuned.
 - **Distillation is nightly, not on close.** Nothing learned today is recalled
   today (above).
 - **No consolidation.** Near-duplicates ("likes concise answers" versus
