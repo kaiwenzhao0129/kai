@@ -69,6 +69,17 @@ class Scheduler:
         self._warned_stopped = False
 
     @property
+    def alive(self) -> bool:
+        """Whether the background thread is still ticking.
+
+        Reported by `/health`. The loop already swallows a failing tick and
+        carries on, so this is not about one task going wrong - it is about the
+        case where the thread is gone entirely and every scheduled task has
+        silently stopped happening, which nothing could previously observe.
+        """
+        return self._thread is not None and self._thread.is_alive()
+
+    @property
     def registry(self) -> Registry:
         """The actions a task may name. Read by the routes, so a task can be
         refused at creation rather than at three in the morning."""

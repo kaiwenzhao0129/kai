@@ -120,6 +120,19 @@ A foundation that already depends on a web framework is not a foundation.
 the natural things to over-build at this stage. Function arguments are enough
 until something proves otherwise.
 
+Re-examined by Module 23 with the whole runtime in view, and the answer is
+unchanged. Kai's three publish-subscribe relationships are all a function
+argument — the brain's `observer`, the registry's `prober`, memory's `embedder` —
+and each is typed and traceable by reading a call site. What would reopen it is
+written down in [`specs/23-runtime.md`](../specs/23-runtime.md): a producer that
+must not know its consumers, plus more than one consumer that can appear at
+runtime. A skill reacting to something the core does would qualify. Nothing does
+yet.
+
+The plugin system did arrive, as Module 16 — a skill contributes tools and
+actions into the existing registries rather than into a new mechanism, which is
+why it needed no framework.
+
 ## Technical debt introduced
 
 Named honestly, so it is a decision rather than a surprise:

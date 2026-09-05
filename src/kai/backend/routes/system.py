@@ -1,13 +1,14 @@
 """Health and status.
 
 `/health` answers without touching the model, so it stays fast and is safe for a
-supervisor to poll. `/status` deliberately does reach the model backend, because
-its job is to report whether the thing actually works.
+supervisor to poll - and since Module 23 it can answer `degraded`, naming the
+components that are not working. `/status` deliberately does reach the model
+backend, because its job is to report whether the thing actually works.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from kai import __version__
 from kai.backend.deps import (
@@ -28,9 +29,22 @@ router = APIRouter(tags=["system"])
 
 
 @router.get("/health", response_model=HealthResponse, summary="Liveness check")
-def health() -> HealthResponse:
-    """Cheap. Does not contact the model."""
-    return HealthResponse(status="ok", version=__version__)
+def health(request: Request) -> HealthResponse:
+    """Cheap. Does not contact the model.
+
+    Asks the runtime what state its components are in, which is a few boolean
+    reads - no store is queried and no model is touched, so this stays safe for
+    a supervisor to poll every few seconds. Most components have no check at
+    all; the ones that do are the background threads, which can die without
+    anybody finding out.
+    """
+    runtime = getattr(request.app.state, "runtime", None)
+    failing = runtime.failing() if runtime is not None else []
+    return HealthResponse(
+        status="degraded" if failing else "ok",
+        version=__version__,
+        failing=failing,
+    )
 
 
 @router.get("/status", response_model=StatusResponse, summary="What is running")

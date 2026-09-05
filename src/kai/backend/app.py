@@ -36,6 +36,7 @@ from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
 from kai.backend.routes import vision as vision_routes
 from kai.backend.routing import BrainProvider, Selector
+from kai.backend.runtime import Runtime
 from kai.backend.scheduler import (
     Scheduler,
     build_context,
@@ -156,36 +157,43 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.config = resolved_config
-        app.state.recorder = (
-            recorder if recorder is not None else Recorder.from_config(resolved_config)
+        # Module 23. Everything below is registered as it is built, so ownership
+        # is decided once where the component appears, a failure partway tears
+        # down what already exists, and shutdown is one call rather than ten.
+        app.state.runtime = runtime = Runtime()
+        app.state.recorder = runtime.own(
+            "recorder", recorder, lambda: Recorder.from_config(resolved_config)
         )
         # The brain takes an observer callable, never the recorder itself:
         # `docs/architecture.md` forbids the brain importing anything that
         # records, for the same reason it must not import memory.
-        app.state.brain = (
-            brain
-            if brain is not None
-            else Brain.from_config(resolved_config, observer=app.state.recorder.observe)
+        app.state.brain = runtime.own(
+            "brain",
+            brain,
+            lambda: Brain.from_config(
+                resolved_config, observer=app.state.recorder.observe
+            ),
+            closer=None,
         )
         # Memory gets the brain's embedder, not the brain: it must not import
         # it. Exactly the arrangement already used for the summariser.
         built_brain: Brain = app.state.brain
-        app.state.memory = (
-            memory
-            if memory is not None
-            else Memory.from_config(
+        app.state.memory = runtime.own(
+            "memory",
+            memory,
+            lambda: Memory.from_config(
                 resolved_config,
                 embedder=(
                     built_brain.embed if built_brain.supports_embedding() else None
                 ),
                 embed_model=built_brain.embed_model,
-            )
+            ),
         )
         # Ephemeral by design: after a restart the honest answer is `idle`,
         # because nothing is listening and nothing is being said.
-        app.state.device = Device()
-        app.state.governor = (
-            governor if governor is not None else Governor.from_config(resolved_config)
+        app.state.device = runtime.hold("device", Device())
+        app.state.governor = runtime.own(
+            "governor", governor, lambda: Governor.from_config(resolved_config)
         )
         # Before the tool manager: a skill contributes tools, and they must go
         # into the same registry as the built-ins so they meet the same
@@ -194,17 +202,17 @@ def create_app(
         # Before the tool manager: `describe_image` is only registered when
         # something can actually see, so vision has to exist by the time the
         # registry is assembled.
-        app.state.vision = (
-            vision if vision is not None else _build_vision(resolved_config)
+        app.state.vision = runtime.own(
+            "vision", vision, lambda: _build_vision(resolved_config), closer=None
         )
-        app.state.skills = (
-            skills if skills is not None else Skills.from_config(resolved_config)
+        app.state.skills = runtime.own(
+            "skills", skills, lambda: Skills.from_config(resolved_config), closer=None
         )
         app.state.skills.load_enabled()
-        app.state.tools = (
-            tools
-            if tools is not None
-            else build_manager(
+        app.state.tools = runtime.own(
+            "tools",
+            tools,
+            lambda: build_manager(
                 resolved_config,
                 tools=(
                     *builtin_tools(resolved_config.tools),
@@ -212,19 +220,23 @@ def create_app(
                     *app.state.skills.tools(),
                 ),
                 governor=app.state.governor,
-            )
+            ),
+            closer=None,
         )
-        app.state.personality = (
-            personality
-            if personality is not None
-            else Personality.from_config(resolved_config)
+        app.state.personality = runtime.own(
+            "personality",
+            personality,
+            lambda: Personality.from_config(resolved_config),
+            closer=None,
         )
-        app.state.planner = (
-            planner if planner is not None else Planner.from_config(resolved_config)
+        app.state.planner = runtime.own(
+            "planner", planner, lambda: Planner.from_config(resolved_config)
         )
-        app.state.runs = runs if runs is not None else Runs.from_config(resolved_config)
-        app.state.nodes = (
-            nodes if nodes is not None else Registry.from_config(resolved_config)
+        app.state.runs = runtime.own(
+            "runs", runs, lambda: Runs.from_config(resolved_config)
+        )
+        app.state.nodes = runtime.own(
+            "nodes", nodes, lambda: Registry.from_config(resolved_config), closer=None
         )
         # Module 22. The router has been built and tested since Module 12 and
         # consulted by exactly one endpoint - the one that exists to ask it -
@@ -240,44 +252,55 @@ def create_app(
             observer_for=lambda node: app.state.recorder.for_node(node).observe,
         )
         app.state.selector = Selector(app.state.router, app.state.brains)
-        app.state.speech = (
-            speech if speech is not None else Speech.from_config(resolved_config)
+        app.state.speech = runtime.own(
+            "speech", speech, lambda: Speech.from_config(resolved_config), closer=None
         )
-        app.state.diary = (
-            diary if diary is not None else Diary.from_config(resolved_config)
+        app.state.diary = runtime.own(
+            "diary", diary, lambda: Diary.from_config(resolved_config)
         )
-        app.state.knowledge = (
-            knowledge
-            if knowledge is not None
-            else Knowledge.from_config(resolved_config)
+        app.state.knowledge = runtime.own(
+            "knowledge", knowledge, lambda: Knowledge.from_config(resolved_config)
         )
         # After the governor: the stop switch has to refuse ingestion, not
         # only execution. A halt that keeps filling the queue is a pause.
-        app.state.events = (
-            events
-            if events is not None
-            else Events.from_config(resolved_config, governor=app.state.governor)
+        app.state.events = runtime.own(
+            "events",
+            events,
+            lambda: Events.from_config(resolved_config, governor=app.state.governor),
         )
         # After the governor, before the scheduler: the stop switch has to
         # silence Kai as well as stop it, and the scheduler's context needs
         # something for the `notify` action to reach.
-        app.state.outbound = (
-            outbound
-            if outbound is not None
-            else Outbound.from_config(resolved_config, governor=app.state.governor)
+        app.state.outbound = runtime.own(
+            "outbound",
+            outbound,
+            lambda: Outbound.from_config(resolved_config, governor=app.state.governor),
         )
-        app.state.tasks = (
-            tasks if tasks is not None else Tasks.from_config(resolved_config)
+        app.state.tasks = runtime.own(
+            "tasks", tasks, lambda: Tasks.from_config(resolved_config)
         )
         # Built after everything it might reach, because its context is a
-        # snapshot of the assembled parts.
-        app.state.scheduler = Scheduler(
+        # snapshot of the assembled parts - and registered last for the same
+        # reason, so it is the first thing stopped. A tick in flight against a
+        # store that has already closed is the failure that surfaces as
+        # `Cannot operate on a closed database`, from a daemon thread, sometimes.
+        scheduler = Scheduler(
             app.state.tasks,
             ActionRegistry(BUILTIN_ACTIONS | app.state.skills.actions()),
             build_context(app.state),
             governor=app.state.governor,
         )
-        if resolved_config.tasks.enabled:
+        wanted = resolved_config.tasks.enabled
+        app.state.scheduler = runtime.hold(
+            "scheduler",
+            scheduler,
+            close=scheduler.shutdown,
+            # A thread can die without anybody finding out. That is the state
+            # `/health` exists to make visible, and the only reason a component
+            # needs a check at all.
+            check=(lambda: scheduler.alive) if wanted else None,
+        )
+        if wanted:
             app.state.scheduler.start()
         else:
             log.info("scheduled tasks are disabled; nothing will run on its own")
@@ -316,34 +339,24 @@ def create_app(
             if brain is None
             else None
         )
+        if app.state.diary_stop is not None:
+            stop_nightly = app.state.diary_stop
+            runtime.hold("nightly", stop_nightly, close=stop_nightly.set)
         yield
         log.info("backend shutting down")
-        # Before any store is closed: a tick in flight would otherwise be
-        # querying a database the next lines are about to shut.
-        app.state.scheduler.shutdown()
-        if app.state.diary_stop is not None:
-            app.state.diary_stop.set()
-        # Only close what we created; an injected memory belongs to the caller.
-        if memory is None:
-            app.state.memory.close()
-        if planner is None:
-            app.state.planner.close()
-        if runs is None:
-            app.state.runs.close()
-        if governor is None:
-            app.state.governor.close()
-        if recorder is None:
-            app.state.recorder.close()
-        if tasks is None:
-            app.state.tasks.close()
-        if knowledge is None:
-            app.state.knowledge.close()
-        if events is None:
-            app.state.events.close()
-        if outbound is None:
-            app.state.outbound.close()
-        if diary is None:
-            app.state.diary.close()
+        # Reverse registration order, every teardown attempted even if one
+        # raises, and nothing closed that the caller handed in - all three of
+        # those live in `runtime.stop()` rather than being re-stated here.
+        failures = runtime.stop()
+        if failures:
+            # Reported, not swallowed. A shutdown where three stores would not
+            # close and nothing said so is how a corrupt database gets found a
+            # week later by somebody else.
+            log.error(
+                "%d component(s) failed to close: %s",
+                len(failures),
+                ", ".join(f"{name} ({exc})" for name, exc in failures),
+            )
 
     app = FastAPI(
         title="Kai",

@@ -110,8 +110,17 @@ class StatusResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    status: Literal["ok"]
+    status: Literal["ok", "degraded"]
+    """`degraded` means a component the runtime holds is not working.
+
+    It used to be `Literal["ok"]` - a type that admitted one value, returned
+    without consulting anything, so a supervisor polling this learned only that
+    HTTP was answering. A green light wired to nothing is worse than no light,
+    because it is believed."""
+
     version: str
+    failing: list[str] = []
+    """Which components are not working. Empty when `status` is `ok`."""
 
 
 class MemoryRecord(BaseModel):
