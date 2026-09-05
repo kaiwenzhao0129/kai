@@ -1,0 +1,21 @@
+[Unit]
+Description=Back up Kai runtime data
+Documentation=https://github.com/kaiwenzhao0129/kai
+# No dependency on kai-backend. The backup snapshots a live database on purpose
+# and must still run when the backend is stopped or failed -- a backup that only
+# happens while the service is healthy is missing the case it is for.
+
+[Service]
+Type=oneshot
+ExecStart=%h/kai/app/deploy/kai-backup.sh
+
+# Same posture as kai-backend: the job reads the data directory and writes only
+# to the backup target, and the kernel enforces that rather than the script
+# promising it. Note ProtectSystem=strict makes /srv read-only, so the backup
+# directory has to be named explicitly here.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/ai/backups
+RestrictSUIDSGID=true

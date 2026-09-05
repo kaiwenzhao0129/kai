@@ -1,0 +1,20 @@
+# Nightly, plus a catch-up run if the machine was off at the appointed hour.
+#
+# Daily is chosen against what a loss costs: Kai's memory database is the one
+# piece of state that cannot be rebuilt from GitHub, and a day is the most
+# recollection worth risking. Persistent=true matters more than the hour does --
+# this host is meant to be always-on, so a missed run means something was wrong,
+# which is exactly when the backup is worth having.
+
+[Unit]
+Description=Nightly Kai data backup
+Requires=kai-backup.service
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=5m
+Persistent=true
+AccuracySec=1m
+
+[Install]
+WantedBy=timers.target
