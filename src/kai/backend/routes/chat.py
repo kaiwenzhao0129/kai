@@ -236,6 +236,7 @@ def chat(
         pending_tool=pending,
         stopped=stopped,
         route=selection.as_dict(),
+        proposed_plan=result.proposed_plan,
     )
 
 

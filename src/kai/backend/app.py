@@ -57,12 +57,13 @@ from kai.orchestrator import Runs
 from kai.outbound import Outbound
 from kai.personality import Personality
 from kai.planner import Planner
-from kai.router import Router
+from kai.router import Router, TaskKind
 from kai.skills import Skills
 from kai.speech import Speech
 from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
-from kai.tools.builtin import builtin_tools, vision_tools
+from kai.tools.builtin import builtin_tools, plan_tools, vision_tools
+from kai.tools.builtin.plans import DRAFT_PROMPT as PLAN_DRAFT_PROMPT
 from kai.vision import Vision
 
 log = get_logger(__name__)
@@ -203,6 +204,12 @@ def create_app(
         # Before the tool manager: `describe_image` is only registered when
         # something can actually see, so vision has to exist by the time the
         # registry is assembled.
+        # Before the tool manager, with vision and skills: `propose_plan` needs
+        # somewhere to store a plan, and a tool cannot be registered after the
+        # registry that offers it.
+        app.state.planner = runtime.own(
+            "planner", planner, lambda: Planner.from_config(resolved_config)
+        )
         app.state.vision = runtime.own(
             "vision", vision, lambda: _build_vision(resolved_config), closer=None
         )
@@ -218,6 +225,16 @@ def create_app(
                 tools=(
                     *builtin_tools(resolved_config.tools),
                     *vision_tools(resolved_config.tools, app.state.vision),
+                    # The drafter is resolved when the tool runs, not when it is
+                    # built: the interface is composed after the registry
+                    # because it needs the registry, so a tool that needs the
+                    # interface has to reach it late.
+                    *plan_tools(
+                        app.state.planner,
+                        lambda goal: app.state.interface.text(
+                            PLAN_DRAFT_PROMPT + goal, kind=TaskKind.REASONING
+                        ),
+                    ),
                     *app.state.skills.tools(),
                 ),
                 governor=app.state.governor,
@@ -229,9 +246,6 @@ def create_app(
             personality,
             lambda: Personality.from_config(resolved_config),
             closer=None,
-        )
-        app.state.planner = runtime.own(
-            "planner", planner, lambda: Planner.from_config(resolved_config)
         )
         app.state.runs = runtime.own(
             "runs", runs, lambda: Runs.from_config(resolved_config)

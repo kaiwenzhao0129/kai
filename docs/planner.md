@@ -87,20 +87,36 @@ know they exist.
 | `POST` | `/plans/{id}/steps` | append a step |
 | `PATCH` | `/plans/steps/{id}` | advance a step |
 
-## Toward autonomy — and why it stops here
+## Toward autonomy — where it got to
 
-The obvious next step is letting Kai *execute* a plan: take `next_step`, pick a
-tool, run it, mark it done, repeat. Everything needed already exists — the
-planner tracks state, the tool manager gates actions, the agent loop runs tools.
+This section used to say plan execution "deliberately is not wired up", and that
+making it work needed *scoped approval, a real audit trail, and a way to stop a
+plan mid-flight*. **All three were built, and it is wired up.** Corrected
+2026-09-05, because a standing brief that says a subsystem is missing when it is
+running is worse than no brief.
 
-**It deliberately is not wired up.** A plan executor is an agent taking many
-actions without a human between them, and the current confirmation model puts a
-person in front of every change. That is the right trade today, but it does not
-survive contact with a twelve-step plan — nobody confirms twelve times.
+| What was needed | Where it is |
+|---|---|
+| scoped approval | `Runs.queue` / `approve`, `ProposalState` (Module 13) |
+| a real audit trail | `governance.audit_log`, append-only (Module 19) |
+| a way to stop mid-flight | `Governor.stop()`, `EmergencyStopError` (Module 19) |
 
-Making that work needs a different design, not more code: scoped approval
-("these tools, this plan, until it finishes"), a real audit trail, and a way to
-stop a plan mid-flight. Worth doing deliberately rather than by extension.
+`POST /runs` starts and advances a run; `backend/actions.py` lets a scheduled
+task work an entire plan on its own. A run works its plan to the end in one
+pass, **collecting every write and executing none of them**, then stops and
+shows the batch. That is what answers the twelve-step objection: fourteen
+deletions cost one decision rather than fourteen.
+
+**What has not changed is the trade.** The agent loop runs READ tools only, and
+every change still waits for a person. Re-affirmed deliberately by the owner on
+2026-09-05 as part of Module 25 rather than drifting: `docs/tools.md` records
+that tools run as the backend's user with no operating-system confinement, so
+widening execution before that changes would turn a prompt-injection failure
+into a real write.
+
+Since Module 25 a conversation can reach all of this. `propose_plan` lets Kai
+draft a plan for a request that has a middle and **start none of it**; the
+person starts it through the same `POST /runs`.
 
 ## Known gaps
 
@@ -109,4 +125,5 @@ stop a plan mid-flight. Worth doing deliberately rather than by extension.
   scheduling here, and nothing fires.
 - **No link to memory.** A finished plan does not become a `decision` or
   `project` memory automatically, though both kinds exist for it.
-- **Nothing executes anything** (above).
+- ~~**Nothing executes anything**~~ — resolved; see above. What remains
+  deliberate is that nothing *writes* anything without a person.

@@ -301,9 +301,19 @@ def run(
                 )
             seen.add(key)
 
+            # What the tool produced as data rather than as prose. Most return
+            # none. `propose_plan` returns the plan it drafted, and a caller
+            # that wants to offer "start it?" needs the id and the steps rather
+            # than the sentence describing them.
+            #
+            # Bound before the call so the failure path has one too: a tool that
+            # raised produced no data, and an unbound name here would turn a
+            # tool error into a NameError inside the loop.
+            data: dict[str, Any] = {}
             try:
                 result = tools.execute(call.name, call.arguments)
                 output = result.output
+                data = dict(result.data or {})
             except ToolError as exc:
                 output = f"error: {exc}"
 
@@ -312,6 +322,7 @@ def run(
                     "tool": call.name,
                     "arguments": dict(call.arguments),
                     "output": output[:4000],
+                    "data": data,
                 }
             )
             conversation.append(

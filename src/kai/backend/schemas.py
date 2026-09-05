@@ -68,6 +68,11 @@ class ChatResponse(BaseModel):
     duration_s: float | None = None
     tokens_per_second: float | None = None
 
+    proposed_plan: dict[str, object] | None = None
+    """A plan Kai drafted for a request that needs several steps, and did not
+    start. Plan id, goal and steps, so a client can show them and offer to run
+    it - starting it is `POST /runs`, by a person. Nothing has happened."""
+
     route: dict[str, object] | None = None
     """Which model answered and why that one - node, model, reason, and whether
     it was a fallback.
