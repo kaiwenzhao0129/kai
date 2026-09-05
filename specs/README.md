@@ -70,6 +70,7 @@ Prioritize long-term maintainability over quick solutions.
 | 22 | [System Integration](22-integration.md) | 11, 12, 13, 16 |
 | 23 | [Kai Core Runtime](23-runtime.md) | 22 |
 | 24 | [Unified API / Interface Layer](24-interface.md) | 22, 23 |
+| 25 | [End-to-End Agent Loop](25-agent-loop.md) | 13, 24 |
 
 Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
