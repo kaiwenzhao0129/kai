@@ -91,6 +91,20 @@ class Recorder:
     def close(self) -> None:
         self._store.close()
 
+    def for_node(self, node: str) -> Recorder:
+        """A recorder that files generations against a different node.
+
+        The store, the checks and the connection are shared - this is a label,
+        not a second recorder. Module 22 routes a request to a machine, and
+        without this every generation would still be recorded as having happened
+        locally, which turns the `node` column into a constant and the question
+        "what is the second machine actually serving" into one the data cannot
+        answer.
+        """
+        if node == self._node:
+            return self
+        return type(self)(self._store, node, self._checks)
+
     # -- recording --------------------------------------------------------
 
     def observe(self, completion) -> None:

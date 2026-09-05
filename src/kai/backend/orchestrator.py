@@ -35,6 +35,7 @@ from typing import Any
 
 from kai.backend import agent
 from kai.backend.agent import WritePolicy
+from kai.backend.routing import Selector, classify
 from kai.brain import Brain, Message
 from kai.errors import PlanNotFoundError, ToolError
 from kai.logging import get_logger
@@ -84,12 +85,17 @@ class Orchestrator:
         planner: Planner,
         runs: Runs,
         max_steps: int = MAX_STEPS_PER_RUN,
+        selector: Selector | None = None,
     ) -> None:
         self._brain = brain
         self._tools = tools
         self._planner = planner
         self._runs = runs
         self._max_steps = max_steps
+        self._selector = selector
+        """Routes each step to a model. Optional so an orchestrator can still be
+        built with a brain alone - every test that predates Module 22 does, and
+        a run with no selector behaves exactly as it did before."""
 
     # -- starting ---------------------------------------------------------
 
@@ -147,15 +153,14 @@ class Orchestrator:
                     return reloaded
                 return self._runs.finish(run.id, RunStatus.BLOCKED, "step_budget")
 
-            outcome = agent.run(
-                self._brain,
-                self._tools,
+            # Chosen against the step, not the goal: a plan to tidy a media
+            # library has one step that reads files and another that writes a
+            # summary, and they do not need the same tools - nor, once Module 22
+            # routes them, the same model.
+            selecting = f"{plan.goal} {step.description}"
+            outcome = self._work(
+                selecting,
                 self._messages(plan, step.description),
-                write_policy=WritePolicy.COLLECT,
-                # Chosen against the step, not the goal: a plan to tidy a media
-                # library has one step that reads files and another that writes
-                # a summary, and they do not need the same tools.
-                select_for=f"{plan.goal} {step.description}",
             )
             answer = (outcome.completion.text or "").strip()
             for proposal in outcome.proposals:
@@ -194,6 +199,29 @@ class Orchestrator:
         if reloaded.status is RunStatus.AWAITING_APPROVAL:
             return reloaded
         return self._runs.finish(run.id, RunStatus.DONE, "complete")
+
+    def _work(self, selecting: str, messages: list[Message]) -> agent.AgentOutcome:
+        """One step's agent loop, on whichever model this step routes to.
+
+        A step needs tools by definition - that is what a step is - so the task
+        says so, and the router will not offer a model that cannot call them.
+        Without a selector this is the plain call it always was.
+        """
+        run_agent = lambda brain: agent.run(  # noqa: E731 - one expression, used twice
+            brain,
+            self._tools,
+            messages,
+            write_policy=WritePolicy.COLLECT,
+            select_for=selecting,
+        )
+        if self._selector is None:
+            return run_agent(self._brain)
+
+        outcome, selection = self._selector.call(
+            classify(selecting, use_tools=True), run_agent
+        )
+        log.info("step ran on %s: %s", selection.brain.model, selection.reason)
+        return outcome
 
     def _messages(self, plan: Plan, step: str) -> list[Message]:
         """What the model sees for one step: the goal, what is known, the step.

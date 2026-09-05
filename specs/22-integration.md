@@ -26,7 +26,9 @@ User -> Interface -> Brain -> Router -> Orchestrator -> Memory/Knowledge
      -> Skills/Tools -> Execution -> Observation -> Evaluation
 ```
 
-— has two links that are wired only on the diagram.
+— has two links that are wired only on the diagram. (This spec first said
+three. The third turned out to be already connected; it is kept below, corrected,
+because a spec that quietly drops a claim teaches nobody why it was wrong.)
 
 ### The router is orphaned
 
@@ -68,11 +70,31 @@ because composition lives where composition lives; `backend/orchestrator.py`
 holds all four of brain, tools, planner and runs because it is the only thing
 that may. Model selection is the same shape and gets the same treatment.
 
-### Skills are not in the loop
+### Skills are already in the loop - corrected 2026-09-05
 
-Module 16 is built, routed and tested, and `backend/agent.py` has never heard of
-it. A skill is a thing Kai can do; the loop that decides what Kai does cannot
-see any of them. Same failure as the router, one layer up.
+This spec originally claimed a third disconnection: that Module 16 was built and
+`backend/agent.py` had never heard of it. **That was wrong, and checking it
+before building anything is why it is written down rather than fixed.**
+
+`app.py` has assembled the tool manager from `*app.state.skills.tools()` since
+Module 16 landed on 2026-08-27, so a skill's tools go into the same registry as
+the built-ins and reach the loop through `tool_schemas()`. Verified by running
+it: a loaded skill's tool appears in the schemas offered and executes in
+`agent.run`.
+
+`agent.py` not mentioning skills is the design working, not a gap. It is the
+same arrangement this spec insists on for models a paragraph below - the loop
+does not know where a capability came from, exactly as a brain does not know
+that models are plural.
+
+What was genuinely missing is a *test*. The property held by construction and by
+nobody's assertion, which is the state in which a refactor removes something and
+the suite stays green. So this module adds the assertions rather than the wiring:
+a skill's tool is reachable from the loop, and a skill's *write* stops the loop
+or is collected as a token, never executed on the model's say-so.
+
+Skill *actions* reach the task engine through `ActionRegistry` on the same line
+of `app.py`, and are similarly already connected.
 
 ## What this module builds
 
@@ -123,7 +145,8 @@ silent.
 - Skills reachable from the agent loop, subject to every limit `agent.py`
   already enforces: a skill that writes is a write, and stops the loop or
   collects a token exactly as a tool does. A skill must not become a way around
-  the permission gate.
+  the permission gate. **Already true** - see above; this module asserts it
+  rather than builds it.
 
 ## Non-goals
 
