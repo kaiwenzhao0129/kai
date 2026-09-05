@@ -163,3 +163,96 @@ def test_there_is_no_route_that_enables_a_skill(build):
     with build() as client:
         for path in ("/skills/demo/enable", "/skills/demo/load", "/skills/reload"):
             assert client.post(path).status_code in (404, 405), path
+
+
+# -- Module 22: a skill is in the loop, and gated exactly like everything else
+
+
+def _loop_tools(config, tmp_path, *, declared="read", actual="READ", governor=None):
+    """A tool manager holding one skill's tools, built the way the app builds it."""
+    from kai.tools import build_manager
+
+    root = tmp_path / "skills"
+    _skill(root, "demo", declared=declared, actual=actual)
+    skills = Skills(root, enabled=frozenset({"demo"}))
+    skills.load_enabled()
+    return build_manager(
+        replace(config.tools, enabled=True, allowed_paths=(tmp_path,)),
+        tools=(*skills.tools(),),
+        governor=governor,
+    )
+
+
+class _AsksForTheSkill:
+    """A model that requests the skill's tool once, then answers."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def complete(self, messages, schemas=None):
+        from kai.brain.messages import Completion, ToolCall
+
+        self.calls += 1
+        if self.calls == 1:
+            return Completion(
+                text="",
+                model="fake",
+                tool_calls=[ToolCall(name="demo_tool", arguments={})],
+            )
+        return Completion(text="done", model="fake")
+
+
+def test_a_skills_tool_is_reachable_from_the_agent_loop(config, tmp_path):
+    """Module 16 put skill tools in the ordinary registry, and that is what puts
+    them in the loop - `agent.py` never needs to hear of skills at all.
+
+    Asserted here because nothing did. The property held by construction and by
+    nobody's test, which is the state a refactor removes without noticing.
+    """
+    from kai.backend import agent
+
+    tools = _loop_tools(config, tmp_path)
+    offered = [s["function"]["name"] for s in agent.tool_schemas(tools)]
+    assert "demo_tool" in offered
+
+    outcome = agent.run(_AsksForTheSkill(), tools, [])
+    assert [e["tool"] for e in outcome.executed] == ["demo_tool"]
+
+
+def test_a_skill_that_writes_stops_the_loop(config, tmp_path, governor):
+    """A skill must not become a way around the permission gate.
+
+    Same assertion as for a built-in write, deliberately: the whole design is
+    that a skill's tool is not special, so the proof that it is not special has
+    to be the same proof.
+    """
+    from kai.backend import agent
+
+    tools = _loop_tools(
+        config, tmp_path, declared="write", actual="WRITE", governor=governor
+    )
+    outcome = agent.run(_AsksForTheSkill(), tools, [])
+
+    assert outcome.stopped == "confirmation_required"
+    assert outcome.pending["tool"] == "demo_tool"
+    # Nothing ran. The model named it; that is all a model can do.
+    assert outcome.executed == []
+
+
+def test_a_skill_that_writes_can_only_be_collected_never_run(
+    config, tmp_path, governor
+):
+    """Under COLLECT the loop keeps going, and still nothing has happened."""
+    from kai.backend import agent
+    from kai.backend.agent import WritePolicy
+
+    tools = _loop_tools(
+        config, tmp_path, declared="write", actual="WRITE", governor=governor
+    )
+    outcome = agent.run(_AsksForTheSkill(), tools, [], write_policy=WritePolicy.COLLECT)
+
+    assert [p.tool for p in outcome.proposals] == ["demo_tool"]
+    assert outcome.executed == []
+    # A token is a claim check, not permission: the manager still checks the
+    # fingerprint, still expires it, still consumes it on first use.
+    assert outcome.proposals[0].token

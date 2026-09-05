@@ -68,6 +68,14 @@ class ChatResponse(BaseModel):
     duration_s: float | None = None
     tokens_per_second: float | None = None
 
+    route: dict[str, object] | None = None
+    """Which model answered and why that one - node, model, reason, and whether
+    it was a fallback.
+
+    Module 12 built `reason` for the question "why did it use the small model".
+    That question is asked of a reply, not of a routing endpoint, so the answer
+    has to arrive with the reply."""
+
 
 class ModuleStatus(BaseModel):
     name: str

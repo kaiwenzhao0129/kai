@@ -35,6 +35,7 @@ from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
 from kai.backend.routes import vision as vision_routes
+from kai.backend.routing import BrainProvider, Selector
 from kai.backend.scheduler import (
     Scheduler,
     build_context,
@@ -54,6 +55,7 @@ from kai.orchestrator import Runs
 from kai.outbound import Outbound
 from kai.personality import Personality
 from kai.planner import Planner
+from kai.router import Router
 from kai.skills import Skills
 from kai.speech import Speech
 from kai.tasks import Tasks
@@ -224,6 +226,20 @@ def create_app(
         app.state.nodes = (
             nodes if nodes is not None else Registry.from_config(resolved_config)
         )
+        # Module 22. The router has been built and tested since Module 12 and
+        # consulted by exactly one endpoint - the one that exists to ask it -
+        # so every request was answered by whatever `Config.brain` named at
+        # startup. These three lines are what make it decide anything.
+        app.state.router = Router(app.state.nodes)
+        app.state.brains = BrainProvider(
+            resolved_config,
+            app.state.brain,
+            # A routed generation is recorded against the machine that served
+            # it, not against this one. Same observer contract as the default
+            # brain: a callable, never the recorder itself.
+            observer_for=lambda node: app.state.recorder.for_node(node).observe,
+        )
+        app.state.selector = Selector(app.state.router, app.state.brains)
         app.state.speech = (
             speech if speech is not None else Speech.from_config(resolved_config)
         )
