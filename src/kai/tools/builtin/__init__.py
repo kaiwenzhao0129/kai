@@ -12,9 +12,12 @@ from kai.config import ToolsConfig
 from kai.tools.base import Tool
 from kai.tools.builtin.files import ListDirectory, ReadFile, WriteFile
 from kai.tools.builtin.images import DescribeImage
+from kai.tools.builtin.plans import ProposePlan, plan_tools
 from kai.tools.builtin.system import DiskUsage, SystemStatus
 
 __all__ = [
+    "ProposePlan",
+    "plan_tools",
     "builtin_tools",
     "SystemStatus",
     "DiskUsage",

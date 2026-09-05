@@ -196,8 +196,14 @@ paragraph quietly vanished.
 - **No sandboxing.** Tools run as the backend's user with its full privileges.
   Confinement is by convention in code, not by the operating system.
 - **The agent loop runs only READ tools.** Anything that changes something
-  needs a human, so Kai cannot yet complete a task end-to-end unattended. That
-  is the intended trade, not an oversight.
+  needs a human. That is the intended trade, not an oversight, and it was
+  re-affirmed deliberately by the owner on 2026-09-05 rather than left to drift.
+
+  The second half of this bullet used to read *"so Kai cannot yet complete a
+  task end-to-end unattended"*. That is no longer true and was corrected on
+  2026-09-05: a scheduled task can start a run, work every step of its plan and
+  collect the writes it wants for one batch approval. What it cannot do is make
+  a change without a person, which is the part that was always the point.
 
 
 ## Declaring a target

@@ -130,6 +130,20 @@ class Answer:
     """Writes recorded under `COLLECT`. None of them have run."""
 
     @property
+    def proposed_plan(self) -> dict[str, Any] | None:
+        """The plan Kai drafted this turn, if it drafted one.
+
+        Read back out of the tool results rather than passed alongside them, so
+        that `propose_plan` stays an ordinary tool meeting the ordinary gate -
+        a second channel from a tool to the response would be the "second front
+        door" `skills` was careful not to build.
+        """
+        for record in self.executed:
+            if record.get("tool") == "propose_plan" and record.get("data"):
+                return dict(record["data"])
+        return None
+
+    @property
     def route(self) -> dict[str, object]:
         return self.selection.as_dict()
 
