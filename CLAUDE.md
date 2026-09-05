@@ -5,33 +5,42 @@ working in this repository.
 
 ## The architecture in one sentence
 
-**Ubuntu Host** = the always-on computer that actually runs Kai and owns the RTX 3080
-and the storage. **Linux Dev VM** = the isolated graphical environment where coding,
-Claude Code, GitHub and Vercel live. **GitHub** = the bridge between the two.
+**Ubuntu Host** = one always-on machine that is both where Kai is developed and
+where it runs. It owns the RTX 3080 and the storage. **GitHub** = the gate between
+the working copy and the deployed copy.
 
 ```
-        Developer → Dev VM → Claude Code → git → GitHub → Ubuntu Host → runtime
+        Developer → Claude Code → git → GitHub → deploy.sh → runtime
 ```
 
-Source code is modified in the VM. The host runs the tested, deployed version.
-Do not edit runtime files on the host directly.
+Development and production are two separate directories on that one machine.
+Source is edited in `~/kai/repos/kai`. The runtime serves `~/kai/app`, which is
+only ever updated by `~/kai/deploy.sh`. **Do not edit `~/kai/app` directly** —
+deploys overwrite it, and `deploy.sh` refuses to run while it is dirty.
 
 ## Where this repo runs
 
-This repository is developed **inside the development VM**. Verified state
-(2026-08-21):
+This repository is developed **and** deployed on the same Ubuntu host. Verified
+state (2026-09-05):
 
-| | Dev VM | Ubuntu Host |
+| | Dev checkout | Runtime checkout |
 |---|---|---|
-| Role | development only | always-on runtime |
-| Virtualisation | KVM guest, Ubuntu 26.04 | bare metal |
-| CPU / RAM | 6 vCPU / 9 GiB | i5-12600H, 32 GB DDR5 |
-| Disk | 100 GB virtio (`/dev/vda2`) | 930 GB NVMe + 1.8 TB + 2.7 TB HDDs |
-| GPU | virtio 1.0 (display only) | RTX 3080 12 GB (eGPU) |
-| Tailscale | `100.100.43.67` | `100.68.170.10` (`kaiwen-venus-series`) |
+| Path | `~/kai/repos/kai` | `~/kai/app` |
+| Role | edit, test, commit, push | always-on runtime |
+| Updated by | you, directly | `~/kai/deploy.sh` only |
+| venv | own `.venv`, editable install | own `.venv`, editable install |
+| Remote | HTTPS via the `gh` helper | `git@github-kai:` deploy key |
 
-The VM has **no NVIDIA device and no CUDA**, by design. Do not configure GPU
-passthrough. Anything needing the 3080 belongs on the host.
+The host is bare metal: i5-12600H, 32 GB DDR5, 930 GB NVMe + 1.8 TB + 2.7 TB
+HDDs, RTX 3080 12 GB (eGPU), Tailscale `100.68.170.10`
+(`kaiwen-venus-series`). Both checkouts see the 3080; nothing needs passthrough
+any more.
+
+**Superseded: the Linux Dev VM.** Development used to happen in a KVM guest
+(`ubuntu24.04`, 6 vCPU / 9 GiB, Tailscale `100.100.43.67`) that reached the host
+through GitHub. That VM is being decommissioned and the host now does both jobs.
+Anything below still describing a two-machine split is historical — read it as
+provenance, not as current state.
 
 ## Compute targets
 
@@ -47,7 +56,7 @@ these machines has been inspected and written down. It has not been.
 
 ## Workspace separation
 
-Work and personal projects are kept in separate trees on this VM:
+Work and personal projects are kept in separate trees on this host:
 
 ```
 ~/work/repos/     ← employer projects (currently: sold-and-found)
@@ -113,18 +122,26 @@ Module 5 (memory) must not start before a backup strategy exists.
 
 Established 2026-08-21. Build-order steps 6-8 are done, and 9 is proven.
 
-**One physical machine.** `virsh list` on the host shows a running guest
-`ubuntu24.04` — the dev VM. The dev VM's gateway is that host's `virbr0`. So
-"Dev VM" and "Ubuntu Host" are the same computer. GitHub remains the workflow
-bridge, but the resource accounting is shared: the VM's 9 GiB comes out of the
-host's 30 GiB, leaving roughly 21 GiB for the host, Docker and a model.
+**One physical machine.** Development and runtime were always the same computer:
+the dev VM was a KVM guest on this host and its gateway was the host's `virbr0`.
+Retiring the VM returns its 9 GiB to the host and removes the last reason to
+model them as two systems. GitHub is still the gate, but now between two
+directories rather than two machines.
 
-**Deployment.** The host pulls from GitHub with a read-only deploy key
-(`~/.ssh/kai_deploy`, SSH alias `github-kai`); no token is stored on the host.
+**Deployment.** `~/kai/app` pulls from GitHub over SSH with the deploy key
+(`~/.ssh/kai_deploy`, SSH alias `github-kai`). The dev checkout pushes over HTTPS
+through the `gh` credential helper.
+
+**A `gh` token with `repo` scope now lives on this machine** (keyring, account
+`kaiwenzhao0129`). This is the real cost of retiring the VM: the isolation that
+used to keep push credentials off the runtime host is gone. The dev/runtime split
+is now enforced by directory layout and by `deploy.sh`, not by a machine
+boundary. Weigh that before adding anything else to this host's credentials.
 
 | Path | Purpose |
 |---|---|
-| `~/kai/app` | the git checkout — **do not edit here**, deploys overwrite it |
+| `~/kai/repos/kai` | dev checkout — **edit here**; own venv, own `.env` |
+| `~/kai/app` | runtime checkout — **do not edit here**, deploys overwrite it |
 | `~/kai/app/.venv` | venv, package installed editable |
 | `~/kai/app/.env` | host config: `KAI_ENV=production`, data at `~/kai/data` |
 | `~/kai/deploy.sh` | `git pull` → reinstall → run tests → report HEAD |
@@ -280,11 +297,10 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   on `127.0.0.1:11434`, serving `qwen3:14b` and `embeddinggemma:latest`, with the
   model held resident in VRAM.
 
-- ~~VM → host SSH is blocked by tailnet ACL~~ — **resolved 2026-08-21.** The ACL
-  denies SSH *as user `kaiwen-work`*; connecting as `kaiwen@100.68.170.10` from the
-  dev VM works. Note that Tailscale SSH periodically requires re-authorisation via
-  a browser check, which will interrupt long sessions. Build-order steps 2 and 6-8
-  are unblocked.
+- ~~VM → host SSH is blocked by tailnet ACL~~ — **moot as of 2026-09-05.** It was
+  resolved 2026-08-21 (the ACL denied SSH as `kaiwen-work`; connecting as
+  `kaiwen@100.68.170.10` worked), and with the dev VM retired there is no longer a
+  VM→host hop at all. Build-order steps 2 and 6-8 are unblocked.
 
 ## Git conventions
 
