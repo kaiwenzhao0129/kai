@@ -67,9 +67,10 @@ Prioritize long-term maintainability over quick solutions.
 | 19 | [Safety & Governance](19-governance.md) | 6, 13 |
 | 20 | [Observability & Self-Evaluation](20-observability.md) | 13, 19 |
 | 21 | [Outbound Notification](21-outbound.md) | 17, 19, 20 |
+| 22 | [System Integration](22-integration.md) | 11, 12, 13, 16 |
 
-Modules 0-21 are built. The next phase is integration rather than more
-subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
+Modules 0-21 built the subsystems. From 22 the phase is integration rather than
+more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
 question changes at this point.
 
 13 was built before 11 and 12 deliberately - it needed no hardware decision,
