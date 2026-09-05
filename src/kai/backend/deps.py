@@ -13,6 +13,7 @@ from typing import Annotated, Any
 from fastapi import Depends, Request
 
 from kai.backend.device import Device
+from kai.backend.interface import Interface
 from kai.backend.routing import Selector
 from kai.brain import Brain
 from kai.config import Config
@@ -110,6 +111,10 @@ def get_scheduler(request: Request):
     return request.app.state.scheduler
 
 
+def get_interface(request: Request) -> Interface:
+    return request.app.state.interface
+
+
 def get_selector(request: Request) -> Selector:
     return request.app.state.selector
 
@@ -130,7 +135,7 @@ def get_orchestrator(request: Request):
         state.tools,
         state.planner,
         state.runs,
-        selector=state.selector,
+        interface=state.interface,
     )
 
 
@@ -160,3 +165,4 @@ SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]
 SelectorDep = Annotated[Selector, Depends(get_selector)]
+InterfaceDep = Annotated[Interface, Depends(get_interface)]

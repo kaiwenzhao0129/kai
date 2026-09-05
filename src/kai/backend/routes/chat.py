@@ -15,26 +15,25 @@ from dataclasses import dataclass
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from kai.backend import agent
 from kai.backend import context as context_builder
 from kai.backend import mood as mood_marker
 from kai.backend.deps import (
     ConfigDep,
     DeviceDep,
     EventsDep,
+    InterfaceDep,
     KnowledgeDep,
     MemoryDep,
     PersonalityDep,
     PlannerDep,
     RunsDep,
-    SelectorDep,
     ToolsDep,
 )
 from kai.backend.device import Device
 from kai.backend.errors import status_for
-from kai.backend.routing import Selection, Selector, classify
+from kai.backend.interface import Interface, Question
+from kai.backend.routing import Selection
 from kai.backend.schemas import ChatRequest, ChatResponse
-from kai.brain import Brain
 from kai.brain.messages import Message
 from kai.errors import KaiError
 from kai.knowledge import Knowledge
@@ -117,37 +116,31 @@ def _assemble(
     )
 
 
-def _messages(
-    brain: Brain,
+def _system_for(
     request: ChatRequest,
     assembled: _Assembled,
-    personality: Personality | None = None,
-) -> list[Message]:
-    """Fit the assembled context to the model that is going to answer."""
+    personality: Personality | None,
+    interface: Interface,
+) -> str:
+    """The system prompt for this turn, decided before a model is chosen.
+
+    The personality is the system prompt when one is configured, falling back to
+    the brain's packaged default - which keeps the brain usable on its own, as
+    it must not require a personality to function. That fallback is a fixed
+    string rather than a property of whichever model answers, so reading it here
+    is not a decision taken early.
+    """
     system = request.system
     if system is None:
-        system = _base_prompt(brain, personality)
+        system = (
+            personality.system_prompt() if personality else interface.default_system
+        )
     if assembled.want_mood:
         # Appended, not prepended, and always the same text - it rides in front
         # of the conversation, so anything that varies here costs a full prompt
         # evaluation every turn. See Brain.build_messages.
         system = f"{system}\n\n{mood_marker.PREAMBLE}"
-
-    return brain.build_messages(
-        request.prompt,
-        system=system,
-        history=assembled.history,
-        context=assembled.context,
-    )
-
-
-def _base_prompt(brain: Brain, personality: Personality | None) -> str:
-    """The personality is the system prompt when one is configured.
-
-    Falling back to the brain's packaged default keeps the brain usable on its
-    own - it must not require a personality to function.
-    """
-    return personality.system_prompt() if personality else brain.system_prompt
+    return system
 
 
 def _record(memory: Memory, request: ChatRequest, answer: str) -> None:
@@ -173,7 +166,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 )
 def chat(
     request: ChatRequest,
-    selector: SelectorDep,
+    interface: InterfaceDep,
     memory: MemoryDep,
     tools: ToolsDep,
     personality: PersonalityDep,
@@ -201,47 +194,25 @@ def chat(
         events,
     )
     recalled = assembled.recalled
-    with_tools = request.use_tools and tools.enabled
-
-    def attempt(chosen: Brain) -> tuple:
-        """One attempt, on one model. Called again on another if this one fails.
-
-        Everything model-dependent lives in here - fitting the context to a
-        budget included - so a fallback re-fits to the model that actually
-        answers rather than reusing a message list sized for the one that did
-        not.
-        """
-        messages = _messages(chosen, request, assembled, personality)
-        if not with_tools:
-            return chosen.complete(messages), [], None, None
-        # The system prompt gains the rule that tool output is data. It is a
-        # hint, not a control - the control is that the loop only runs READ
-        # tools. See kai/backend/agent.py.
-        messages = (
-            [
-                Message(
-                    role="system",
-                    content=f"{messages[0].content}\n\n{agent.TOOL_PREAMBLE}",
-                ),
-                *messages[1:],
-            ]
-            if messages and messages[0].role == "system"
-            else [Message(role="system", content=agent.TOOL_PREAMBLE), *messages]
-        )
-        outcome = agent.run(chosen, tools, messages)
-        return outcome.completion, outcome.executed, outcome.pending, outcome.stopped
 
     # Tool calls included: running a tool is part of working the answer out,
     # not a separate mode the device should show differently.
     with device.busy():
-        (completion, used, pending, stopped), selection = selector.call(
-            classify(request.prompt, use_tools=with_tools), attempt
+        result = interface.answer(
+            Question(
+                prompt=request.prompt,
+                system=_system_for(request, assembled, personality, interface),
+                history=assembled.history,
+                context=assembled.context,
+                use_tools=request.use_tools,
+            )
         )
-    brain = selection.brain
+    completion, selection = result.completion, result.selection
+    used, pending, stopped = result.executed, result.pending, result.stopped
 
     # The marker never leaves the server: clients predate it and cannot be
     # expected to strip something they were not written to expect.
-    answer = completion.text
+    answer = result.text
     if config.backend.mood:
         felt, answer = mood_marker.split(answer)
         if felt is not None:
@@ -255,7 +226,7 @@ def chat(
     return ChatResponse(
         text=answer,
         model=completion.model,
-        provider=brain.provider,
+        provider=selection.brain.provider,
         tokens=completion.tokens,
         duration_s=completion.duration_s,
         tokens_per_second=completion.tokens_per_second,
@@ -274,7 +245,7 @@ def _sse(event: str, data: dict) -> str:
 
 
 def _stream_events(
-    selector: Selector,
+    interface: Interface,
     memory: Memory,
     device: Device,
     request: ChatRequest,
@@ -302,20 +273,19 @@ def _stream_events(
             request, memory, want_mood, knowledge, runs, planner, events
         )
 
-        def fragments(brain: Brain) -> Iterator[str]:
-            return brain.complete_stream(
-                _messages(brain, request, assembled, personality)
-            )
-
+        question = Question(
+            prompt=request.prompt,
+            system=_system_for(request, assembled, personality, interface),
+            history=assembled.history,
+            context=assembled.context,
+        )
         yield _sse("start", {"recalled": assembled.recalled})
         # Held across the whole generation, and released even if the client
         # hangs up mid-stream: closing this generator raises GeneratorExit here,
         # which still runs the exit. A stream abandoned halfway must not leave
         # the device stuck on `thinking` with nothing left to correct it.
         with device.busy():
-            for fragment in selector.stream(
-                classify(request.prompt), fragments, on_select=chosen.append
-            ):
+            for fragment in interface.stream(question, on_select=chosen.append):
                 if stripper is not None:
                     was = stripper.mood
                     fragment = stripper.feed(fragment)
@@ -380,7 +350,7 @@ def _stream_events(
 )
 def chat_stream(
     request: ChatRequest,
-    selector: SelectorDep,
+    interface: InterfaceDep,
     memory: MemoryDep,
     personality: PersonalityDep,
     device: DeviceDep,
@@ -397,7 +367,7 @@ def chat_stream(
     """
     return StreamingResponse(
         _stream_events(
-            selector,
+            interface,
             memory,
             device,
             request,

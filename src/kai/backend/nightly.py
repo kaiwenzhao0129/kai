@@ -20,12 +20,14 @@ from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from functools import partial
 
+from kai.backend.interface import Interface
 from kai.brain import Brain
 from kai.config import DiaryConfig, MemoryConfig
 from kai.diary import Diary, Entry, Source
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
+from kai.router import TaskKind
 
 log = get_logger(__name__)
 
@@ -55,11 +57,20 @@ def sources_from(memory: Memory):
     return gather
 
 
-def writer_from(brain: Brain):
-    """A `Writer` callable. One completion, no history, no tools."""
+def writer_from(brain: Brain, interface: Interface | None = None):
+    """A `Writer` callable. One completion, no history, no tools.
+
+    Routed when there is an interface to route through. A diary entry is
+    ordinary prose about the day, so it is `CHAT` rather than the
+    `CLASSIFICATION` its neighbouring summariser asks for - which is exactly the
+    distinction that could not be expressed while both went to whatever
+    `Config.brain` named.
+    """
 
     def write(system: str, prompt: str) -> str:
-        return brain.ask(prompt, system=system)
+        if interface is None:
+            return brain.ask(prompt, system=system)
+        return interface.text(prompt, kind=TaskKind.CHAT, system=system)
 
     return write
 
@@ -71,12 +82,13 @@ def write_day(
     memory: Memory,
     brain: Brain,
     personality: Personality,
+    interface: Interface | None = None,
 ) -> Entry | None:
     """Compose the four modules and write one day. Returns the entry or None."""
     return diary.write(
         day,
         sources=sources_from(memory),
-        writer=writer_from(brain),
+        writer=writer_from(brain, interface),
         voice=personality.system_prompt(),
         model=brain.model,
     )
@@ -88,11 +100,12 @@ def catch_up(
     memory: Memory,
     brain: Brain,
     personality: Personality,
+    interface: Interface | None = None,
 ) -> int:
     """Write every finished day that is still owed one. Returns how many."""
     written = diary.catch_up(
         sources=sources_from(memory),
-        writer=writer_from(brain),
+        writer=writer_from(brain, interface),
         voice=personality.system_prompt(),
         model=brain.model,
     )
@@ -113,7 +126,7 @@ Conversation:
 """
 
 
-def summariser_from(brain: Brain):
+def summariser_from(brain: Brain, interface: Interface | None = None):
     """A `Summariser` callable: one string in, one string out.
 
     Separate from `writer_from` because the shapes genuinely differ - the diary
@@ -123,7 +136,9 @@ def summariser_from(brain: Brain):
     """
 
     def summarise(text: str) -> str:
-        return brain.ask(SUMMARY_PROMPT + text)
+        if interface is None:
+            return brain.ask(SUMMARY_PROMPT + text)
+        return interface.text(SUMMARY_PROMPT + text, kind=TaskKind.CLASSIFICATION)
 
     return summarise
 
@@ -134,6 +149,7 @@ def distil_settled(
     memory: Memory,
     brain: Brain,
     now: datetime | None = None,
+    interface: Interface | None = None,
 ) -> int:
     """Keep what was worth keeping out of every finished conversation.
 
@@ -160,7 +176,7 @@ def distil_settled(
     for conversation in settled:
         try:
             memory.distil(conversation.id, brain.ask, limit=config.distil_max)
-            memory.summarize(conversation.id, summariser_from(brain))
+            memory.summarize(conversation.id, summariser_from(brain, interface))
         except Exception:
             log.exception(
                 "could not distil conversation %s; it stays owed", conversation.id
@@ -189,6 +205,7 @@ def start(
     memory: Memory,
     brain: Brain,
     personality: Personality,
+    interface: Interface | None = None,
 ) -> threading.Event | None:
     """Run the nightly pass in the background. Returns its stop switch.
 
@@ -223,6 +240,7 @@ def start(
         memory=memory,
         brain=brain,
         personality=personality,
+        interface=interface,
     )
 
     def run() -> None:
@@ -251,6 +269,7 @@ def _pass(
     memory: Memory,
     brain: Brain,
     personality: Personality,
+    interface: Interface | None = None,
 ) -> None:
     """One nightly pass: distil, then write the diary.
 
@@ -259,13 +278,19 @@ def _pass(
     failing should not mean tomorrow re-reads every conversation from today.
     """
     try:
-        distil_settled(memory_config, memory=memory, brain=brain)
+        distil_settled(memory_config, memory=memory, brain=brain, interface=interface)
     except Exception:  # pragma: no cover - defensive
         log.exception("distillation failed; those conversations stay owed")
     if not config.enabled:
         return
     try:
-        catch_up(diary=diary, memory=memory, brain=brain, personality=personality)
+        catch_up(
+            diary=diary,
+            memory=memory,
+            brain=brain,
+            personality=personality,
+            interface=interface,
+        )
     except Exception:  # pragma: no cover - defensive
         log.exception("the diary run failed; the day stays owed")
 

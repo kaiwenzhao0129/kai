@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from kai.backend.deps import BrainDep, PlannerDep
+from kai.backend.deps import InterfaceDep, PlannerDep
 from kai.backend.schemas import (
     AddStepRequest,
     CreatePlanRequest,
@@ -19,6 +19,7 @@ from kai.backend.schemas import (
     UpdateStepRequest,
 )
 from kai.planner import Plan, PlanStatus, StepStatus
+from kai.router import TaskKind
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -55,14 +56,21 @@ def _to_schema(plan: Plan, planner) -> PlanResponse:
 
 @router.post("", response_model=PlanResponse, summary="Create a plan")
 def create_plan(
-    request: CreatePlanRequest, planner: PlannerDep, brain: BrainDep
+    request: CreatePlanRequest, planner: PlannerDep, interface: InterfaceDep
 ) -> PlanResponse:
     """Supply `steps` to create a plan directly, or omit them and the model
-    drafts them from the goal."""
+    drafts them from the goal.
+
+    Drafting is `REASONING`, stated rather than guessed: turning a goal into
+    steps is the work Module 12's rules send to the strongest model that fits,
+    and it used to go to whatever `Config.brain` named."""
     if request.steps:
         plan = planner.create(request.goal, request.steps)
     else:
-        plan = planner.draft(request.goal, lambda goal: brain.ask(DRAFT_PROMPT + goal))
+        plan = planner.draft(
+            request.goal,
+            lambda goal: interface.text(DRAFT_PROMPT + goal, kind=TaskKind.REASONING),
+        )
     return _to_schema(plan, planner)
 
 

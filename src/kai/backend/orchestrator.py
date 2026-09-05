@@ -35,7 +35,7 @@ from typing import Any
 
 from kai.backend import agent
 from kai.backend.agent import WritePolicy
-from kai.backend.routing import Selector, classify
+from kai.backend.interface import Interface, Question
 from kai.brain import Brain, Message
 from kai.errors import PlanNotFoundError, ToolError
 from kai.logging import get_logger
@@ -48,6 +48,7 @@ from kai.orchestrator import (
     RunStatus,
 )
 from kai.planner import Plan, Planner, StepStatus
+from kai.router import TaskKind
 from kai.tools import ToolManager
 
 log = get_logger(__name__)
@@ -85,17 +86,22 @@ class Orchestrator:
         planner: Planner,
         runs: Runs,
         max_steps: int = MAX_STEPS_PER_RUN,
-        selector: Selector | None = None,
+        interface: Interface | None = None,
     ) -> None:
         self._brain = brain
         self._tools = tools
         self._planner = planner
         self._runs = runs
         self._max_steps = max_steps
-        self._selector = selector
-        """Routes each step to a model. Optional so an orchestrator can still be
-        built with a brain alone - every test that predates Module 22 does, and
-        a run with no selector behaves exactly as it did before."""
+        self._interface = interface
+        """The one door. Optional so an orchestrator can still be built with a
+        brain alone - every test that predates Module 22 does, and a run without
+        one behaves exactly as it did before.
+
+        Module 22 gave this class a selector and used it for step execution
+        only, so drafting a plan and working a step - two calls in one class -
+        answered "which model" differently and nothing said why. Module 24 sends
+        both through here."""
 
     # -- starting ---------------------------------------------------------
 
@@ -118,10 +124,19 @@ class Orchestrator:
             return self._runs.start(goal, plan.id, trace=trace_id)
 
     def _draft(self, goal: str) -> str:
-        return self._brain.ask(
+        """Turn a goal into steps.
+
+        `REASONING`, stated rather than guessed: Module 12's rules send this to
+        the strongest model that fits, which is the opposite of where they send
+        the summarising that used to share its destination.
+        """
+        prompt = (
             f"Break this goal into a short numbered list of concrete steps, one "
             f"per line, no commentary: {goal}"
         )
+        if self._interface is None:
+            return self._brain.ask(prompt)
+        return self._interface.text(prompt, kind=TaskKind.REASONING)
 
     # -- working ----------------------------------------------------------
 
@@ -207,21 +222,33 @@ class Orchestrator:
         says so, and the router will not offer a model that cannot call them.
         Without a selector this is the plain call it always was.
         """
-        run_agent = lambda brain: agent.run(  # noqa: E731 - one expression, used twice
-            brain,
-            self._tools,
-            messages,
-            write_policy=WritePolicy.COLLECT,
-            select_for=selecting,
-        )
-        if self._selector is None:
-            return run_agent(self._brain)
+        if self._interface is None:
+            return agent.run(
+                self._brain,
+                self._tools,
+                messages,
+                write_policy=WritePolicy.COLLECT,
+                select_for=selecting,
+            )
 
-        outcome, selection = self._selector.call(
-            classify(selecting, use_tools=True), run_agent
+        answer = self._interface.answer(
+            Question(
+                prompt=messages[-1].content,
+                system=messages[0].content if messages[0].role == "system" else None,
+                use_tools=True,
+                write_policy=WritePolicy.COLLECT,
+                select_for=selecting,
+            )
         )
-        log.info("step ran on %s: %s", selection.brain.model, selection.reason)
-        return outcome
+        log.info("step ran on %s: %s", answer.completion.model, answer.selection.reason)
+        return agent.AgentOutcome(
+            completion=answer.completion,
+            messages=[],
+            executed=answer.executed,
+            pending=answer.pending,
+            proposals=answer.proposals,
+            stopped=answer.stopped,
+        )
 
     def _messages(self, plan: Plan, step: str) -> list[Message]:
         """What the model sees for one step: the goal, what is known, the step.

@@ -1,0 +1,291 @@
+"""The one door: everything that asks Kai something comes through here.
+
+Module 22 gave Kai a working router and connected it to two callers - the chat
+path and the orchestrator's steps - and said so. Five others were left asking
+whatever `Config.brain` named at startup: plan drafting in two places,
+conversation summarising, the diary, and the self-check.
+
+The orchestrator was the sharp version. It routed its steps and not its
+drafting, in one class, and nothing in the code said why.
+
+That mattered because Module 12's rules exist to make those come out
+differently. Summarising a conversation is `CLASSIFICATION` - short, structured,
+frequent, `prefer_small=True`, wanting the smallest model that answers. Drafting
+a plan is the opposite. Sending both to the one configured model was not a
+neutral default; it was the router being right and unconsulted.
+
+## What a caller states, and what it does not
+
+**A caller says what kind of work it is. It never says which model.** The caller
+is the only thing that knows it is summarising rather than reasoning; it is the
+last thing that should be choosing a model, which is Module 12's whole argument
+and the reason `Task` has a `kind` at all.
+
+## One way in, whatever it arrived as
+
+`POST /speech/transcribe` returned text and stopped. `POST /vision/describe`
+returned a description and stopped. Nothing carried either into a conversation,
+so a surface that wanted to talk to Kai by voice had to know the pipeline and
+stitch it together - and the one surface that exists implements four endpoints
+of ninety and cannot do voice at all.
+
+So audio and images arrive here, are turned into text by the modules that
+already do that, and then follow exactly the same path as typed words. This is
+not the voice pipeline: microphone, VAD and barge-in are Module 27, and
+perception is Module 28. This is the door they will both knock on.
+
+## What is deliberately not here
+
+The agent loop. Module 25 owns `INPUT -> ... -> RESPOND` and the two questions
+`docs/planner.md` and `docs/tools.md` leave open. This module moves callers onto
+one door and changes nothing behind it: the write policy, the confirmation
+tokens and the READ-only loop are exactly as they were, and no caller gains an
+ability it did not have.
+
+Specification: `specs/24-interface.md`
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from kai.backend import agent
+from kai.backend.routing import Selection, Selector, classify
+from kai.brain import Brain
+from kai.brain.messages import Completion, Message
+from kai.errors import SpeechUnavailableError, VisionUnsupportedError
+from kai.logging import get_logger
+from kai.router import Task, TaskKind
+from kai.tools import ToolManager
+
+log = get_logger(__name__)
+
+__all__ = ["Answer", "Interface", "Question"]
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """What a caller wants answered, in one shape whatever it arrived as.
+
+    Everything except `prompt` has a default, for the same reason `Task` does: a
+    caller that only wants a sentence summarised should not have to answer six
+    questions to be routed.
+    """
+
+    prompt: str
+
+    kind: TaskKind | None = None
+    """What sort of work this is. `None` means "decide from the text", which is
+    what a chat message wants and what an internal caller never wants - it knows
+    already, and guessing would be worse than being told."""
+
+    system: str | None = None
+    history: Sequence[Message] = ()
+    context: str | None = None
+    """The recalled block: memories, knowledge, unfinished work. Assembled by
+    `context.py`, kept separate here because it varies per question and must sit
+    behind everything stable. See `Brain.build_messages`."""
+
+    use_tools: bool = False
+
+    write_policy: agent.WritePolicy = agent.WritePolicy.STOP
+    """What the loop does when the model asks for something that changes state.
+
+    Carried here rather than left to the orchestrator so that a run's steps come
+    through the same door as everything else. `COLLECT` is deferral, not
+    permission - see `agent.py` - and nothing about the gate changes by being
+    reachable from here."""
+
+    select_for: str | None = None
+    """The text to choose tools against, when not the whole prompt. A run's step
+    wants its own description rather than the goal, because a plan that reads
+    files in one step and writes a summary in the next does not need the same
+    tools for both."""
+
+    def task(self) -> Task:
+        """The router's vocabulary for this question."""
+        if self.kind is None:
+            return classify(self.prompt, use_tools=self.use_tools)
+        return Task(kind=self.kind, needs_tools=self.use_tools)
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    """What came back, and enough to say why.
+
+    `selection` is not decoration. Until Module 24 only the chat route could say
+    which model answered and why; a summary or a diary entry came back with no
+    way to find out at all.
+    """
+
+    text: str
+    completion: Completion
+    selection: Selection
+    executed: list[dict[str, Any]] = field(default_factory=list)
+    pending: dict[str, Any] | None = None
+    stopped: str | None = None
+    proposals: list[Any] = field(default_factory=list)
+    """Writes recorded under `COLLECT`. None of them have run."""
+
+    @property
+    def route(self) -> dict[str, object]:
+        return self.selection.as_dict()
+
+
+class Interface:
+    """Assemble, route, run, and say what happened. Once, for every caller."""
+
+    def __init__(
+        self,
+        selector: Selector,
+        *,
+        tools: ToolManager | None = None,
+        speech: Any = None,
+        vision: Any = None,
+    ) -> None:
+        self._selector = selector
+        self._tools = tools
+        self._speech = speech
+        self._vision = vision
+
+    # -- asking ------------------------------------------------------------
+
+    def answer(self, question: Question) -> Answer:
+        """The whole path, once.
+
+        Everything model-dependent happens inside `attempt`, including fitting
+        the messages to a budget, so a fallback to another model re-fits to the
+        model that actually answers rather than reusing a message list sized for
+        the one that did not.
+        """
+        with_tools = (
+            question.use_tools and self._tools is not None and self._tools.enabled
+        )
+
+        def attempt(chosen: Brain) -> agent.AgentOutcome:
+            messages = self._messages(chosen, question)
+            if not with_tools:
+                # Wrapped rather than branched on afterwards: one return type
+                # means the caller has one shape to handle, and "no tools were
+                # offered" and "tools were offered and none were used" are
+                # already the same answer to the only question anybody asks.
+                return agent.AgentOutcome(
+                    completion=chosen.complete(messages), messages=list(messages)
+                )
+            assert self._tools is not None
+            return agent.run(
+                chosen,
+                self._tools,
+                _with_tool_preamble(messages),
+                write_policy=question.write_policy,
+                select_for=question.select_for,
+            )
+
+        outcome, selection = self._selector.call(question.task(), attempt)
+        return Answer(
+            text=outcome.completion.text,
+            completion=outcome.completion,
+            selection=selection,
+            executed=outcome.executed,
+            pending=outcome.pending,
+            stopped=outcome.stopped,
+            proposals=list(outcome.proposals),
+        )
+
+    def text(self, prompt: str, *, kind: TaskKind, system: str | None = None) -> str:
+        """Ask for a sentence back, routed by what sort of work it is.
+
+        The shape the internal callers had before this module, plus the one word
+        they were missing. `brain.ask(...)` said "answer this"; this says
+        "answer this, and it is a summary", which is the whole difference
+        between using the router and having one.
+        """
+        return self.answer(Question(prompt=prompt, kind=kind, system=system)).text
+
+    def stream(self, question: Question, *, on_select=None):
+        """The same door, delivered as it is generated.
+
+        Tools are deliberately not offered here. A streaming reply is text
+        arriving token by token; a tool call is a decision that has to complete
+        before anything can be said about it, which is why `POST /chat/stream`
+        has never run the agent loop either. Module 25 is where that changes, if
+        it changes.
+        """
+
+        def fragments(chosen: Brain):
+            return chosen.complete_stream(self._messages(chosen, question))
+
+        return self._selector.stream(question.task(), fragments, on_select=on_select)
+
+    @property
+    def default_system(self) -> str:
+        """The packaged system prompt. See `Selector.default_brain`."""
+        return self._selector.default_brain.system_prompt
+
+    def summariser(self, kind: TaskKind = TaskKind.CLASSIFICATION):
+        """A one-argument callable, for the several modules that take one.
+
+        `Memory` takes a distiller, `Planner` takes a drafter, `nightly` takes a
+        writer - each so that it never learns a brain exists. That arrangement
+        is right and this keeps it: what they receive is still an opaque
+        callable, it is simply a routed one now.
+        """
+        return lambda prompt: self.text(prompt, kind=kind)
+
+    # -- other ways in -----------------------------------------------------
+
+    def from_audio(self, audio: bytes, language: str | None = None) -> str:
+        """A recording, as words. Module 4 does the work.
+
+        Refuses clearly when nothing can listen. A deployment with no speech
+        backend is an ordinary deployment - the desktop has none - and it must
+        keep serving text rather than failing somewhere further down with a
+        message about a model.
+        """
+        if self._speech is None or not self._speech.available():
+            raise SpeechUnavailableError(
+                "no speech backend is configured, so audio cannot be understood; "
+                "send text instead"
+            )
+        return self._speech.transcribe(audio, language).text
+
+    def from_image(self, image: bytes, source: str = "") -> str:
+        """An image, as words. Module 8 does the work."""
+        if self._vision is None or not self._vision.available():
+            raise VisionUnsupportedError(
+                "no vision model is configured, so an image cannot be looked at; "
+                "describe it in text instead"
+            )
+        return self._vision.describe(self._vision.accept(image, source)).text
+
+    # -- internals ---------------------------------------------------------
+
+    def _messages(self, brain: Brain, question: Question) -> list[Message]:
+        # `system=None` is not "no system prompt" - `build_messages` falls back
+        # to the brain's own, which is what a caller that has no opinion wants.
+        return brain.build_messages(
+            question.prompt,
+            system=question.system,
+            history=question.history,
+            context=question.context,
+        )
+
+
+def _with_tool_preamble(messages: list[Message]) -> list[Message]:
+    """Tell the model that tool output is data.
+
+    A hint, not a control. The control is that the loop only runs READ tools -
+    see `kai/backend/agent.py`, which is where that is enforced and where it
+    stays.
+    """
+    if messages and messages[0].role == "system":
+        return [
+            Message(
+                role="system",
+                content=f"{messages[0].content}\n\n{agent.TOOL_PREAMBLE}",
+            ),
+            *messages[1:],
+        ]
+    return [Message(role="system", content=agent.TOOL_PREAMBLE), *messages]

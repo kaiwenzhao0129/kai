@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from kai.backend.deps import BrainDep, MemoryDep
+from kai.backend.deps import InterfaceDep, MemoryDep
 from kai.backend.schemas import (
     AddTurnRequest,
     ConversationResponse,
@@ -21,6 +21,7 @@ from kai.backend.schemas import (
     TurnResponse,
 )
 from kai.memory import Kind, Record
+from kai.router import TaskKind
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -143,17 +144,22 @@ def history(
     summary="Compress a conversation into a long-term memory",
 )
 def summarise(
-    request: SummariseRequest, memory: MemoryDep, brain: BrainDep
+    request: SummariseRequest, memory: MemoryDep, interface: InterfaceDep
 ) -> MemoryRecord:
-    """The backend composes brain and memory here.
+    """The backend composes the interface and memory here.
 
     Memory cannot import the brain (it would gain AI logic) and the brain
     cannot import memory (it would stop being stateless). Joining them is
-    exactly what this layer is for.
+    exactly what this layer is for - and since Module 24 the join goes through
+    the one door, so this is `CLASSIFICATION`: short, structured, frequent, and
+    wanting the smallest model that can do it rather than the largest one
+    configured.
     """
     record = memory.summarize(
         request.conversation_id,
-        lambda transcript: brain.ask(SUMMARY_PROMPT + transcript),
+        lambda transcript: interface.text(
+            SUMMARY_PROMPT + transcript, kind=TaskKind.CLASSIFICATION
+        ),
         subject=request.subject,
     )
     return _to_schema(record)
