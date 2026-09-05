@@ -254,6 +254,14 @@ class Selector:
         self._router = router
         self._brains = brains
 
+    @property
+    def default_brain(self) -> Brain:
+        """The configured brain, for a caller that must build a system prompt
+        before a model has been chosen. Reading it is not routing around the
+        selector - the chat route needs the packaged prompt as a fallback, and
+        that string is the same whichever model ends up answering."""
+        return self._brains.default
+
     def select(self, task: Task) -> Selection:
         """Choose a brain for this task. Never raises; falls back instead."""
         if self._router is None:

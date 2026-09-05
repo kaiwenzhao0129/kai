@@ -15,6 +15,7 @@ from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
 from kai.backend.device import Device
 from kai.backend.errors import install_handlers
+from kai.backend.interface import Interface
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import device as device_routes
 from kai.backend.routes import diary as diary_routes
@@ -255,6 +256,19 @@ def create_app(
         app.state.speech = runtime.own(
             "speech", speech, lambda: Speech.from_config(resolved_config), closer=None
         )
+        # Module 24. The one door: everything that asks Kai something comes
+        # through here, so there is one copy of assemble-route-run and one
+        # answer to "which model, and why". Built after speech and vision
+        # because audio and images are ways in, not separate endpoints.
+        app.state.interface = runtime.hold(
+            "interface",
+            Interface(
+                app.state.selector,
+                tools=app.state.tools,
+                speech=app.state.speech,
+                vision=app.state.vision,
+            ),
+        )
         app.state.diary = runtime.own(
             "diary", diary, lambda: Diary.from_config(resolved_config)
         )
@@ -335,6 +349,7 @@ def create_app(
                 memory=app.state.memory,
                 brain=app.state.brain,
                 personality=app.state.personality,
+                interface=app.state.interface,
             )
             if brain is None
             else None
