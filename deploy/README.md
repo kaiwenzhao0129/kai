@@ -174,6 +174,67 @@ Configuration comes from `~/kai/app/.env`, which `config.py` locates from its
 own path rather than the working directory. A setting duplicated into the unit
 would be a second place to change it and a first place to forget.
 
+## Backups
+
+`~/kai/data` holds the one thing GitHub does not carry: Kai's memory database.
+Everything else on this host can be rebuilt from a clone and a deploy.
+
+`kai-backup.sh` writes a timestamped, gzipped snapshot to `/srv/ai/backups`
+nightly at 03:30, keeping the newest 14.
+
+### Why not rsync
+
+The backend keeps `memory.db` open in WAL mode, roughly ten file descriptors at
+any moment. `cp` and `rsync` copy the `.db`, `-wal` and `-shm` files at three
+different instants, and the result restores as a corrupt database — usually
+without saying so. The script hands each database to SQLite's own backup API
+instead, which is built to snapshot a live writer, then runs
+`PRAGMA integrity_check` on the copy before archiving it. The `-wal` and `-shm`
+sidecars are skipped on purpose: they are already folded into that snapshot.
+
+### The same-filesystem guard
+
+The script refuses to run if the destination sits on the same filesystem as the
+data. `/srv/ai` is an ordinary directory on the root NVMe whenever the 1.8 TB
+disk is not mounted, so without this check a backup would run, report success,
+and file the copy on the disk it exists to survive the loss of.
+
+This is not hypothetical. `srv-ai.mount` was cleanly unmounted on 2026-08-30 at
+11:25 and stayed down for six days with nothing noticing. If a run fails with
+*"on the same filesystem"*, the disk is not mounted:
+
+```
+sudo systemctl start srv-ai.mount
+```
+
+### Installing
+
+```
+systemctl --user enable --now kai-backup.timer
+systemctl --user start kai-backup.service   # run once now
+journalctl --user -u kai-backup -n 20
+```
+
+The units are user units, and `Linger=yes` is set for `kaiwen`, so the timer
+runs when nobody is logged in. `ProtectSystem=strict` makes `/srv` read-only,
+which is why the service names `/srv/ai/backups` in `ReadWritePaths=`.
+
+### Restoring
+
+```
+tar -xzf /srv/ai/backups/kai-data-YYYYmmdd-HHMMSS.tar.gz -C /tmp/restore
+```
+
+Stop the backend before putting a database back, or it will be writing to the
+file you are replacing.
+
+### What this does not protect against
+
+Both disks are in this one machine. A backup on `/srv/ai` survives a lost NVMe,
+a bad migration, and a deleted file; it does not survive theft, fire, or a PSU
+that takes the drives with it. Off-machine replication is the obvious next step
+and is not built.
+
 ## What is deliberately not here
 
 `deploy.sh` still lives only on the host. It refuses to run against a dirty
