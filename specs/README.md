@@ -68,6 +68,7 @@ Prioritize long-term maintainability over quick solutions.
 | 20 | [Observability & Self-Evaluation](20-observability.md) | 13, 19 |
 | 21 | [Outbound Notification](21-outbound.md) | 17, 19, 20 |
 | 22 | [System Integration](22-integration.md) | 11, 12, 13, 16 |
+| 23 | [Kai Core Runtime](23-runtime.md) | 22 |
 
 Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
