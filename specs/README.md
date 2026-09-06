@@ -76,6 +76,7 @@ Prioritize long-term maintainability over quick solutions.
 | 28 | [Vision System](28-vision.md) | 8, 24 |
 | 29 | [Multi-Device Kai](29-multi-device.md) | 11, 12, 22 |
 | 30 | [Reliability / Recovery](30-reliability.md) | all |
+| 31 | [Kai v1 Release](31-release.md) | all |
 
 Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
