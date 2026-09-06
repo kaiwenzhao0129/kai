@@ -1,0 +1,327 @@
+"""What is waiting for you, and what Kai is doing.
+
+The reason this exists is the first section, not the other two. Kai stops before
+every write and asks, and `docs/planner.md` defends that on the grounds that
+somebody deciding needs to see all fourteen writes at once to notice the
+thirteenth is wrong. Until this page, that person could not see them: answering a
+batch meant reading `GET /runs/{id}`, finding proposal ids in JSON, and
+hand-writing a `POST`. A safety model that awkward is under steady pressure to be
+switched off, and the pressure comes from friction rather than from anybody
+disagreeing with it.
+
+Rendered with f-strings and `html.escape`, following `device_page.py` and
+`diary/page.py`: no template engine, because a template engine means template
+*files*, package data in `pyproject.toml`, and a second way for an install to be
+subtly broken. The same argument rules out a framework and a build step.
+
+## What is deliberately absent
+
+Memory, knowledge, diary entries and conversation transcripts. The diary cookie
+is allowed to render this page, and that widening is only defensible while what
+it exposes is *status and pending actions*. A console that also showed what Kai
+remembers would turn a deliberately tiny credential into a general-purpose read
+one, and the argument for scoping it would be gone.
+
+Specification: `specs/32-console.md`
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from html import escape
+from typing import Any
+
+STYLE = """
+:root {
+  color-scheme: light dark;
+  --bg: #fbfaf7;
+  --card: #ffffff;
+  --ink: #1e1c1a;
+  --muted: #6d675f;
+  --rule: #e2ddd4;
+  --waiting: #b5761f;
+  --ok: #2f7d63;
+  --bad: #a8402f;
+  --accent: #2c6ea8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16150f;
+    --card: #1f1e17;
+    --ink: #ece7dc;
+    --muted: #9a938a;
+    --rule: #322f26;
+    --card-shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 1.5rem 1rem 4rem;
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 54rem; margin: 0 auto; }
+h1 { font-size: 1.35rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
+h2 {
+  font-size: .8rem; text-transform: uppercase; letter-spacing: .09em;
+  color: var(--muted); margin: 2.25rem 0 .75rem; font-weight: 600;
+}
+.sub { color: var(--muted); margin: 0 0 .5rem; font-size: .9rem; }
+.card {
+  background: var(--card); border: 1px solid var(--rule);
+  border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: .85rem;
+}
+.card.waiting { border-left: 3px solid var(--waiting); }
+.goal { font-weight: 600; margin: 0 0 .1rem; }
+.meta { color: var(--muted); font-size: .85rem; margin: 0 0 .75rem; }
+ul.writes { list-style: none; margin: 0; padding: 0; }
+ul.writes li {
+  display: flex; gap: .65rem; align-items: flex-start;
+  padding: .55rem 0; border-top: 1px solid var(--rule);
+}
+ul.writes input { margin-top: .3rem; flex: none; width: 1rem; height: 1rem; }
+.tool {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .85rem;
+}
+.perm {
+  font-size: .7rem; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--bad); font-weight: 600; margin-left: .4rem;
+}
+.target { color: var(--muted); font-size: .85rem; }
+.conflict { color: var(--waiting); font-size: .82rem; }
+.actions { margin-top: .9rem; display: flex; gap: .5rem; align-items: center; }
+button {
+  font: inherit; font-weight: 600; padding: .45rem .9rem; border-radius: 7px;
+  border: 1px solid var(--rule); background: var(--card); color: var(--ink);
+  cursor: pointer;
+}
+button.go { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+.said { font-size: .87rem; color: var(--muted); margin-left: .3rem; }
+.rows {
+  display: grid; grid-template-columns: auto 1fr;
+  gap: .3rem 1rem; font-size: .9rem;
+}
+.rows dt { color: var(--muted); }
+.rows dd { margin: 0; }
+.pill {
+  display: inline-block; padding: .1rem .5rem; border-radius: 999px;
+  font-size: .75rem; font-weight: 600; border: 1px solid var(--rule);
+}
+.pill.bad { color: var(--bad); border-color: var(--bad); }
+.pill.ok { color: var(--ok); border-color: var(--ok); }
+.empty { color: var(--muted); font-style: italic; }
+.stopped {
+  background: var(--bad); color: #fff; padding: .8rem 1rem;
+  border-radius: 10px; margin-bottom: 1rem; font-weight: 600;
+}
+footer { color: var(--muted); font-size: .8rem; margin-top: 3rem; }
+label.token {
+  display: block; margin: .6rem 0 0; font-size: .85rem; color: var(--muted);
+}
+label.token input {
+  display: block; width: 100%; margin-top: .3rem; padding: .45rem .6rem;
+  border: 1px solid var(--rule); border-radius: 7px;
+  background: var(--bg); color: var(--ink); font: inherit;
+}
+"""
+
+# Kept small and readable on purpose. The page is server-rendered and this is the
+# only script on it: approving needs the token as a header, and a browser cannot
+# put a header on a form post. Everything else works with scripting off.
+SCRIPT = """
+const KEY = 'kai-token';
+function token() {
+  let t = sessionStorage.getItem(KEY);
+  if (!t) {
+    t = (document.getElementById('token') || {}).value || '';
+    if (t) sessionStorage.setItem(KEY, t);
+  }
+  return t;
+}
+document.addEventListener('submit', async (event) => {
+  const form = event.target;
+  if (!form.dataset.run) return;
+  event.preventDefault();
+  const said = form.querySelector('.said');
+  const t = token();
+  if (!t) { said.textContent = 'paste your token first'; return; }
+  const approved = [...form.querySelectorAll('input[name=proposal]:checked')]
+    .map((box) => Number(box.value));
+  said.textContent = 'sending...';
+  try {
+    const response = await fetch(`/runs/${form.dataset.run}/approve`, {
+      method: 'POST',
+      headers: {'content-type': 'application/json', 'authorization': 'Bearer ' + t},
+      body: JSON.stringify({approved}),
+    });
+    if (!response.ok) {
+      said.textContent = `refused (${response.status})`;
+      return;
+    }
+    const run = await response.json();
+    said.textContent = `answered - ${run.awaiting} still waiting`;
+    form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  } catch (error) {
+    said.textContent = 'could not reach Kai';
+  }
+});
+"""
+
+
+def _when(value: datetime | str | None) -> str:
+    if value is None:
+        return "never"
+    if isinstance(value, str):
+        return value
+    return value.strftime("%d %b %H:%M")
+
+
+def _writes(proposals: list[Any]) -> str:
+    """One queued write per row, with everything a person needs to judge it.
+
+    The summary is the manager's, not the model's: `tools.summarise` wrote it
+    from the real arguments, so it says what would actually happen rather than
+    what the model claimed it was doing.
+    """
+    rows = []
+    for p in proposals:
+        target = (
+            f'<div class="target">{escape(str(p.target))}</div>' if p.target else ""
+        )
+        conflict = (
+            f'<div class="conflict">also aimed at by '
+            f"{', '.join('#' + str(c) for c in p.conflicts_with)}</div>"
+            if p.conflicts_with
+            else ""
+        )
+        rows.append(
+            f'<li><input type="checkbox" name="proposal" value="{p.id}" '
+            f'id="p{p.id}">'
+            f'<div><label for="p{p.id}"><span class="tool">{escape(p.tool)}</span>'
+            f'<span class="perm">{escape(p.permission)}</span></label>'
+            f"<div>{escape(p.summary)}</div>{target}{conflict}</div></li>"
+        )
+    return f'<ul class="writes">{"".join(rows)}</ul>'
+
+
+def _waiting(runs: list[Any]) -> str:
+    if not runs:
+        return (
+            '<p class="empty">Nothing is waiting for you. Kai has not asked to '
+            "change anything.</p>"
+        )
+    cards = []
+    for run in runs:
+        queued = [p for p in run.proposals if p.state == "queued"]
+        cards.append(
+            f'<form class="card waiting" data-run="{run.id}">'
+            f'<p class="goal">{escape(run.goal)}</p>'
+            f'<p class="meta">run #{run.id} &middot; {len(queued)} change'
+            f"{'' if len(queued) == 1 else 's'} waiting</p>"
+            f"{_writes(queued)}"
+            f'<div class="actions">'
+            f'<button type="submit" class="go">Approve selected</button>'
+            f'<span class="said"></span></div></form>'
+        )
+    return "".join(cards)
+
+
+def _in_flight(runs: list[Any], plans: list[Any], activity: str) -> str:
+    rows = [f"<dt>device</dt><dd>{escape(activity)}</dd>"]
+    for run in runs:
+        rows.append(
+            f"<dt>run #{run.id}</dt><dd>{escape(run.goal)} "
+            f"&mdash; {len(run.steps)} step(s) done</dd>"
+        )
+    for plan in plans:
+        nxt = plan.next_step
+        if nxt is not None:
+            done, total = plan.progress
+            rows.append(
+                f"<dt>plan #{plan.id}</dt><dd>{escape(plan.goal)} &mdash; "
+                f"{done}/{total}, next: {escape(nxt.description)}</dd>"
+            )
+    if len(rows) == 1:
+        rows.append('<dt></dt><dd class="empty">nothing in progress</dd>')
+    return f'<dl class="rows">{"".join(rows)}</dl>'
+
+
+def _health(dash: Any) -> str:
+    checks = (
+        f'<span class="pill bad">{dash.checks_failing} failing</span>'
+        if dash.checks_failing
+        else '<span class="pill ok">all passing</span>'
+    )
+    failures = "".join(
+        f"<dt>{escape(f.name)}</dt><dd>{escape(f.observed)}</dd>" for f in dash.failures
+    )
+    nodes = (
+        ", ".join(
+            f"{escape(n.name)} {escape(n.status)}"
+            + (f" {n.latency_ms:.0f}ms" if n.latency_ms else "")
+            for n in dash.nodes
+        )
+        or "none"
+    )
+    return (
+        f'<dl class="rows">'
+        f"<dt>checks</dt><dd>{checks} "
+        f'<span class="target">last run {_when(dash.checks_last_run)}</span></dd>'
+        f"{failures}"
+        f"<dt>nodes</dt><dd>{nodes}</dd>"
+        f"<dt>calls</dt><dd>{dash.calls_last_minute} in the last minute, "
+        f"{dash.refusals_last_hour} refused in the last hour</dd>"
+        f"<dt>tools</dt><dd>{'enabled' if dash.tools_enabled else 'disabled'}</dd>"
+        f"<dt>environment</dt><dd>{escape(dash.environment)}</dd>"
+        f"</dl>"
+    )
+
+
+def render(
+    *,
+    dashboard: Any,
+    awaiting: list[Any],
+    running: list[Any],
+    plans: list[Any],
+    activity: str = "idle",
+    version: str = "",
+) -> str:
+    """The whole page.
+
+    Everything is passed in already read. This module composes nothing and
+    fetches nothing, so a store that is unavailable is the caller's problem to
+    degrade - which is what `routes/console.py` does, and why the page still
+    renders when half of Kai is unreachable.
+    """
+    stopped = (
+        f'<div class="stopped">Kai is stopped. '
+        f"{escape(dashboard.stop_reason or 'No reason given.')} "
+        f"Nothing will run until it is released.</div>"
+        if dashboard.stopped
+        else ""
+    )
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        "<title>Kai</title>"
+        f"<style>{STYLE}</style></head><body><main>"
+        "<h1>Kai</h1>"
+        f'<p class="sub">What is waiting for you, and what it is doing.</p>'
+        f"{stopped}"
+        "<h2>Waiting for you</h2>"
+        f"{_waiting(awaiting)}"
+        '<label class="token" for="token">Your token, to approve anything. '
+        "Held for this browser session only, never stored on the server."
+        '<input id="token" type="password" autocomplete="off" '
+        'placeholder="Bearer token"></label>'
+        "<h2>In flight</h2>"
+        f"{_in_flight(running, plans, activity)}"
+        "<h2>Health</h2>"
+        f"{_health(dashboard)}"
+        f"<footer>Kai {escape(version)} &middot; this page shows status and "
+        "pending actions only &mdash; never memories, knowledge or the diary."
+        "</footer>"
+        f"</main><script>{SCRIPT}</script></body></html>"
+    )

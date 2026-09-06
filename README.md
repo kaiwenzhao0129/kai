@@ -33,6 +33,11 @@ is a brochure:
   to: the only other machine is at a different site behind a 90 ms relay
   ([`docs/network.md`](docs/network.md)).
 
+**Where to look.** `GET /console` is the page a person opens: what Kai is
+waiting for you to approve, what it is working on, and whether anything is
+failing. Reading it accepts the diary cookie; approving a write needs the token
+itself, which the page asks for and keeps only for the browser session.
+
 Each of those claims has a test in
 [`tests/test_v1_release.py`](tests/test_v1_release.py), including the ones about
 what Kai cannot do - so the day a camera is plugged in, a test fails and this
