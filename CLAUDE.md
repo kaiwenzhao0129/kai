@@ -222,14 +222,20 @@ identify these by UUID and not by `sd?`:
 |---|---|---|---|---|
 | `nvme0n1p2` | 930 GB | — | `/` | 123 GB used, 746 GB free (15%) |
 | `nvme0n1p1` | 1 GB | — | `/boot/efi` | — |
-| `sdb` (OOS2000G) | 1.8 TB | `c6b3cf71` | `/srv/ai` in fstab | **not mounted** |
-| `sda` (HUS724030ALS641) | 2.7 TB | `f81ed801` | — | not mounted; Jellyfin's disk |
+| `sdb` (OOS2000G) | 1.8 TB | `c6b3cf71` | `/srv/ai` | **mounted**; Kai's disk, holds the backups |
+| `sda` (HUS724030ALS641) | 2.7 TB | `f81ed801` | `/srv/media` | **mounted**; Jellyfin's disk |
 
-**`/srv/ai` is not a mount point.** The fstab entry names UUID `c6b3cf71` (the
-1.8 TB disk) with `nofail`, and it is not mounting — `nofail` is doing its job of
-hiding that at boot. So `/srv/ai` is an ordinary directory on the root NVMe
-holding 40 KB: a leftover `models/` tree from before Ollama moved to
-`/var/lib/ollama-models`.
+**`/srv/ai` is a mount point again**, corrected 2026-09-05. This paragraph used
+to say it was not one, and that `nofail` was hiding a boot failure. Neither was
+true: the journal shows `srv-ai.mount` succeeding 30 seconds into the boot of
+2026-08-30 and being *cleanly unmounted* 31 minutes later, by hand. There was no
+fstab bug. It simply stayed down for six days because nothing remounted it, and
+nothing noticed.
+
+It now holds Kai's backups. The leftover `models/` tree that used to sit on the
+root NVMe underneath the mountpoint was copied onto the disk before remounting,
+so nothing is hidden behind it — the previous state is kept at
+`/srv/ai.premount-20260905`.
 
 **It was a trap, and it has been defused.** The host `.env` used to put
 `KAI_DATA_DIR` at `/srv/ai/kai` — inside a directory that a disk is configured to
@@ -273,10 +279,18 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
 
 ## Known open items
 
-- **`sdb` (2.7 TB) belongs to Jellyfin, not to Kai.** It is out of scope for this
-  project. Do not mount it, write to it, format it, or plan storage around it.
-  (It was reformatted in error on 2026-08-21 during a disk cleanup; see the PR
-  discussion. Treat it as Jellyfin's disk from here on.)
+- **`sda` (2.7 TB, UUID `f81ed801`, label `kai-bulk`) belongs to Jellyfin, not to
+  Kai.** Mounted at `/srv/media`. Out of scope: do not write to it, format it, or
+  plan storage around it. (It was reformatted in error on 2026-08-21 during a
+  disk cleanup; see the PR discussion.)
+
+  **This bullet used to name `sdb` and call it 2.7 TB**, which was wrong on both
+  counts and dangerous in a warning about what not to touch: `sdb` is the 1.8 TB
+  disk, it is *Kai's*, and since 2026-09-05 it is mounted at `/srv/ai` holding
+  the nightly backups. Anyone obeying the old wording would have avoided the
+  wrong disk and felt safe using Jellyfin's. Corrected 2026-09-05, and stated by
+  UUID because this file already warns two sections above that the device
+  letters swapped once and must not be trusted.
 - **The host is on Wi-Fi, not ethernet.** For an always-on runtime intended to
   serve models to other machines, this is a reliability and throughput question
   that has not been considered.
@@ -284,12 +298,18 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   on either bulk disk. This is now the intended arrangement, not an accident —
   the NVMe is the fast disk and models belong there. 746 GB free, so there is
   room. Revisit only if that runs short.
-- **Backups are explicitly declined** (owner decision, 2026-08-21). Git covers
-  code only; models, databases, secrets and runtime state are gitignored and
-  unprotected, and that is accepted. The consequence to be aware of: Kai's
-  long-term memory is the one thing that cannot be regenerated from GitHub, so
-  losing that disk means losing everything Kai has learned. Not a blocker — just
-  a known, chosen risk.
+- ~~**Backups are explicitly declined**~~ — **reversed 2026-09-05.** They exist.
+  `kai-backup.timer` runs nightly at 03:30 and writes a verified, gzipped
+  snapshot of `~/kai/data` to `/srv/ai/backups`, keeping the newest 14. See
+  [`deploy/README.md`](deploy/README.md) for why it uses SQLite's backup API
+  rather than `rsync`, and for the guard that refuses to run when the
+  destination shares a filesystem with the source.
+
+  What has *not* changed is the reasoning that made this worth doing: Kai's
+  long-term memory is the one thing that cannot be regenerated from GitHub. What
+  is still unprotected is everything outside `~/kai/data` — models, secrets,
+  and the working tree — and both disks are in this one machine, so a backup on
+  `/srv/ai` survives a lost NVMe and not a fire.
 - **Sunshine listens on all interfaces.** Given Tailscale is the access path,
   scoping it to `tailscale0` via ufw is the obvious hardening step.
 - ~~The gaming PC's network/API architecture remains uninspected.~~ —
@@ -298,8 +318,6 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   relay at 86-95 ms, and usually offline. Remote model execution is no longer
   gated; what remains true is that it is only sensible when nobody is waiting,
   and no remote node is configured on this host (`KAI_NODES` is unset).
-- **The host is on Wi-Fi, not ethernet.** Already noted above; repeated here
-  because it is the one unresolved property of an otherwise settled runtime.
 
 ### Resolved
 
