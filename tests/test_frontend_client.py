@@ -126,3 +126,133 @@ def test_history_is_sent() -> None:
     list(client.stream_chat("second", history=[Turn("user", "first")]))
     assert seen["payload"]["history"] == [{"role": "user", "content": "first"}]
     assert seen["payload"]["prompt"] == "second"
+
+
+# -- conversations, so a person can go back to one ---------------------------
+
+
+def test_it_lists_conversations_most_recent_first():
+    """The desktop client could start a conversation and never return to one:
+    nothing listed them, so "Kai remembers" was true of the server and invisible
+    in the only client anybody used."""
+    body = json.dumps(
+        [
+            {
+                "id": 7,
+                "title": "the move",
+                "started_at": "2026-09-05T10:00:00",
+                "turn_count": 12,
+            },
+            {
+                "id": 3,
+                "title": None,
+                "started_at": "2026-09-01T09:00:00",
+                "turn_count": 1,
+            },
+        ]
+    )
+    client = BackendClient(opener=_opener(body))
+
+    conversations = client.conversations()
+
+    assert [c.id for c in conversations] == [7, 3]
+    assert conversations[0].label() == "the move"
+
+
+def test_an_untitled_conversation_still_has_a_handle():
+    """ "12 turns - 2026-09-05" is a better handle than "conversation 7", and the
+    server does not invent titles."""
+    body = json.dumps(
+        [
+            {
+                "id": 3,
+                "title": None,
+                "started_at": "2026-09-05T09:00:00",
+                "turn_count": 12,
+            }
+        ]
+    )
+    client = BackendClient(opener=_opener(body))
+
+    assert client.conversations()[0].label() == "12 turns - 2026-09-05"
+
+
+def test_one_turn_reads_as_singular():
+    body = json.dumps(
+        [
+            {
+                "id": 3,
+                "title": None,
+                "started_at": "2026-09-05T09:00:00",
+                "turn_count": 1,
+            }
+        ]
+    )
+    client = BackendClient(opener=_opener(body))
+
+    assert "1 turn -" in client.conversations()[0].label()
+
+
+def test_it_reads_a_conversation_back():
+    body = json.dumps(
+        [
+            {"role": "user", "content": "hello"},
+            {"role": "assistant", "content": "hello yourself"},
+        ]
+    )
+    client = BackendClient(opener=_opener(body))
+
+    turns = client.history(7)
+
+    assert [(t.role, t.content) for t in turns] == [
+        ("user", "hello"),
+        ("assistant", "hello yourself"),
+    ]
+
+
+# -- the non-streaming path, which is the one that can use tools -------------
+
+
+def test_chat_reports_which_model_answered_and_what_was_degraded():
+    """Modules 22 and 30 made the backend say both, and the only client a person
+    used threw both away."""
+    body = json.dumps(
+        {
+            "text": "an answer",
+            "model": "qwen3:14b",
+            "route": {
+                "node": "local",
+                "reason": "nearest node that can serve",
+                "fell_back": False,
+            },
+            "degraded": ["memory"],
+            "recalled": 0,
+            "pending_tool": None,
+        }
+    )
+    client = BackendClient(opener=_opener(body))
+
+    answer = client.chat("hello")
+
+    assert answer.text == "an answer"
+    assert answer.model == "qwen3:14b"
+    assert "nearest node" in answer.route_reason
+    assert answer.degraded == ("memory",)
+
+
+def test_chat_surfaces_a_write_waiting_for_a_person():
+    """The reason a client needs the non-streaming path at all: `/chat/stream`
+    does not run the agent loop, so a tool call can only arrive this way."""
+    body = json.dumps(
+        {
+            "text": "",
+            "model": "qwen3:14b",
+            "stopped": "confirmation_required",
+            "pending_tool": {"tool": "write_file", "summary": "Run write_file..."},
+        }
+    )
+    client = BackendClient(opener=_opener(body))
+
+    answer = client.chat("tidy my notes", use_tools=True)
+
+    assert answer.pending_tool["tool"] == "write_file"

@@ -473,6 +473,40 @@ class Store:
             )
         ]
 
+    def list_conversations(self, limit: int) -> list[Conversation]:
+        """Conversations, most recently active first.
+
+        Ordered by the newest turn rather than by `started_at`, because "which
+        conversation was I in" means the one that was last spoken in, not the
+        one that happened to be opened first. A conversation with no turns
+        sorts by when it was started, so a freshly opened one appears at the top
+        where the person who just opened it expects it.
+        """
+        return [
+            Conversation(
+                id=row["id"],
+                title=row["title"],
+                started_at=_parse(row["started_at"]),
+                turn_count=row["turn_count"],
+            )
+            for row in self._query(
+                """
+                SELECT c.*,
+                       (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id)
+                           AS turn_count,
+                       COALESCE(
+                           (SELECT MAX(t.created_at) FROM turns t
+                            WHERE t.conversation_id = c.id),
+                           c.started_at
+                       ) AS last_active
+                FROM conversations c
+                ORDER BY last_active DESC, c.id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            )
+        ]
+
     def settled_conversations(self, before: datetime, limit: int) -> list[Conversation]:
         """Conversations that look finished and have never been distilled.
 

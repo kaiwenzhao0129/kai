@@ -85,6 +85,24 @@ def forget(memory_id: int, memory: MemoryDep) -> None:
 # -- conversations ------------------------------------------------------------
 
 
+@router.get(
+    "/conversations",
+    response_model=list[ConversationResponse],
+    summary="Recent conversations",
+)
+def list_conversations(memory: MemoryDep, limit: int = 20):
+    """Most recently active first, so "which one was I in" is the first row."""
+    return [
+        ConversationResponse(
+            id=c.id,
+            title=c.title,
+            started_at=c.started_at.isoformat(),
+            turn_count=c.turn_count,
+        )
+        for c in memory.conversations(limit=limit)
+    ]
+
+
 @router.post(
     "/conversations",
     response_model=ConversationResponse,

@@ -542,6 +542,15 @@ class Memory:
             raise MemoryNotFoundError(f"no conversation with id {conversation_id}")
         return self._store.turns(conversation_id, limit)
 
+    def conversations(self, *, limit: int = 20) -> list[Conversation]:
+        """Recent conversations, most recently active first.
+
+        Added for the desktop client, which could start a conversation and
+        never return to one: nothing listed them, so "remember" was true of the
+        server and invisible in the only client a person actually used.
+        """
+        return self._store.list_conversations(limit)
+
     def conversation(self, conversation_id: int) -> Conversation:
         conversation = self._store.get_conversation(conversation_id)
         if conversation is None:
