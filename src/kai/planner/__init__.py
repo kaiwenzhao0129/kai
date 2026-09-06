@@ -115,18 +115,22 @@ class Planner:
 
     # -- creating ---------------------------------------------------------
 
-    def create(self, goal: str, steps: list[str]) -> Plan:
+    def create(
+        self, goal: str, steps: list[str], conversation_id: int | None = None
+    ) -> Plan:
         goal = goal.strip()
         if len(goal) < MIN_GOAL_LENGTH:
             raise ValueError(f"goal is too short to plan: {goal!r}")
         cleaned = [step.strip() for step in steps if step.strip()][:MAX_STEPS]
         if not cleaned:
             raise ValueError("a plan needs at least one step")
-        plan_id = self._store.create_plan(goal, cleaned)
+        plan_id = self._store.create_plan(goal, cleaned, conversation_id)
         log.info("created plan #%s with %d steps", plan_id, len(cleaned))
         return self.get(plan_id)
 
-    def draft(self, goal: str, drafter: Drafter) -> Plan:
+    def draft(
+        self, goal: str, drafter: Drafter, conversation_id: int | None = None
+    ) -> Plan:
         """Create a plan whose steps a model proposed.
 
         The planner still decides what a plan is, how many steps are allowed,
@@ -137,7 +141,7 @@ class Planner:
         steps = parse_steps(drafter(goal))
         if not steps:
             raise ValueError("the drafter produced no usable steps")
-        return self.create(goal, steps)
+        return self.create(goal, steps, conversation_id)
 
     # -- reading ----------------------------------------------------------
 
@@ -148,9 +152,21 @@ class Planner:
         return plan
 
     def list(
-        self, *, status: PlanStatus | None = PlanStatus.ACTIVE, limit: int = 20
+        self,
+        *,
+        status: PlanStatus | None = PlanStatus.ACTIVE,
+        limit: int = 20,
+        conversation_id: int | None = None,
+        scoped: bool = False,
     ) -> builtins.list[Plan]:
-        return self._store.list_plans(status, limit)
+        """Plans, newest first.
+
+        `scoped` narrows to one conversation's work *plus* work belonging to no
+        conversation - see `Store.list_plans`. Off by default so that every
+        existing caller, and anything listing plans for a person to read, still
+        sees all of them.
+        """
+        return self._store.list_plans(status, limit, conversation_id, scoped)
 
     # -- advancing --------------------------------------------------------
 

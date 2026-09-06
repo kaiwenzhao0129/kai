@@ -213,7 +213,9 @@ class ContextBuilder:
 
     # -- the per-question block -------------------------------------------
 
-    def recall(self, prompt: str) -> tuple[str | None, int]:
+    def recall(
+        self, prompt: str, conversation_id: int | None = None
+    ) -> tuple[str | None, int]:
         """Memories, knowledge and unfinished work, as one block.
 
         Returns the block and how many memories it drew on. `None` when nothing
@@ -236,7 +238,7 @@ class ContextBuilder:
             if known:
                 blocks.append(f"{KNOWLEDGE_PREAMBLE}{known}")
 
-        working = self.working()
+        working = self.working(conversation_id)
         if working:
             blocks.append(f"{WORKING_PREAMBLE}{working}")
 
@@ -264,7 +266,7 @@ class ContextBuilder:
             for event in self._events.recent(minutes=minutes, limit=limit)
         )
 
-    def working(self) -> str:
+    def working(self, conversation_id: int | None = None) -> str:
         """What Kai is in the middle of.
 
         The gap this module was written for. A run can be sitting in
@@ -292,7 +294,19 @@ class ContextBuilder:
                 )
 
         if self._planner is not None:
-            for plan in self._planner.list(limit=5):
+            # This conversation's plans plus every plan belonging to no
+            # conversation. Not a strict filter: a plan from `POST /plans` or
+            # from a scheduled task belongs to nobody, and hiding it would make
+            # Kai forget something it is genuinely in the middle of - a worse
+            # failure than the one scoping fixes, and a silent one.
+            #
+            # What is withheld is another conversation's work, which is the only
+            # thing that was never relevant. Before Module 26 there was no
+            # column to ask about, so every conversation was told about every
+            # plan: ask about a birthday and Kai would mention the house move.
+            for plan in self._planner.list(
+                limit=5, conversation_id=conversation_id, scoped=True
+            ):
                 nxt = plan.next_step
                 if nxt is not None:
                     done, total = plan.progress

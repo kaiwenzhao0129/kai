@@ -47,6 +47,7 @@ Specification: `specs/24-interface.md`
 
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -62,7 +63,24 @@ from kai.tools import ToolManager
 
 log = get_logger(__name__)
 
-__all__ = ["Answer", "Interface", "Question"]
+__all__ = ["Answer", "Interface", "Question", "current_conversation"]
+
+current_conversation: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "kai_current_conversation", default=None
+)
+"""Which conversation the turn being answered belongs to.
+
+Ambient rather than an argument, and only because the alternative is worse. A
+tool receives exactly what the model wrote, which is right - the model must not
+be able to name a conversation it was not in. But `propose_plan` has to record
+which conversation it was asked in, and that is a fact about the request rather
+than about the call, so threading it through `agent.run` and `tools.execute`
+would put a request concept into two modules that correctly know nothing about
+requests.
+
+Set by `Interface.answer` for the duration of one turn and reset after, so
+nothing outside a turn can read a stale value.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +107,10 @@ class Question:
     behind everything stable. See `Brain.build_messages`."""
 
     use_tools: bool = False
+
+    conversation_id: int | None = None
+    """The conversation this turn belongs to, when it has one. Carried so that
+    long-running work started during the turn can be attributed to it."""
 
     write_policy: agent.WritePolicy = agent.WritePolicy.STOP
     """What the loop does when the model asks for something that changes state.
@@ -197,7 +219,13 @@ class Interface:
                 select_for=question.select_for,
             )
 
-        outcome, selection = self._selector.call(question.task(), attempt)
+        token = current_conversation.set(question.conversation_id)
+        try:
+            outcome, selection = self._selector.call(question.task(), attempt)
+        finally:
+            # Reset rather than set-to-None: this may be nested, and a turn that
+            # raised must not leave the next one holding its conversation.
+            current_conversation.reset(token)
         return Answer(
             text=outcome.completion.text,
             completion=outcome.completion,

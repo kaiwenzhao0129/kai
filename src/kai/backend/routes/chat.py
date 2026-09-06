@@ -110,7 +110,7 @@ def _assemble(
     # question, and anything that varies must sit behind everything stable or
     # it invalidates the server's KV cache every turn. See
     # Brain.build_messages().
-    context, recalled = builder.recall(request.prompt)
+    context, recalled = builder.recall(request.prompt, request.conversation_id)
     return _Assembled(
         history=history, context=context, recalled=recalled, want_mood=want_mood
     )
@@ -205,6 +205,7 @@ def chat(
                 history=assembled.history,
                 context=assembled.context,
                 use_tools=request.use_tools,
+                conversation_id=request.conversation_id,
             )
         )
     completion, selection = result.completion, result.selection
@@ -279,6 +280,7 @@ def _stream_events(
             system=_system_for(request, assembled, personality, interface),
             history=assembled.history,
             context=assembled.context,
+            conversation_id=request.conversation_id,
         )
         yield _sse("start", {"recalled": assembled.recalled})
         # Held across the whole generation, and released even if the client

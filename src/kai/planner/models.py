@@ -42,6 +42,14 @@ class Plan:
     updated_at: datetime
     steps: tuple[Step, ...] = field(default_factory=tuple)
 
+    conversation_id: int | None = None
+    """Which conversation this came from, when it came from one.
+
+    `None` for a plan made through `POST /plans`, by a scheduled task, or before
+    Module 26 existed. Those belong to nobody and are shown to everybody, which
+    is the honest reading of work Kai is in the middle of and cannot attribute.
+    """
+
     @property
     def next_step(self) -> Step | None:
         """The first step still to do. What "where was I?" actually means."""

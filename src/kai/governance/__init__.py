@@ -46,6 +46,7 @@ Specification: `specs/19-governance.md`
 
 from __future__ import annotations
 
+import contextvars
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -172,7 +173,15 @@ class Governor:
         the audit log is the one outcome this module exists to make impossible.
         """
         started = time.monotonic()
-        future = self._pool.submit(work)
+        # Run the tool in a *copy* of the caller's context, not a bare thread.
+        #
+        # A worker thread starts with an empty `contextvars` context, so
+        # anything ambient to the request - the current trace, and since Module
+        # 26 the conversation a plan should be attributed to - silently reverts
+        # to its default the moment execution crosses this boundary. Silently is
+        # the problem: the tool still runs, still succeeds, and records the
+        # wrong thing.
+        future = self._pool.submit(contextvars.copy_context().run, work)
         try:
             result = future.result(timeout=self._limits.timeout_seconds)
         except FutureTimeout:
