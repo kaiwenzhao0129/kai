@@ -17,6 +17,9 @@ from kai.skills.loader import load
 from kai.skills.manifest import discover, read
 from kai.tools import Permission
 
+REPO = Path(__file__).resolve().parents[1]
+"""The repository root, found from this file rather than the working directory."""
+
 MANIFEST = """
 name = "{name}"
 version = "1.0"
@@ -320,7 +323,7 @@ def test_settings_reach_the_skill(tmp_path):
 
 def test_the_bundled_media_skill_is_valid():
     """It ships in the repository, so a broken one is a broken example."""
-    manifest = read(Path("skills/media"))
+    manifest = read(REPO / "skills/media")
     assert manifest.name == "media"
     assert manifest.max_permission is Permission.READ
     assert manifest.missing_settings({}) == ("library",)
@@ -336,7 +339,7 @@ def test_the_bundled_media_skill_works(tmp_path):
     ):
         (library / "Movies" / name).write_text("x")
 
-    loaded = load(read(Path("skills/media")), {"library": str(library)})
+    loaded = load(read(REPO / "skills/media"), {"library": str(library)})
     search, duplicates = loaded.tools
 
     assert all(t.permission is Permission.READ for t in loaded.tools)

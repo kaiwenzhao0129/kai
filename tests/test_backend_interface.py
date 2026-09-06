@@ -21,6 +21,12 @@ from kai.brain.adapters.echo import EchoAdapter
 from kai.errors import SpeechUnavailableError, VisionUnsupportedError
 from kai.router import TaskKind
 
+REPO = pathlib.Path(__file__).resolve().parents[1]
+"""The repository root, found from this file rather than from the working
+directory. A suite that only passes when pytest is invoked from one place is a
+weaker guarantee than it looks - and the failure is confusing, because the test
+that breaks is about source code rather than about paths."""
+
 
 @pytest.fixture
 def interface(config) -> Interface:
@@ -198,7 +204,7 @@ def test_the_self_check_still_asks_the_configured_brain():
     model, which would make a green check mean something else entirely - and the
     check would then be unable to fail for the one reason it was written for.
     """
-    source = pathlib.Path("src/kai/observability/checks.py").read_text()
+    source = (REPO / "src/kai/observability/checks.py").read_text()
     assert "brain.ask(" in source
     assert "interface" not in source.lower()
 
@@ -224,8 +230,8 @@ def test_no_new_unrouted_caller_appears():
         "src/kai/backend/nightly.py",
     }
     offenders = set()
-    for path in sorted(pathlib.Path("src/kai").rglob("*.py")):
-        posix = path.as_posix()
+    for path in sorted((REPO / "src/kai").rglob("*.py")):
+        posix = path.relative_to(REPO).as_posix()
         if posix in allowed or posix.startswith("src/kai/brain/"):
             continue
         for node in ast.walk(ast.parse(path.read_text())):

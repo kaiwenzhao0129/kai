@@ -48,7 +48,7 @@ def test_health_never_raises() -> None:
 def test_status_parsed() -> None:
     body = json.dumps(
         {
-            "version": "0.1.0",
+            "version": "1.0.0",
             "environment": "production",
             "brain_provider": "ollama",
             "brain_model": "qwen3:14b",
