@@ -68,10 +68,22 @@ COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 browser, which on a phone is constantly - and a login the user has to repeat
 daily is a login they will work around."""
 
-COOKIE_PATHS = frozenset({"/diary"})
-"""Exactly the page. Not `/diary/entries`: the page is server-rendered and
-fetches nothing, so the JSON endpoints have no browser to serve and no reason
-to accept the weaker credential."""
+COOKIE_PATHS = frozenset({"/diary", "/console"})
+"""Exactly the pages. Not `/diary/entries` and not `/runs`: both are
+server-rendered and fetch nothing on load, so the JSON endpoints have no browser
+to serve and no reason to accept the weaker credential.
+
+`/console` was added by Module 32, and it is a real widening stated as one: a
+stolen cookie can now *see* what Kai is doing and what it is asking to change.
+It still cannot approve any of it, because `SAFE_METHODS` keeps the cookie to
+`GET` and `HEAD`, and approving is a `POST` to `/runs/{id}/approve` - a path the
+cookie does not cover, under a method it does not allow. The console asks for
+the token itself to do that, and keeps it for the browser session only.
+
+The bound that makes the widening defensible is what the console renders:
+status and pending actions, never memories, knowledge, the diary or a
+transcript. A console that showed those would turn this deliberately small
+credential into a general-purpose read one."""
 
 SAFE_METHODS = frozenset({"GET", "HEAD"})
 
