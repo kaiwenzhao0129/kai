@@ -283,3 +283,44 @@ def test_the_router_can_name_a_runtime_the_brain_cannot_speak():
     routable = {runtime.value for runtime in Runtime}
     speakable = set(PROVIDERS)
     assert routable - speakable == {"lm-studio"}
+
+
+# -- a vision model is not a chat model --------------------------------------
+
+VL = _model("qwen2.5vl:7b", "vision", "completion", context=128000)
+
+
+def test_chat_does_not_go_to_a_vision_model():
+    """The live regression this test exists for, on 2026-09-06.
+
+    `qwen2.5vl:7b` and `qwen3:14b` tied on preference - neither name matches a
+    preferred or avoided fragment - so the tiebreak decided, and the tiebreak is
+    context. The vision model reports 128k against 41k, so it won every ordinary
+    chat question. Loading it evicted the chat model from a 12 GB card, ran at
+    100% CPU, and took the Ollama container down with it.
+    """
+    router = Router(_registry(venus=(10.0, [QWEN, VL])))
+
+    assert router.route(TaskKind.CHAT).model.name == "qwen3:14b"
+
+
+def test_reasoning_and_coding_avoid_it_too():
+    router = Router(_registry(venus=(10.0, [QWEN, VL])))
+
+    assert router.route(TaskKind.REASONING).model.name == "qwen3:14b"
+    assert router.route(TaskKind.CODING).model.name == "qwen3:14b"
+
+
+def test_a_vision_model_is_still_used_when_it_is_all_there_is():
+    """Soft, not a hard filter. A vision model can hold a conversation, and a
+    deployment that has only one should still get an answer."""
+    router = Router(_registry(venus=(10.0, [VL])))
+
+    assert router.route(TaskKind.CHAT).model.name == "qwen2.5vl:7b"
+
+
+def test_vision_work_still_goes_to_the_vision_model():
+    """The avoidance must not have broken the thing it is named after."""
+    router = Router(_registry(venus=(10.0, [QWEN, VL])))
+
+    assert router.route(TaskKind.VISION).model.name == "qwen2.5vl:7b"
