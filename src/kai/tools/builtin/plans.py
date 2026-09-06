@@ -83,7 +83,12 @@ class ProposePlan:
         if not goal:
             raise ToolInputError("propose_plan needs a goal to plan for")
 
-        plan = self._planner.draft(goal, self._drafter)
+        # Which conversation asked, when one did. Read from the ambient turn
+        # rather than taken as an argument: the model must not be able to name a
+        # conversation it was not in, and this is a fact about the request.
+        from kai.backend.interface import current_conversation
+
+        plan = self._planner.draft(goal, self._drafter, current_conversation.get())
         steps = [step.description for step in plan.steps]
         log.info("proposed plan #%s for %r in %d steps", plan.id, goal, len(steps))
 
@@ -101,7 +106,12 @@ class ProposePlan:
                 f"stored for the user to approve. Show them the steps and ask "
                 f"whether to start it.\n\n{numbered}"
             ),
-            data={"plan_id": plan.id, "goal": plan.goal, "steps": steps},
+            data={
+                "plan_id": plan.id,
+                "goal": plan.goal,
+                "steps": steps,
+                "conversation_id": plan.conversation_id,
+            },
         )
 
 

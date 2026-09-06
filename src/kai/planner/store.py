@@ -17,16 +17,34 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from kai.errors import PlannerError
+from kai.logging import get_logger
 from kai.planner.models import Plan, PlanStatus, Step, StepStatus
+
+log = get_logger(__name__)
+
+INDEXES = """
+-- Applied after `_migrate`, not inside SCHEMA. An index over a column that a
+-- migration is about to add cannot be created before it exists, and SCHEMA runs
+-- first - which is exactly the failure this ordering avoids.
+--
+-- Nullable and no foreign key: most plans have no conversation, and one made by
+-- a scheduled task at three in the morning never will. A reference would also
+-- tie a plan's lifetime to a conversation's, which is backwards - the plan is
+-- the thing with the longer life.
+CREATE INDEX IF NOT EXISTS plans_conversation
+    ON plans (conversation_id, updated_at DESC);
+"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plans (
-    id         INTEGER PRIMARY KEY,
-    goal       TEXT NOT NULL,
-    status     TEXT NOT NULL DEFAULT 'active',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    id              INTEGER PRIMARY KEY,
+    goal            TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'active',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    conversation_id INTEGER
 );
+
 
 CREATE TABLE IF NOT EXISTS plan_steps (
     id          INTEGER PRIMARY KEY,
@@ -62,7 +80,25 @@ class Store:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA journal_mode = WAL")
             self._connection.executescript(SCHEMA)
+            self._migrate()
+            self._connection.executescript(INDEXES)
             self._connection.commit()
+
+    def _migrate(self) -> None:
+        """Add `plans.conversation_id` to a database that predates Module 26.
+
+        Same shape as `audit_log.trace`: look, add, log. Old plans read back
+        with `None`, which is the truthful answer - they were made before
+        anything recorded where they came from, and guessing would be worse.
+        """
+        columns = {
+            row["name"] for row in self._connection.execute("PRAGMA table_info(plans)")
+        }
+        if "conversation_id" not in columns:
+            log.info("adding plans.conversation_id to an existing database")
+            self._connection.execute(
+                "ALTER TABLE plans ADD COLUMN conversation_id INTEGER"
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -85,14 +121,17 @@ class Store:
             except sqlite3.Error as exc:
                 raise PlannerError(str(exc)) from exc
 
-    def create_plan(self, goal: str, steps: list[str]) -> int:
+    def create_plan(
+        self, goal: str, steps: list[str], conversation_id: int | None = None
+    ) -> int:
         now = _now()
         with self._write() as connection:
             plan_id = int(
                 connection.execute(
-                    "INSERT INTO plans (goal, status, created_at, updated_at)"
-                    " VALUES (?, 'active', ?, ?) RETURNING id",
-                    (goal, now, now),
+                    "INSERT INTO plans"
+                    " (goal, status, created_at, updated_at, conversation_id)"
+                    " VALUES (?, 'active', ?, ?, ?) RETURNING id",
+                    (goal, now, now, conversation_id),
                 ).fetchone()["id"]
             )
             connection.executemany(
@@ -112,12 +151,32 @@ class Store:
             return None
         return self._assemble(rows[0])
 
-    def list_plans(self, status: PlanStatus | None, limit: int) -> list[Plan]:
+    def list_plans(
+        self,
+        status: PlanStatus | None,
+        limit: int,
+        conversation_id: int | None = None,
+        scoped: bool = False,
+    ) -> list[Plan]:
+        """Plans, newest first.
+
+        `scoped` asks for one conversation's work *plus* work belonging to no
+        conversation. Not a strict filter: a plan from `POST /plans` or from a
+        scheduled task has no conversation, and hiding it would make Kai forget
+        things it is genuinely in the middle of - a worse failure than the one
+        scoping exists to fix, and a silent one.
+        """
         sql = "SELECT * FROM plans"
+        where: list[str] = []
         params: list = []
         if status is not None:
-            sql += " WHERE status = ?"
+            where.append("status = ?")
             params.append(status.value)
+        if scoped:
+            where.append("(conversation_id IS NULL OR conversation_id = ?)")
+            params.append(conversation_id)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY updated_at DESC LIMIT ?"
         params.append(limit)
         return [self._assemble(row) for row in self._query(sql, tuple(params))]
@@ -130,6 +189,7 @@ class Store:
         return Plan(
             id=row["id"],
             goal=row["goal"],
+            conversation_id=row["conversation_id"],
             status=PlanStatus(row["status"]),
             created_at=_parse(row["created_at"]),
             updated_at=_parse(row["updated_at"]),

@@ -12,12 +12,25 @@ A `ContextVar` carries it out of band instead. Set it once at the boundary - a
 request arriving, a run starting - and anything underneath can read it without
 having been told.
 
-## The one place it does not follow
+## Threads, and what changed in Module 26
 
-`ContextVar` values do not propagate into `ThreadPoolExecutor` workers. The
-governor runs tools in a pool, so a trace read *inside* a worker would come back
-empty. That is why `Governor.run` reads the trace in the calling thread, before
-submitting. Anything else running work in a thread must do the same.
+`ContextVar` values do not propagate into a bare `ThreadPoolExecutor` worker: a
+new thread starts with an empty context, so a trace read *inside* one used to
+come back empty. `Governor.run` worked around that by reading the trace in the
+calling thread before submitting.
+
+Since Module 26 the governor submits `contextvars.copy_context().run(work)`
+instead, so the caller's context - the trace, and the conversation a plan is
+attributed to - does follow the tool into its worker. The workaround in
+`Governor.run` is kept anyway: reading the trace before submitting is still
+correct, costs nothing, and does not depend on a caller remembering to copy.
+
+The general rule stands for anything *else* that runs work in a thread: copy the
+context, or read what you need before you submit. A value that silently reverts
+to its default across a thread boundary is the worst kind of bug, because the
+work still succeeds and simply records the wrong thing - which is exactly how
+this was found, by a test that asserted a plan knew which conversation it came
+from.
 
 Asyncio tasks do inherit it, which is what makes the FastAPI middleware work.
 """
