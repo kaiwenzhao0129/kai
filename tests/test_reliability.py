@@ -78,37 +78,28 @@ def client_for(config, adapter, personality, planner, diary):
 # -- the model, and everything that looks like the model ---------------------
 
 
-def test_the_model_going_offline_is_503(config, personality, planner, diary):
+def test_the_model_going_offline_is_503(client_for, adapter):
     """The network disappearing and the GPU going away both arrive here: the
     adapter cannot reach a model, and there is no answer to give."""
-    from tests.conftest import FakeAdapter
-
-    adapter = FakeAdapter(raises=AdapterUnavailableError("connection refused"))
-    app = _app(config, adapter, Memory.in_memory(), personality, planner, diary)
-    with TestClient(app, raise_server_exceptions=False) as client:
+    adapter.raises = AdapterUnavailableError("connection refused")
+    with client_for() as client:
         response = client.post("/chat", json={"prompt": "hello"})
 
     assert response.status_code == 503
     assert "connection refused" in response.json()["detail"]
 
 
-def test_the_model_timing_out_is_504(config, personality, planner, diary):
-    from tests.conftest import FakeAdapter
-
-    adapter = FakeAdapter(raises=BrainTimeoutError("no answer in 120s"))
-    app = _app(config, adapter, Memory.in_memory(), personality, planner, diary)
-    with TestClient(app, raise_server_exceptions=False) as client:
+def test_the_model_timing_out_is_504(client_for, adapter):
+    adapter.raises = BrainTimeoutError("no answer in 120s")
+    with client_for() as client:
         assert client.post("/chat", json={"prompt": "hi"}).status_code == 504
 
 
-def test_a_stream_that_dies_reports_an_error_frame(config, personality, planner, diary):
+def test_a_stream_that_dies_reports_an_error_frame(client_for, adapter):
     """Not an HTTP status: by the time generation starts the status line has
     already been sent, which `chat.py` is explicit about."""
-    from tests.conftest import FakeAdapter
-
-    adapter = FakeAdapter(raises=AdapterUnavailableError("gone"))
-    app = _app(config, adapter, Memory.in_memory(), personality, planner, diary)
-    with TestClient(app, raise_server_exceptions=False) as client:
+    adapter.raises = AdapterUnavailableError("gone")
+    with client_for() as client:
         response = client.post("/chat/stream", json={"prompt": "hi"})
 
     assert response.status_code == 200
