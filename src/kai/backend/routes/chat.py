@@ -36,7 +36,7 @@ from kai.backend.interface import Interface, Question
 from kai.backend.routing import Selection
 from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain.messages import Message
-from kai.errors import KaiError, SpeechError
+from kai.errors import KaiError, MemoryNotFoundError, SpeechError
 from kai.knowledge import Knowledge
 from kai.logging import get_logger
 from kai.memory import Memory
@@ -70,6 +70,12 @@ class _Assembled:
     context: str | None
     recalled: int
     want_mood: bool
+    degraded: tuple[str, ...] = ()
+    """Context sources that could not be read this turn.
+
+    Reported rather than silent, for the same reason `withheld` names tools that
+    were not offered: an answer quietly missing its memory looks exactly like an
+    answer from a system with nothing to remember."""
 
 
 def _assemble(
@@ -88,17 +94,27 @@ def _assemble(
     the part that is genuinely about an HTTP request - reconciling
     `conversation_id` against a client-supplied history.
     """
+    read_failures: list[str] = []
     if request.conversation_id is not None:
         if request.history:
             raise ValueError(
                 "send either conversation_id or history, not both - with a "
                 "conversation_id the server owns the history"
             )
-        history = [
-            Message(role=turn.role, content=turn.content)  # type: ignore[arg-type]
-            for turn in memory.history(request.conversation_id, limit=HISTORY_TURNS)
-            if turn.role in ("user", "assistant", "system")
-        ]
+        history = context_builder._best_effort(
+            "history",
+            lambda: [
+                Message(role=turn.role, content=turn.content)  # type: ignore[arg-type]
+                for turn in memory.history(request.conversation_id, limit=HISTORY_TURNS)
+                if turn.role in ("user", "assistant", "system")
+            ],
+            read_failures,
+            [],
+            # A conversation that does not exist is the caller's mistake, and it
+            # must stay a 404. Degrading it would turn a mistyped id into a
+            # confident answer with no history and no complaint.
+            reraise=(MemoryNotFoundError,),
+        )
     else:
         history = [Message(role=t.role, content=t.content) for t in request.history]
 
@@ -113,9 +129,15 @@ def _assemble(
     # question, and anything that varies must sit behind everything stable or
     # it invalidates the server's KV cache every turn. See
     # Brain.build_messages().
-    context, recalled = builder.recall(request.prompt, request.conversation_id)
+    context, recalled, degraded = builder.recall(
+        request.prompt, request.conversation_id
+    )
     return _Assembled(
-        history=history, context=context, recalled=recalled, want_mood=want_mood
+        history=history,
+        context=context,
+        recalled=recalled,
+        want_mood=want_mood,
+        degraded=tuple(read_failures) + degraded,
     )
 
 
@@ -146,12 +168,23 @@ def _system_for(
     return system
 
 
-def _record(memory: Memory, request: ChatRequest, answer: str) -> None:
-    """Persist the exchange, if this belongs to a conversation."""
+def _record(memory: Memory, request: ChatRequest, answer: str) -> list[str]:
+    """Persist the exchange, if this belongs to a conversation.
+
+    Returns what could not be written. The answer has already been generated and
+    paid for by the time this runs, so throwing it away because it could not be
+    saved leaves nobody better off - the person loses both the answer and the
+    record of it, rather than just the record.
+    """
     if request.conversation_id is None or not answer:
-        return
-    memory.add_turn(request.conversation_id, "user", request.prompt)
-    memory.add_turn(request.conversation_id, "assistant", answer)
+        return []
+    try:
+        memory.add_turn(request.conversation_id, "user", request.prompt)
+        memory.add_turn(request.conversation_id, "assistant", answer)
+    except Exception:  # noqa: BLE001 - see the docstring
+        log.exception("could not record the exchange; returning the answer anyway")
+        return ["recording"]
+    return []
 
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -272,8 +305,9 @@ def _answer(
 
     # A turn that stopped for confirmation is not an answer, so it is not
     # recorded as one.
+    write_failures: list[str] = []
     if pending is None:
-        _record(memory, request, answer)
+        write_failures = _record(memory, request, answer)
 
     return ChatResponse(
         text=answer,
@@ -289,6 +323,7 @@ def _answer(
         stopped=stopped,
         route=selection.as_dict(),
         proposed_plan=result.proposed_plan,
+        degraded=[*assembled.degraded, *write_failures],
     )
 
 
@@ -562,7 +597,7 @@ def _stream_events(
 
     # Only record a completed exchange. A stream that failed or was abandoned
     # should not leave a half-answer in memory presented as fact.
-    _record(memory, request, "".join(collected))
+    _record(memory, request, "".join(collected))  # degradation is logged
     answered = chosen[-1] if chosen else None
     yield _sse(
         "done",

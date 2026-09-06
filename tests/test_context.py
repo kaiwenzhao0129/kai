@@ -38,7 +38,7 @@ REGISTRY = [
 
 def test_a_builder_with_nothing_wired_still_works():
     """Every source is optional; assembly must not require any of them."""
-    context, recalled = ContextBuilder().recall("hello")
+    context, recalled, _ = ContextBuilder().recall("hello")
     assert context is None
     assert recalled == 0
 
@@ -53,7 +53,7 @@ def test_memory_and_knowledge_are_labelled_separately(memory):
     knowledge.add("Venus", Kind.MACHINE)
     knowledge.relate("Venus", "runs", "Ollama")
 
-    context, recalled = ContextBuilder(memory=memory, knowledge=knowledge).recall(
+    context, recalled, _ = ContextBuilder(memory=memory, knowledge=knowledge).recall(
         "tell me about venus"
     )
 
@@ -102,7 +102,7 @@ def test_a_run_waiting_on_a_person_is_surfaced():
 
 def test_working_memory_reaches_the_context_block(planner):
     planner.create("prepare for the move", ["book a van"])
-    context, _ = ContextBuilder(planner=planner).recall("what were we doing?")
+    context, _, _ = ContextBuilder(planner=planner).recall("what were we doing?")
     assert WORKING_PREAMBLE.strip() in context
     assert "prepare for the move" in context
 
