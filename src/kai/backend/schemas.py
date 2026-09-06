@@ -68,6 +68,14 @@ class ChatResponse(BaseModel):
     duration_s: float | None = None
     tokens_per_second: float | None = None
 
+    heard: dict[str, object] | None = None
+    """What Kai heard, when the turn arrived as audio.
+
+    Not a convenience. A mis-heard word produces a confident answer to a
+    question nobody asked, and without this a person cannot tell whether Kai
+    misunderstood them or is simply wrong - one is fixed by repeating yourself
+    and the other is not."""
+
     proposed_plan: dict[str, object] | None = None
     """A plan Kai drafted for a request that needs several steps, and did not
     start. Plan id, goal and steps, so a client can show them and offer to run
