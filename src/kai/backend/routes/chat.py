@@ -12,7 +12,7 @@ import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from fastapi import APIRouter
+from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import StreamingResponse
 
 from kai.backend import context as context_builder
@@ -35,11 +35,12 @@ from kai.backend.interface import Interface, Question
 from kai.backend.routing import Selection
 from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain.messages import Message
-from kai.errors import KaiError
+from kai.errors import KaiError, SpeechError
 from kai.knowledge import Knowledge
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
+from kai.speech import MAX_AUDIO_BYTES
 
 log = get_logger(__name__)
 
@@ -184,6 +185,41 @@ def chat(
     `history` instead and the client owns it, which is what a caller with no
     conversation does.
     """
+    return _answer(
+        request,
+        interface,
+        memory,
+        tools,
+        personality,
+        device,
+        config,
+        knowledge,
+        runs,
+        planner,
+        events,
+    )
+
+
+def _answer(
+    request: ChatRequest,
+    interface: Interface,
+    memory: Memory,
+    tools,
+    personality: Personality | None,
+    device: Device,
+    config,
+    knowledge,
+    runs,
+    planner,
+    events,
+) -> ChatResponse:
+    """One turn, from an assembled request to a reply.
+
+    Extracted so that a turn arriving as audio is the *same* turn, rather than a
+    second implementation that will drift. `/chat/voice` transcribes and calls
+    this; everything after the words exist is identical, which is the whole
+    claim Module 24 made and Module 27 finally makes reachable.
+    """
     assembled = _assemble(
         request,
         memory,
@@ -238,6 +274,97 @@ def chat(
         stopped=stopped,
         route=selection.as_dict(),
         proposed_plan=result.proposed_plan,
+    )
+
+
+@router.post(
+    "/voice",
+    response_model=ChatResponse,
+    summary="Say something, get an answer",
+    responses={
+        501: {"description": "Speech support is not installed on this host"},
+        422: {"description": "The audio was missing, too large, or unreadable"},
+        502: {"description": "The model backend failed"},
+        503: {"description": "The model backend is unreachable"},
+    },
+)
+async def chat_voice(
+    interface: InterfaceDep,
+    memory: MemoryDep,
+    tools: ToolsDep,
+    personality: PersonalityDep,
+    device: DeviceDep,
+    config: ConfigDep,
+    knowledge: KnowledgeDep,
+    runs: RunsDep,
+    planner: PlannerDep,
+    events: EventsDep,
+    audio: UploadFile = File(..., description="wav, mp3, ogg, webm, flac"),
+    language: str | None = Form(default=None),
+    conversation_id: int | None = Form(default=None),
+    use_tools: bool = Form(default=False),
+    recall: bool = Form(default=True),
+) -> ChatResponse:
+    """One round trip: a recording in, an answer out.
+
+    Before this, a voice device had to `POST /speech/transcribe` and then
+    `POST /chat` - the stitching Module 24 set out to remove and left in place,
+    because it built the capability and exposed it nowhere.
+
+    **No audio comes back.** Speaking runs on whichever device owns the speaker,
+    which for the Raspberry Pi companion is Piper, on the Pi, so playback starts
+    without a network round trip. Module 4 decided that and `device.py` depends
+    on it: the device owns the `speaking` activity because it owns the speaker.
+
+    The reply carries `heard`, so the device can show what was understood.
+    """
+    data = await audio.read()
+    if len(data) > MAX_AUDIO_BYTES:
+        # The same limit as `/speech/transcribe`, imported rather than repeated:
+        # two limits that can disagree is one limit and a bug waiting.
+        raise SpeechError(f"audio is {len(data)} bytes; the limit is {MAX_AUDIO_BYTES}")
+
+    # Raises `SpeechUnavailableError` on a host that cannot listen, which the
+    # shared error translator turns into a 501 with the reason. That is an
+    # ordinary deployment - the desktop has no speech backend - and it must not
+    # look like a crash.
+    #
+    # Deliberately outside `device.busy()`: the device was listening while it
+    # recorded this and has already said so. What the server does with the file
+    # afterwards is thinking, and `_answer` sets that.
+    transcript = interface.hear(data, language)
+
+    response = _answer(
+        ChatRequest(
+            prompt=transcript.text,
+            # Named rather than defaulted: the field carries its default in an
+            # `Annotated[..., Field(...)]`, which pydantic honours and mypy does
+            # not, so leaving them out is a type error rather than brevity.
+            system=None,
+            history=[],
+            conversation_id=conversation_id,
+            use_tools=use_tools,
+            recall=recall,
+        ),
+        interface,
+        memory,
+        tools,
+        personality,
+        device,
+        config,
+        knowledge,
+        runs,
+        planner,
+        events,
+    )
+    return response.model_copy(
+        update={
+            "heard": {
+                "text": transcript.text,
+                "language": transcript.language,
+                "duration_s": transcript.duration_s,
+            }
+        }
     )
 
 

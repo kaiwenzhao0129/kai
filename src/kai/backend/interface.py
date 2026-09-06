@@ -278,8 +278,14 @@ class Interface:
 
     # -- other ways in -----------------------------------------------------
 
-    def from_audio(self, audio: bytes, language: str | None = None) -> str:
-        """A recording, as words. Module 4 does the work.
+    def hear(self, audio: bytes, language: str | None = None) -> Any:
+        """A recording, as a transcript. Module 4 does the work.
+
+        Returns the whole transcript rather than only its text, because a voice
+        caller needs more than the words: what language was detected and how
+        long the audio was are how a person tells a mis-hearing from a wrong
+        answer, and that distinction is the difference between repeating
+        yourself and giving up.
 
         Refuses clearly when nothing can listen. A deployment with no speech
         backend is an ordinary deployment - the desktop has none - and it must
@@ -291,7 +297,11 @@ class Interface:
                 "no speech backend is configured, so audio cannot be understood; "
                 "send text instead"
             )
-        return self._speech.transcribe(audio, language).text
+        return self._speech.transcribe(audio, language)
+
+    def from_audio(self, audio: bytes, language: str | None = None) -> str:
+        """A recording, as words."""
+        return self.hear(audio, language).text
 
     def from_image(self, image: bytes, source: str = "") -> str:
         """An image, as words. Module 8 does the work."""

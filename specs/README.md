@@ -72,6 +72,7 @@ Prioritize long-term maintainability over quick solutions.
 | 24 | [Unified API / Interface Layer](24-interface.md) | 22, 23 |
 | 25 | [End-to-End Agent Loop](25-agent-loop.md) | 13, 24 |
 | 26 | [Persistent User Experience](26-continuity.md) | 25 |
+| 27 | [Voice System](27-voice.md) | 4, 24 |
 
 Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
