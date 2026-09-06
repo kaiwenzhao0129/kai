@@ -109,3 +109,64 @@ def test_refresh_status_is_inert_after_close(qapp) -> None:
     before = window._status_worker
     window.refresh_status()
     assert window._status_worker is before
+
+
+# -- going back to a past conversation ---------------------------------------
+
+
+def test_the_picker_lists_conversations_and_marks_the_current_one(qapp) -> None:
+    """The window owns display state and nothing else, so switching is: set the
+    id, rebuild the view from what the server says was said."""
+    from kai.frontend.client import Conversation
+
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window._conversation_id = 3
+    window._on_conversations(
+        [
+            Conversation(id=7, title="the move", started_at="2026-09-05", turn_count=4),
+            Conversation(id=3, title=None, started_at="2026-09-01", turn_count=1),
+        ]
+    )
+
+    labels = [
+        window.conversations.itemText(i) for i in range(window.conversations.count())
+    ]
+    assert labels[0] == "the move"
+    # The one being used is the one selected, so the picker is never lying about
+    # which conversation the next message joins.
+    assert window.conversations.currentData() == 3
+    window.close()
+
+
+def test_opening_a_conversation_replays_it(qapp) -> None:
+    from kai.frontend.client import Turn
+
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window.chat_view.add_message("user", "from the old view")
+
+    window._on_history(9, [Turn("user", "hello"), Turn("assistant", "hello yourself")])
+
+    assert window._conversation_id == 9
+    assert [(b.role, b.text()) for b in window.chat_view.messages()] == [
+        ("user", "hello"),
+        ("assistant", "hello yourself"),
+    ]
+    window.close()
+
+
+def test_choosing_the_conversation_already_open_does_nothing(qapp) -> None:
+    """Re-selecting the current row should not refetch and rebuild the view -
+    that would throw away a reply still streaming into it."""
+    from kai.frontend.client import Conversation
+
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window._conversation_id = 3
+    window._on_conversations(
+        [Conversation(id=3, title="only one", started_at="2026-09-01", turn_count=1)]
+    )
+    window.chat_view.add_message("assistant", "mid-stream")
+
+    window._on_conversation_chosen(0)
+
+    assert [b.text() for b in window.chat_view.messages()] == ["mid-stream"]
+    window.close()

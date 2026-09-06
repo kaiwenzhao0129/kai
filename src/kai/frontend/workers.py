@@ -12,7 +12,12 @@ from collections.abc import Sequence
 
 from PySide6.QtCore import QThread, Signal
 
-from kai.frontend.client import BackendClient, BackendError, Turn
+from kai.frontend.client import (
+    BackendClient,
+    BackendError,
+    Conversation,  # noqa: F401 - the payload ConversationsWorker emits
+    Turn,
+)
 
 
 class StreamWorker(QThread):
@@ -94,5 +99,47 @@ class StatusWorker(QThread):
     def run(self) -> None:  # noqa: D102
         try:
             self.ready.emit(self._client.status())
+        except BackendError as exc:
+            self.failed.emit(str(exc))
+
+
+class ConversationsWorker(QThread):
+    """Fetches the list of past conversations.
+
+    Its own worker rather than a call on the UI thread for the reason in the
+    module docstring: this reaches the backend, and a backend on another machine
+    that has gone away would freeze the window while it timed out.
+    """
+
+    ready = Signal(list)
+    failed = Signal(str)
+
+    def __init__(self, client: BackendClient, limit: int = 20, parent=None) -> None:
+        super().__init__(parent)
+        self._client = client
+        self._limit = limit
+
+    def run(self) -> None:  # noqa: D102 - QThread entry point
+        try:
+            self.ready.emit(self._client.conversations(limit=self._limit))
+        except BackendError as exc:
+            self.failed.emit(str(exc))
+
+
+class HistoryWorker(QThread):
+    """Fetches one conversation's turns, so it can be reopened."""
+
+    ready = Signal(int, list)
+    failed = Signal(str)
+
+    def __init__(self, client: BackendClient, conversation_id: int, parent=None):
+        super().__init__(parent)
+        self._client = client
+        self._conversation_id = conversation_id
+
+    def run(self) -> None:  # noqa: D102 - QThread entry point
+        try:
+            turns = self._client.history(self._conversation_id)
+            self.ready.emit(self._conversation_id, turns)
         except BackendError as exc:
             self.failed.emit(str(exc))

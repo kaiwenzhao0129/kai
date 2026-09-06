@@ -45,6 +45,45 @@ class Turn:
 
 
 @dataclass(frozen=True, slots=True)
+class Conversation:
+    """One past conversation, enough to choose it from a list."""
+
+    id: int
+    title: str | None
+    started_at: str
+    turn_count: int
+
+    def label(self) -> str:
+        """What a person picks from a menu.
+
+        The title when there is one, otherwise the day and the size - because
+        "12 turns on 05 Sep" is a better handle than "conversation 7", and the
+        server does not invent titles.
+        """
+        if self.title:
+            return self.title
+        day = self.started_at[:10]
+        return f"{self.turn_count} turn{'' if self.turn_count == 1 else 's'} - {day}"
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    """A complete reply, with what it took to produce it.
+
+    `route` and `degraded` are why this exists alongside `stream_chat`. Modules
+    22 and 30 made the backend say which model answered and what it could not
+    reach, and until now the only client a person used threw both away.
+    """
+
+    text: str
+    model: str
+    route_reason: str = ""
+    degraded: tuple[str, ...] = ()
+    pending_tool: dict[str, Any] | None = None
+    recalled: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class Status:
     version: str
     environment: str
@@ -150,6 +189,73 @@ class BackendClient:
                 return int(json.loads(response.read())["id"])
         except Exception as exc:
             raise self._fail(exc) from exc
+
+    def conversations(self, limit: int = 20) -> list[Conversation]:
+        """Recent conversations, most recently active first."""
+        try:
+            with self._request(
+                f"/memory/conversations?limit={int(limit)}", timeout=30.0
+            ) as response:
+                body = json.loads(response.read())
+        except Exception as exc:
+            raise self._fail(exc) from exc
+        return [
+            Conversation(
+                id=row["id"],
+                title=row.get("title"),
+                started_at=row.get("started_at", ""),
+                turn_count=row.get("turn_count", 0),
+            )
+            for row in body
+        ]
+
+    def history(self, conversation_id: int, limit: int | None = None) -> list[Turn]:
+        """The turns of one conversation, oldest first."""
+        path = f"/memory/conversations/{int(conversation_id)}/turns"
+        if limit is not None:
+            path += f"?limit={int(limit)}"
+        try:
+            with self._request(path, timeout=30.0) as response:
+                body = json.loads(response.read())
+        except Exception as exc:
+            raise self._fail(exc) from exc
+        return [Turn(role=row["role"], content=row["content"]) for row in body]
+
+    def chat(
+        self,
+        prompt: str,
+        conversation_id: int | None = None,
+        history: Sequence[Turn] = (),
+        use_tools: bool = False,
+    ) -> Answer:
+        """One complete reply, rather than a stream.
+
+        The path that supports tools: `/chat/stream` deliberately does not run
+        the agent loop, because a tool call is a decision that has to finish
+        before anything can be said about it. A client offering tools has to
+        wait for the whole answer, and this is that wait made explicit.
+        """
+        payload: dict = {"prompt": prompt, "use_tools": use_tools}
+        if conversation_id is not None:
+            payload["conversation_id"] = conversation_id
+        else:
+            payload["history"] = [
+                {"role": t.role, "content": t.content} for t in history
+            ]
+        try:
+            with self._request("/chat", payload) as response:
+                body = json.loads(response.read())
+        except Exception as exc:
+            raise self._fail(exc) from exc
+        route = body.get("route") or {}
+        return Answer(
+            text=body.get("text", ""),
+            model=body.get("model", ""),
+            route_reason=route.get("reason", ""),
+            degraded=tuple(body.get("degraded", ())),
+            pending_tool=body.get("pending_tool"),
+            recalled=body.get("recalled", 0),
+        )
 
     def stream_chat(
         self,

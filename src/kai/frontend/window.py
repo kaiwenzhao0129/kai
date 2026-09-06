@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -20,7 +23,13 @@ from PySide6.QtWidgets import (
 from kai.frontend.client import BackendClient
 from kai.frontend.widgets import ChatView, InputBar, StatusIndicator
 from kai.frontend.widgets.message_bubble import MessageBubble
-from kai.frontend.workers import ConversationWorker, StatusWorker, StreamWorker
+from kai.frontend.workers import (
+    ConversationsWorker,
+    ConversationWorker,
+    HistoryWorker,
+    StatusWorker,
+    StreamWorker,
+)
 
 STATUS_INTERVAL_MS = 15_000
 
@@ -33,6 +42,8 @@ class MainWindow(QMainWindow):
         self._conversation_worker: ConversationWorker | None = None
         self._stream: StreamWorker | None = None
         self._status_worker: StatusWorker | None = None
+        self._conversations_worker: ConversationsWorker | None = None
+        self._history_worker: HistoryWorker | None = None
         self._current_bubble: MessageBubble | None = None
         self._closing = False
 
@@ -40,6 +51,16 @@ class MainWindow(QMainWindow):
         self.resize(900, 720)
 
         self.status_indicator = StatusIndicator()
+
+        # Picking a past conversation. The window keeps the ids alongside the
+        # combo's rows rather than in the labels, because two conversations can
+        # honestly have the same title and a label is for a person to read.
+        self.conversations = QComboBox()
+        self.conversations.setMinimumWidth(240)
+        self.conversations.activated.connect(self._on_conversation_chosen)
+        self.new_button = QPushButton("New")
+        self.new_button.clicked.connect(self.clear_conversation)
+
         self.chat_view = ChatView()
         self.input_bar = InputBar()
         self.input_bar.sent.connect(self.send)
@@ -50,6 +71,15 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.status_indicator)
+
+        picker_row = QWidget()
+        picker = QHBoxLayout(picker_row)
+        picker.setContentsMargins(8, 6, 8, 6)
+        picker.addWidget(QLabel("Conversation"))
+        picker.addWidget(self.conversations, 1)
+        picker.addWidget(self.new_button)
+        layout.addWidget(picker_row)
+
         layout.addWidget(self.chat_view, 1)
         layout.addWidget(self.input_bar)
         self.setCentralWidget(central)
@@ -59,6 +89,7 @@ class MainWindow(QMainWindow):
         )
 
         self._start_conversation()
+        self.refresh_conversations()
 
         self._status_timer = QTimer(self)
         self._status_timer.timeout.connect(self.refresh_status)
@@ -82,6 +113,66 @@ class MainWindow(QMainWindow):
 
     def _on_conversation(self, conversation_id: int) -> None:
         self._conversation_id = conversation_id
+        self.refresh_conversations()
+
+    # -- picking a past one ------------------------------------------------
+
+    def refresh_conversations(self) -> None:
+        """Reload the list of conversations, without disturbing the view.
+
+        Failure is not fatal, for the same reason `_start_conversation` is not:
+        a list that could not be fetched means you cannot switch conversations,
+        which is worse than having them and better than an app that will not
+        open.
+        """
+        if self._closing:
+            return
+        worker = ConversationsWorker(self._client, parent=self)
+        worker.ready.connect(self._on_conversations)
+        worker.failed.connect(
+            lambda detail: self.status_indicator.set_state(
+                "degraded", f"cannot list conversations: {detail}"
+            )
+        )
+        self._conversations_worker = worker
+        worker.start()
+
+    def _on_conversations(self, conversations: list) -> None:
+        self.conversations.blockSignals(True)
+        self.conversations.clear()
+        for conversation in conversations:
+            self.conversations.addItem(conversation.label(), conversation.id)
+        index = self.conversations.findData(self._conversation_id)
+        if index >= 0:
+            self.conversations.setCurrentIndex(index)
+        self.conversations.blockSignals(False)
+
+    def _on_conversation_chosen(self, index: int) -> None:
+        """Open the chosen conversation and replay it into the view."""
+        chosen = self.conversations.itemData(index)
+        if chosen is None or chosen == self._conversation_id:
+            return
+        worker = HistoryWorker(self._client, int(chosen), parent=self)
+        worker.ready.connect(self._on_history)
+        worker.failed.connect(
+            lambda detail: self.status_indicator.set_state(
+                "degraded", f"cannot open that conversation: {detail}"
+            )
+        )
+        self._history_worker = worker
+        worker.start()
+
+    def _on_history(self, conversation_id: int, turns: list) -> None:
+        """Replace what is on screen with the conversation that was chosen.
+
+        The window owns display state and nothing else, so this is the whole of
+        switching: the id changes, and the view is rebuilt from what the server
+        says was said. Nothing is cached here to go stale.
+        """
+        self._conversation_id = conversation_id
+        self.chat_view.clear()
+        for turn in turns:
+            self.chat_view.add_message(turn.role, turn.content)
 
     # -- status -----------------------------------------------------------
 
