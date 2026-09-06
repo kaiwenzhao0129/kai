@@ -303,14 +303,37 @@ class Interface:
         """A recording, as words."""
         return self.hear(audio, language).text
 
-    def from_image(self, image: bytes, source: str = "") -> str:
-        """An image, as words. Module 8 does the work."""
-        if self._vision is None or not self._vision.available():
+    def see(self, image: bytes, source: str = "", prompt: str | None = None) -> Any:
+        """An image, as an observation. Module 8 does the work.
+
+        `prompt` is the person's question, and it goes to the model that can
+        actually see rather than to the one that will answer afterwards.
+        `Vision.describe` takes it for exactly this reason - *"which is how a
+        caller asks a specific question rather than getting a general
+        description and reading it themselves"* - and a generic description
+        followed by a chat model reasoning about that description would lose the
+        detail the question was about.
+
+        Returns the whole `Description` rather than only its text: the digest
+        and the source are how a person tells a misread screenshot from a wrong
+        answer, which is the same reason `hear` returns the whole transcript.
+        """
+        # `Vision.available` is a property; `Speech.available` is a method. The
+        # asymmetry is real and this is the file where it bites, so it is
+        # written down rather than smoothed over with a helper that would hide
+        # which is which. Module 24 called this one as a function, which is a
+        # TypeError on any host that has vision switched on - unreachable here,
+        # where it is switched off, until a faithful fake exposed it.
+        if self._vision is None or not self._vision.available:
             raise VisionUnsupportedError(
                 "no vision model is configured, so an image cannot be looked at; "
                 "describe it in text instead"
             )
-        return self._vision.describe(self._vision.accept(image, source)).text
+        return self._vision.describe(self._vision.accept(image, source), prompt=prompt)
+
+    def from_image(self, image: bytes, source: str = "") -> str:
+        """An image, as words."""
+        return self.see(image, source).text
 
     # -- internals ---------------------------------------------------------
 

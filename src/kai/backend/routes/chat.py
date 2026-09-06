@@ -8,6 +8,7 @@ belongs to a module that owns it.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -212,6 +213,7 @@ def _answer(
     runs,
     planner,
     events,
+    observed: str | None = None,
 ) -> ChatResponse:
     """One turn, from an assembled request to a reply.
 
@@ -230,6 +232,17 @@ def _answer(
         events,
     )
     recalled = assembled.recalled
+    if observed is not None:
+        # What Kai saw, behind what Kai recalled and in front of the question.
+        # Context rather than the user's words on purpose: an observation is
+        # something Kai produced on the person's behalf, and the boundary
+        # between the two is the same one tool output is held to.
+        assembled = dataclasses.replace(
+            assembled,
+            context="\n\n".join(
+                block for block in (assembled.context, observed) if block
+            ),
+        )
 
     # Tool calls included: running a tool is part of working the answer out,
     # not a separate mode the device should show differently.
@@ -363,6 +376,102 @@ async def chat_voice(
                 "text": transcript.text,
                 "language": transcript.language,
                 "duration_s": transcript.duration_s,
+            }
+        }
+    )
+
+
+SEEN_PREAMBLE = "What you are looking at, described by a model that can see it:\n"
+"""Labelled, and kept apart from what the person said.
+
+An observation is something Kai produced on the person's behalf, not something
+they wrote. `context.py` keeps memories, knowledge and forwarded messages apart
+for the same reason, and labels the last of them hardest because a stranger
+wrote it. This one Kai wrote, so it needs a label rather than a warning."""
+
+
+@router.post(
+    "/image",
+    response_model=ChatResponse,
+    summary="Show Kai something, get an answer",
+    responses={
+        501: {"description": "No vision model is configured on this host"},
+        422: {"description": "The image was missing, too large, or unreadable"},
+        502: {"description": "The model backend failed"},
+        503: {"description": "The model backend is unreachable"},
+    },
+)
+async def chat_image(
+    interface: InterfaceDep,
+    memory: MemoryDep,
+    tools: ToolsDep,
+    personality: PersonalityDep,
+    device: DeviceDep,
+    config: ConfigDep,
+    knowledge: KnowledgeDep,
+    runs: RunsDep,
+    planner: PlannerDep,
+    events: EventsDep,
+    image: UploadFile = File(..., description="png, jpeg, webp, gif"),
+    prompt: str | None = Form(default=None),
+    conversation_id: int | None = Form(default=None),
+    use_tools: bool = Form(default=False),
+    recall: bool = Form(default=True),
+) -> ChatResponse:
+    """One round trip: an image and a question in, an answer out.
+
+    The question goes to the model that can actually see, not to the one that
+    answers afterwards - `Vision.describe` takes a prompt override for exactly
+    this, and a generic description followed by a chat model reasoning about
+    that description loses the detail the question was about.
+
+    **This costs a model swap.** A vision model does not fit in 12 GB alongside
+    `qwen3:14b`, so describing evicts the chat model and answering loads it back
+    - about seven seconds each way on this machine. Module 8 refuses to make
+    that trade silently and so does this: nothing here runs unless somebody
+    sends an image, and the reply says what was seen.
+
+    The bytes are not kept. Module 8 reads, describes and drops them, leaving a
+    digest that is enough to notice the same picture twice and not enough to
+    reconstruct it.
+    """
+    data = await image.read()
+
+    # Raises `VisionUnsupportedError` on a host that cannot see, which the
+    # shared translator turns into a 501 with the reason. That is the default
+    # deployment - `KAI_VISION_*` is unset unless somebody opts in - and it must
+    # not look like a crash. Size and format are Module 8's to enforce, and it
+    # does, so they are not checked twice here.
+    description = interface.see(data, source=image.filename or "", prompt=prompt)
+
+    response = _answer(
+        ChatRequest(
+            prompt=prompt or "Describe what you are looking at.",
+            system=None,
+            history=[],
+            conversation_id=conversation_id,
+            use_tools=use_tools,
+            recall=recall,
+        ),
+        interface,
+        memory,
+        tools,
+        personality,
+        device,
+        config,
+        knowledge,
+        runs,
+        planner,
+        events,
+        observed=f"{SEEN_PREAMBLE}{description.text}",
+    )
+    return response.model_copy(
+        update={
+            "saw": {
+                "text": description.text,
+                "digest": description.digest,
+                "source": description.source,
+                "model": description.model,
             }
         }
     )

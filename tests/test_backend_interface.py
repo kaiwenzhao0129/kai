@@ -121,13 +121,21 @@ class _Vision:
     def __init__(self, available: bool = True) -> None:
         self._available = available
 
+    @property
     def available(self) -> bool:
+        # A property, because the real `Vision.available` is one. As a method it
+        # made `interface.see` calling it as a function look correct, and the
+        # bug survived until a fake that matched the real class found it.
         return self._available
 
     def accept(self, data, source=""):
         return data
 
-    def describe(self, image):
+    def describe(self, image, detail=None, prompt=None):
+        # Same signature as the real `Vision.describe`, prompt override
+        # included. A fake that accepts less than the real thing turns a
+        # correct call into a test failure, which is what happened here.
+        self.asked = prompt
         return type("D", (), {"text": "a cat on a table"})()
 
 

@@ -76,6 +76,13 @@ class ChatResponse(BaseModel):
     misunderstood them or is simply wrong - one is fixed by repeating yourself
     and the other is not."""
 
+    saw: dict[str, object] | None = None
+    """What Kai saw, when the turn came with an image.
+
+    The same reason `heard` exists. A model that misread a screenshot and
+    answered confidently is indistinguishable from one that read it correctly
+    and is wrong, unless you can see what it thought it was looking at."""
+
     proposed_plan: dict[str, object] | None = None
     """A plan Kai drafted for a request that needs several steps, and did not
     start. Plan id, goal and steps, so a client can show them and offer to run
