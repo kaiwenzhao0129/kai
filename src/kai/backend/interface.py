@@ -58,7 +58,7 @@ from kai.brain import Brain
 from kai.brain.messages import Completion, Message
 from kai.errors import SpeechUnavailableError, VisionUnsupportedError
 from kai.logging import get_logger
-from kai.router import Task, TaskKind
+from kai.router import Priority, Task, TaskKind
 from kai.tools import ToolManager
 
 log = get_logger(__name__)
@@ -108,6 +108,14 @@ class Question:
 
     use_tools: bool = False
 
+    priority: Priority = Priority.LATENCY
+    """Whether anybody is waiting for this.
+
+    `LATENCY` by default, because usually somebody is. `QUALITY` is the flag
+    that lets work leave this machine, and Module 12 is emphatic that it is not
+    inferred - so it is stated by whoever knows, which is the caller and never
+    the prompt."""
+
     conversation_id: int | None = None
     """The conversation this turn belongs to, when it has one. Carried so that
     long-running work started during the turn can be attributed to it."""
@@ -129,8 +137,10 @@ class Question:
     def task(self) -> Task:
         """The router's vocabulary for this question."""
         if self.kind is None:
-            return classify(self.prompt, use_tools=self.use_tools)
-        return Task(kind=self.kind, needs_tools=self.use_tools)
+            return classify(
+                self.prompt, use_tools=self.use_tools, priority=self.priority
+            )
+        return Task(kind=self.kind, needs_tools=self.use_tools, priority=self.priority)
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +246,14 @@ class Interface:
             proposals=list(outcome.proposals),
         )
 
-    def text(self, prompt: str, *, kind: TaskKind, system: str | None = None) -> str:
+    def text(
+        self,
+        prompt: str,
+        *,
+        kind: TaskKind,
+        system: str | None = None,
+        priority: Priority = Priority.LATENCY,
+    ) -> str:
         """Ask for a sentence back, routed by what sort of work it is.
 
         The shape the internal callers had before this module, plus the one word
@@ -244,7 +261,9 @@ class Interface:
         "answer this, and it is a summary", which is the whole difference
         between using the router and having one.
         """
-        return self.answer(Question(prompt=prompt, kind=kind, system=system)).text
+        return self.answer(
+            Question(prompt=prompt, kind=kind, system=system, priority=priority)
+        ).text
 
     def stream(self, question: Question, *, on_select=None):
         """The same door, delivered as it is generated.

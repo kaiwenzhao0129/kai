@@ -14,7 +14,7 @@ and the runtime cannot reach it directly.** Everything below follows from that.
 |---|---|---|---|
 | `100.68.170.10` | `kaiwen-venus-series` | Linux | the runtime. Owns the RTX 3080 |
 | `100.114.70.81` | `desktop-i5bam9i` | Windows | the gaming PC. RX 9070 XT, LM Studio |
-| `100.100.43.67` | `kaiwen-work-…-q35-…` | Linux | the development VM |
+| `100.100.43.67` | `kaiwen-work-…-q35-…` | Linux | ~~the development VM~~ — retired 2026-09-05; the node lingers on the tailnet and should be removed |
 | `100.126.100.108` | `zhaos-macbook-air` | macOS | not part of Kai |
 
 `ms-01-proxmox` no longer appears at all, which agrees with

@@ -27,7 +27,7 @@ from kai.diary import Diary, Entry, Source
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
-from kai.router import TaskKind
+from kai.router import Priority, TaskKind
 
 log = get_logger(__name__)
 
@@ -70,7 +70,13 @@ def writer_from(brain: Brain, interface: Interface | None = None):
     def write(system: str, prompt: str) -> str:
         if interface is None:
             return brain.ask(prompt, system=system)
-        return interface.text(prompt, kind=TaskKind.CHAT, system=system)
+        # Nobody is waiting. This runs at 03:30 against a day that is over, so
+        # it is the one caller that can honestly ask for the best model rather
+        # than the nearest - which is what `Priority.QUALITY` is for, and what
+        # nothing had ever asked for before Module 29.
+        return interface.text(
+            prompt, kind=TaskKind.CHAT, system=system, priority=Priority.QUALITY
+        )
 
     return write
 
@@ -138,7 +144,13 @@ def summariser_from(brain: Brain, interface: Interface | None = None):
     def summarise(text: str) -> str:
         if interface is None:
             return brain.ask(SUMMARY_PROMPT + text)
-        return interface.text(SUMMARY_PROMPT + text, kind=TaskKind.CLASSIFICATION)
+        # Same reason as the writer: distillation runs beside the nightly pass,
+        # over conversations that settled hours ago.
+        return interface.text(
+            SUMMARY_PROMPT + text,
+            kind=TaskKind.CLASSIFICATION,
+            priority=Priority.QUALITY,
+        )
 
     return summarise
 
