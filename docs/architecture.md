@@ -108,6 +108,19 @@ composition lives rather than in any of them. See [`context.md`](context.md).
 `brain` importing `memory` would be a bug: the brain must not know that memory
 exists. The backend composes them. This is what keeps models swappable.
 
+## The module sequence is complete
+
+Modules 0-31 are built, and v1 is released. "Frozen" does not mean nothing
+changes - it means the sequence is finished, and further work is a change to a
+released system rather than the next number in a list. A new `specs/NN-*.md`
+should now be rare, and only for something that genuinely does not fit any
+existing module's responsibility.
+
+The specs stay. They are the record of *why* each part is the shape it is, and
+that record is what made Phase 3 possible: six of its nine modules turned out to
+be already built, half-built, or blocked on hardware, and it was the specs and
+the code - not the roadmap - that said so.
+
 ## Deliberate non-choices
 
 **No runtime dependencies.** The foundation is standard library only. FastAPI
