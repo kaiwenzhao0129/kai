@@ -329,3 +329,34 @@ def test_a_tool_that_hangs_is_abandoned_rather_than_waited_for(config):
         governor.close()
 
     assert elapsed < 5, "the caller was not released"
+
+
+def test_a_stream_reports_degradation_too(client_for):
+    """The gap Module 30 left, found on 2026-09-06.
+
+    `POST /chat` reported what it could not reach and `POST /chat/stream` did
+    not, so a streaming client got an answer quietly missing its memory - which
+    is exactly the thing Module 30 says is indistinguishable from an answer by a
+    system with nothing to remember.
+
+    Both frames carry it, and not for symmetry: what could not be *read* is
+    known before the first token, so a client can say so while the answer is
+    still arriving, and what could not be *written* is only known at the end.
+    """
+    import json
+
+    memory = Memory.in_memory()
+    with client_for(memory=memory) as client:
+        memory.close()
+        response = client.post("/chat/stream", json={"prompt": "still there?"})
+
+    frames = {}
+    event = None
+    for line in response.text.splitlines():
+        if line.startswith("event: "):
+            event = line.removeprefix("event: ")
+        elif line.startswith("data: ") and event:
+            frames[event] = json.loads(line.removeprefix("data: "))
+
+    assert "memory" in frames["start"]["degraded"]
+    assert "memory" in frames["done"]["degraded"]
