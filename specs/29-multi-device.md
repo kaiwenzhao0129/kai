@@ -59,9 +59,10 @@ Module 12 defines it precisely:
 
 And `backend/routing.py` hardcodes the other one:
 
-```python
-priority=Priority.LATENCY,     # in classify(), on every request
+```text
+priority=Priority.LATENCY,      # in classify(), on every request
 ```
+
 
 The only caller that ever passes a priority is `POST /route` — the endpoint that
 exists to ask the router what it would do. So **work cannot leave this machine,

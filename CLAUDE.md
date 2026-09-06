@@ -50,9 +50,23 @@ Two systems will eventually run AI work:
   databases, automation, always-on tasks. Owns the RTX 3080.
 - **Gaming PC** — heavier models and compute-intensive jobs.
 
-Kai should eventually be *configurable* to route work between them. **Do not
-implement remote model execution** until the real network/API architecture between
-these machines has been inspected and written down. It has not been.
+Kai should eventually be *configurable* to route work between them.
+
+**The inspection this was gated on has been done** — corrected 2026-09-05. This
+paragraph used to end *"It has not been"*; [`docs/network.md`](docs/network.md)
+is that inspection, measured 2026-08-25, and it is committed next to this file.
+
+What it found is the thing to carry forward: the two machines are **at different
+premises** (public addresses `76.170.7.174` and `68.109.94.27`), so every byte
+between them goes through a Tailscale relay in Los Angeles at **86-95 ms**, and
+`tailscale status` usually reports the gaming PC offline. Nothing in software
+turns two premises into one LAN.
+
+So the gate is satisfied rather than reversed. Routing work to the second
+machine is a deliberate choice for jobs where **nobody is waiting**, never a
+default — which is exactly what Module 12's `Priority.QUALITY` expresses and
+what Module 29 made reachable. A 90 ms floor before the first token is fine for
+a nightly pass and wrong for a person mid-sentence.
 
 ## Workspace separation
 
@@ -278,8 +292,12 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   a known, chosen risk.
 - **Sunshine listens on all interfaces.** Given Tailscale is the access path,
   scoping it to `tailscale0` via ufw is the obvious hardening step.
-- The gaming PC's network/API architecture remains uninspected. Item 10 stays
-  blocked, as does any remote model execution.
+- ~~The gaming PC's network/API architecture remains uninspected.~~ —
+  **resolved 2026-08-25**, written up in `docs/network.md` and acted on by
+  Module 29. It is at a different site, reachable only through a Los Angeles
+  relay at 86-95 ms, and usually offline. Remote model execution is no longer
+  gated; what remains true is that it is only sensible when nobody is waiting,
+  and no remote node is configured on this host (`KAI_NODES` is unset).
 - **The host is on Wi-Fi, not ethernet.** Already noted above; repeated here
   because it is the one unresolved property of an otherwise settled runtime.
 

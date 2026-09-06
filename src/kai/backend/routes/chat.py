@@ -41,6 +41,7 @@ from kai.knowledge import Knowledge
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
+from kai.router import Priority
 from kai.speech import MAX_AUDIO_BYTES
 
 log = get_logger(__name__)
@@ -255,6 +256,7 @@ def _answer(
                 context=assembled.context,
                 use_tools=request.use_tools,
                 conversation_id=request.conversation_id,
+                priority=Priority(request.priority),
             )
         )
     completion, selection = result.completion, result.selection
@@ -517,6 +519,7 @@ def _stream_events(
             history=assembled.history,
             context=assembled.context,
             conversation_id=request.conversation_id,
+            priority=Priority(request.priority),
         )
         yield _sse("start", {"recalled": assembled.recalled})
         # Held across the whole generation, and released even if the client

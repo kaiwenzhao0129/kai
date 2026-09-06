@@ -74,7 +74,11 @@ _CODING = re.compile(
 
 
 def classify(
-    prompt: str, *, use_tools: bool = False, context_tokens: int | None = None
+    prompt: str,
+    *,
+    use_tools: bool = False,
+    context_tokens: int | None = None,
+    priority: Priority = Priority.LATENCY,
 ) -> Task:
     """What kind of work this is, in Module 12's vocabulary.
 
@@ -103,10 +107,15 @@ def classify(
     )
     return Task(
         kind=kind,
-        # Somebody is waiting on a chat reply, always. `QUALITY` is what lets
-        # work leave this machine, and it is not a thing to decide on a user's
-        # behalf from the text of their question.
-        priority=Priority.LATENCY,
+        # Defaults to `LATENCY`, because most callers do have somebody waiting
+        # and the default has to be the safe one. Still never inferred from the
+        # prompt: `QUALITY` is what lets work leave this machine, and that is not
+        # a thing to decide on a user's behalf from the text of their question.
+        #
+        # Module 29 lets a *caller* state it, which is different - a nightly
+        # pass at three in the morning knows something about who is waiting that
+        # no amount of reading the prompt would reveal.
+        priority=priority,
         needs_tools=use_tools,
         context_tokens=context_tokens,
     )

@@ -45,6 +45,15 @@ class ChatRequest(BaseModel):
     """Let the model request read-only tools before answering. Opt-in, and
     ignored entirely when the tool system is disabled."""
 
+    priority: Literal["latency", "quality"] = "latency"
+    """Whether you are waiting for this.
+
+    `latency` is the default and answers from the nearest capable model.
+    `quality` says nobody is waiting, which is the only thing that lets the work
+    go to a better model on another machine - see `docs/network.md` for what
+    that costs, which today is a 90 ms relay to a machine that is usually
+    asleep. Never inferred from what you wrote; you are the one who knows."""
+
     model_config = {
         "json_schema_extra": {
             "examples": [{"prompt": "what is a mini PC?", "history": []}]
