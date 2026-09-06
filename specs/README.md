@@ -77,6 +77,7 @@ Prioritize long-term maintainability over quick solutions.
 | 29 | [Multi-Device Kai](29-multi-device.md) | 11, 12, 22 |
 | 30 | [Reliability / Recovery](30-reliability.md) | all |
 | 31 | [Kai v1 Release](31-release.md) | all |
+| 32 | [The Console](32-console.md) | 13, 19, 20 |
 
 Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
