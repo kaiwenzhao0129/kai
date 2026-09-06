@@ -88,7 +88,9 @@ class Router:
         task = _as_task(task)
         rule = rule_for(task.kind)
         candidates = [
-            _Candidate(node, model, preference_index(model.name, rule))
+            _Candidate(
+                node, model, preference_index(model.name, rule, model.capabilities)
+            )
             for node in self._registry.present()
             for model in node.models
             if _admissible(node, model, task, rule)
