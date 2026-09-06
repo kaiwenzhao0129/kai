@@ -185,6 +185,38 @@ class Assembled:
     Kai did not do something, rather than leaving it a mystery."""
 
 
+def _best_effort(name: str, read, degraded: list[str], default, reraise=()):
+    """Read one context source, or note that it could not be read.
+
+    Module 30's whole argument in one function. Kai's ability to answer a
+    question does not depend on its ability to remember the question, and before
+    this a single failing store took the turn down with it - a person whose disk
+    filled up got no assistant at all, rather than an assistant that could not
+    recall anything just now.
+
+    Bare `Exception` on purpose: what a store raises when its file is gone, its
+    disk is full or its connection is closed is not a fixed set, and a context
+    source that fails in a way nobody enumerated is exactly the case this
+    exists for. The failure is logged with the source's name and reported to the
+    caller, so degrading is visible rather than silent.
+
+    `reraise` names the exceptions that mean *the caller is wrong* rather than
+    *the store is down*. Those must still fail loudly - degrading is for things
+    that make an answer better, not for a mistake somebody should hear about.
+    """
+    try:
+        return read()
+    except reraise:
+        # The caller is wrong, not the store. Asking about a conversation that
+        # does not exist is a mistake to report, and swallowing it would turn a
+        # mistyped id into a confident answer with no history and no complaint.
+        raise
+    except Exception:  # noqa: BLE001 - see the docstring
+        log.exception("context source %r is unavailable; continuing without it", name)
+        degraded.append(name)
+        return default
+
+
 class ContextBuilder:
     """Assembles what the model sees. Owns nothing; reads everything."""
 
@@ -215,7 +247,7 @@ class ContextBuilder:
 
     def recall(
         self, prompt: str, conversation_id: int | None = None
-    ) -> tuple[str | None, int]:
+    ) -> tuple[str | None, int, tuple[str, ...]]:
         """Memories, knowledge and unfinished work, as one block.
 
         Returns the block and how many memories it drew on. `None` when nothing
@@ -223,9 +255,15 @@ class ContextBuilder:
         """
         blocks: list[str] = []
         recalled = 0
+        degraded: list[str] = []
 
         if self._memory is not None:
-            records = self._memory.context_for(prompt, limit=self._recall_limit)
+            records = _best_effort(
+                "memory",
+                lambda: self._memory.context_for(prompt, limit=self._recall_limit),
+                degraded,
+                [],
+            )
             recalled = len(records)
             if records:
                 remembered = "\n".join(
@@ -234,21 +272,25 @@ class ContextBuilder:
                 blocks.append(f"{MEMORY_PREAMBLE}{remembered}")
 
         if self._knowledge is not None:
-            known = self._knowledge.context_for(prompt)
+            known = _best_effort(
+                "knowledge", lambda: self._knowledge.context_for(prompt), degraded, ""
+            )
             if known:
                 blocks.append(f"{KNOWLEDGE_PREAMBLE}{known}")
 
-        working = self.working(conversation_id)
+        working = _best_effort(
+            "working", lambda: self.working(conversation_id), degraded, ""
+        )
         if working:
             blocks.append(f"{WORKING_PREAMBLE}{working}")
 
         # Last, and labelled hardest. Everything above was written by the user,
         # by Kai, or by a model reading those; this was written by a stranger.
-        inbound = self.inbound()
+        inbound = _best_effort("events", self.inbound, degraded, "")
         if inbound:
             blocks.append(f"{EXTERNAL_PREAMBLE}{inbound}")
 
-        return ("\n\n".join(blocks) or None), recalled
+        return ("\n\n".join(blocks) or None), recalled, tuple(degraded)
 
     def inbound(self, minutes: int = 60, limit: int = 5) -> str:
         """Recent events, rendered as quotation.

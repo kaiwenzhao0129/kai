@@ -22,6 +22,7 @@ from kai.errors import (
     EventRejectedError,
     ExecutionTimeoutError,
     KaiError,
+    MemoryNotFoundError,
     ModelNotFoundError,
     ModuleNotReadyError,
     NodeNotFoundError,
@@ -106,6 +107,11 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
     ),
     (VisionError, 422, None),
     (SpeechError, 422, None),
+    # Every other *NotFoundError was mapped and this one was not, so naming a
+    # conversation that does not exist came back as a 500 - "we broke" rather
+    # than "you asked for something that is not there". Found by Module 30,
+    # which is where the difference between those two matters most.
+    (MemoryNotFoundError, 404, None),
     (DiaryNotFoundError, 404, None),
     (EntityNotFoundError, 404, None),
     (EventNotFoundError, 404, None),

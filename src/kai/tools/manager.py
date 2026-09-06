@@ -32,6 +32,7 @@ from typing import Any
 from kai.config import Config, ToolsConfig
 from kai.errors import (
     ConfirmationRequiredError,
+    KaiError,
     ToolError,
     ToolInputError,
     ToolNotFoundError,
@@ -161,7 +162,16 @@ class ToolManager:
         )
         try:
             result = self._execute(tool, arguments)
-        except ToolError:
+        except KaiError:
+            # Every domain error passes through unchanged, not only `ToolError`.
+            #
+            # The governor raises `ExecutionTimeoutError` and `RateLimitError`
+            # from inside this block, and both are mapped to their own statuses
+            # - 504 and 429 - by `backend/errors.py`. Catching only `ToolError`
+            # here rewrapped them as a generic tool failure, so those mappings
+            # could never fire through `execute()` and a tool that ran out of
+            # time was indistinguishable from one that crashed. Found by Module
+            # 30, which is about failures reporting themselves honestly.
             raise
         except Exception as exc:
             # A tool is arbitrary code. One that raises something unexpected

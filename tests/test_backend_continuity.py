@@ -83,11 +83,12 @@ def test_recall_passes_the_conversation_through(plans):
     """`working()` is reached through `recall()`, which is what the chat path
     actually calls."""
     _three_plans(plans)
-    context, _ = ContextBuilder(planner=plans).recall("anything", 2)
+    context, _, degraded = ContextBuilder(planner=plans).recall("anything", 2)
 
     assert context is not None
     assert "Sam's birthday" in context
     assert "UCSD move" not in context
+    assert degraded == ()  # a healthy read reports nothing degraded
 
 
 # -- listing for a person is unchanged ---------------------------------------

@@ -85,6 +85,15 @@ class ChatResponse(BaseModel):
     misunderstood them or is simply wrong - one is fixed by repeating yourself
     and the other is not."""
 
+    degraded: list[str] = []
+    """What Kai could not reach this turn, and answered without.
+
+    Empty is the healthy answer. A name here means that source was unavailable -
+    memory, knowledge, unfinished work, inbound events, the conversation
+    history, or recording the exchange - and the reply was produced without it.
+    Reported rather than silent: an answer quietly missing its memory looks
+    exactly like an answer from a system with nothing to remember."""
+
     saw: dict[str, object] | None = None
     """What Kai saw, when the turn came with an image.
 
