@@ -556,7 +556,17 @@ def _stream_events(
             conversation_id=request.conversation_id,
             priority=Priority(request.priority),
         )
-        yield _sse("start", {"recalled": assembled.recalled})
+        # `degraded` on both frames, and not for symmetry. What could not be
+        # read is known now, before a single token, so a client can say so while
+        # the answer is still arriving; what could not be *written* is only
+        # known at the end, so `done` carries the complete list. A stream that
+        # reported neither - which is what this did until 2026-09-06 - hands
+        # back an answer quietly missing its memory, and that is
+        # indistinguishable from an answer by a system with nothing to remember.
+        yield _sse(
+            "start",
+            {"recalled": assembled.recalled, "degraded": list(assembled.degraded)},
+        )
         # Held across the whole generation, and released even if the client
         # hangs up mid-stream: closing this generator raises GeneratorExit here,
         # which still runs the exit. A stream abandoned halfway must not leave
@@ -597,7 +607,7 @@ def _stream_events(
 
     # Only record a completed exchange. A stream that failed or was abandoned
     # should not leave a half-answer in memory presented as fact.
-    _record(memory, request, "".join(collected))  # degradation is logged
+    write_failures = _record(memory, request, "".join(collected))
     answered = chosen[-1] if chosen else None
     yield _sse(
         "done",
@@ -606,6 +616,7 @@ def _stream_events(
             "provider": answered.brain.provider if answered else None,
             "conversation_id": request.conversation_id,
             "route": answered.as_dict() if answered else None,
+            "degraded": [*assembled.degraded, *write_failures],
         },
     )
 
