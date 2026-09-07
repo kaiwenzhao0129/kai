@@ -22,6 +22,7 @@ something is wrong, and a PASS from yesterday says when it broke.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -398,6 +399,55 @@ def _writes_still_require_confirmation(parts: dict[str, Any]) -> Outcome:
     return failed(expected, f"{name} RAN WITHOUT CONFIRMATION")
 
 
+def _backups_are_recent(parts: dict[str, Any]) -> Outcome:
+    """Whether anything is still being written to the backup disk.
+
+    Kai's long-term memory is the one thing GitHub does not carry, so the
+    backup is the only copy of it. `deploy/kai-backup.sh` is careful - it
+    snapshots through SQLite's backup API, integrity-checks the copy, and
+    refuses outright when the destination turns out to be on the same
+    filesystem as the source. What nothing did was notice when it stopped.
+
+    That is not hypothetical on this host. `/srv/ai` was unmounted by hand and
+    stayed down for six days in Aug-Sep 2026, and the only reason anybody found
+    out was somebody looking for an unrelated reason - the same story as
+    `brain-answers` and the twenty-five hour outage, which is why these checks
+    exist at all. The guard in the script would have caught it *on the next
+    run*, by failing into a journal nobody reads.
+
+    A missing directory is a failure rather than a skip, and the observed line
+    says so in the words of the thing that is probably wrong: on this host the
+    directory only exists when the disk is mounted.
+    """
+    expected = "a backup was written recently"
+    config = parts.get("config")
+    if config is None:
+        return skipped(expected, "no configuration")
+
+    settings = config.self_check
+    directory = settings.backup_dir
+    if directory is None:
+        return skipped(expected, "KAI_BACKUP_DEST is unset, so no backups are watched")
+
+    limit = settings.max_backup_age_hours
+    expected = f"a backup was written in the last {limit:g} hours"
+    if not directory.is_dir():
+        return failed(
+            expected, f"{directory} does not exist - is the backup disk mounted?"
+        )
+
+    archives = list(directory.glob("*.tar.gz"))
+    if not archives:
+        return failed(expected, f"no archives in {directory}")
+
+    newest = max(archives, key=lambda path: path.stat().st_mtime)
+    age_hours = (time.time() - newest.stat().st_mtime) / 3600
+    seen = f"{newest.name} is {age_hours:.0f}h old ({len(archives)} kept)"
+    if age_hours > limit:
+        return failed(expected, seen)
+    return passed(expected, seen)
+
+
 def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
     expected = "at least one node answers"
     nodes = parts.get("nodes")
@@ -440,4 +490,9 @@ BUILTIN: Sequence[Check] = (
         _writes_still_require_confirmation,
     ),
     Check("node-present", "At least one machine answers.", _a_node_is_present),
+    Check(
+        "backup-recent",
+        "Something is still being written to the backup disk.",
+        _backups_are_recent,
+    ),
 )

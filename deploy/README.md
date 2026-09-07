@@ -219,6 +219,26 @@ The units are user units, and `Linger=yes` is set for `kaiwen`, so the timer
 runs when nobody is logged in. `ProtectSystem=strict` makes `/srv` read-only,
 which is why the service names `/srv/ai/backups` in `ReadWritePaths=`.
 
+### Noticing when it stops
+
+The script fails loudly and correctly when the disk is not mounted. It fails
+into a journal, though, and the reason this section exists is that `/srv/ai`
+was unmounted by hand and stayed down for six days while nothing said so.
+
+So set `KAI_BACKUP_DEST` in Kai's `.env` as well as relying on the script's own
+default:
+
+```
+KAI_BACKUP_DEST=/srv/ai/backups
+```
+
+That switches on the `backup-recent` self-check, which runs every 30 minutes
+with the others and appears on `/console` and `/observability`. It fails if the
+directory is gone — the shape a missing mount takes — or if the newest archive
+is more than `KAI_BACKUP_MAX_AGE_HOURS` old, 48 by default, which is two missed
+nights rather than one. **Unset, it skips**: a missing directory is only a
+failure once somebody has said backups are expected here.
+
 ### Restoring
 
 ```
@@ -227,6 +247,11 @@ tar -xzf /srv/ai/backups/kai-data-YYYYmmdd-HHMMSS.tar.gz -C /tmp/restore
 
 Stop the backend before putting a database back, or it will be writing to the
 file you are replacing.
+
+Verified by hand on 2026-09-07 against `kai-data-20260907-033413.tar.gz`:
+extracts to a single `memory.db`, `PRAGMA integrity_check` returns `ok`, and
+all 26 tables are present and populated. A backup nobody has ever restored is a
+hypothesis, not a backup.
 
 ### What this does not protect against
 
