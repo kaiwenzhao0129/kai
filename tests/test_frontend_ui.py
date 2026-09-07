@@ -170,3 +170,81 @@ def test_choosing_the_conversation_already_open_does_nothing(qapp) -> None:
 
     assert [b.text() for b in window.chat_view.messages()] == ["mid-stream"]
     window.close()
+
+
+# -- tools, and the question they produce ------------------------------------
+
+
+def test_the_pending_bar_is_hidden_until_there_is_something_to_answer(qapp) -> None:
+    """A confirmation bar that is always visible teaches people to ignore it,
+    which is the failure a permission prompt cannot afford."""
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    assert window.pending_bar.isHidden() is True
+    window.close()
+
+
+def test_a_proposed_write_is_shown_with_what_it_would_do(qapp) -> None:
+    """The summary is the manager's, written from the real arguments - not the
+    model's account of what it was doing. That distinction is the whole reason
+    a person is being asked."""
+    from kai.frontend.client import Answer
+
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window._current_bubble = window.chat_view.add_message("assistant", "")
+
+    window._on_answer(
+        Answer(
+            text="",
+            model="qwen3:14b",
+            pending_tool={
+                "tool": "write_file",
+                "permission": "write",
+                "summary": "Run write_file with path='/tmp/notes.md'",
+                "arguments": {"path": "/tmp/notes.md", "content": "hi"},
+            },
+        )
+    )
+
+    assert window.pending_bar.pending["tool"] == "write_file"
+    assert "write_file" in window.pending_bar._what.text()
+    assert "/tmp/notes.md" in window.pending_bar._detail.text()
+    window.close()
+
+
+def test_declining_runs_nothing_and_clears(qapp) -> None:
+    """There is no reject call to make: the write never executed and the token
+    expires on its own. Forgetting it is the whole of saying no."""
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window.pending_bar.show_pending({"tool": "write_file", "summary": "..."})
+
+    window.pending_bar._on_declined()
+
+    assert window.pending_bar.pending is None
+    assert window.pending_bar.isHidden() is True
+    window.close()
+
+
+def test_a_degraded_answer_says_what_was_missing(qapp) -> None:
+    """Modules 22 and 30 made the backend report it; the window used to throw it
+    away, so an answer written without recall looked like one that needed none."""
+    from kai.frontend.client import Answer
+
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window._current_bubble = window.chat_view.add_message("assistant", "")
+
+    window._on_answer(Answer(text="an answer", model="qwen3:14b", degraded=("memory",)))
+
+    assert "without memory" in window.status_indicator.text()
+    window.close()
+
+
+def test_a_failed_tool_leaves_the_question_up(qapp) -> None:
+    """Clearing it would look like the write went through."""
+    window = MainWindow(BackendClient(base_url="http://127.0.0.1:1"))
+    window.pending_bar.show_pending({"tool": "write_file", "summary": "..."})
+
+    window._on_tool_failed("permission denied")
+
+    assert window.pending_bar.isHidden() is False
+    assert window.pending_bar.pending is not None
+    window.close()

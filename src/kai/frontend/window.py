@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -21,14 +22,16 @@ from PySide6.QtWidgets import (
 )
 
 from kai.frontend.client import BackendClient
-from kai.frontend.widgets import ChatView, InputBar, StatusIndicator
+from kai.frontend.widgets import ChatView, InputBar, PendingBar, StatusIndicator
 from kai.frontend.widgets.message_bubble import MessageBubble
 from kai.frontend.workers import (
+    ChatWorker,
     ConversationsWorker,
     ConversationWorker,
     HistoryWorker,
     StatusWorker,
     StreamWorker,
+    ToolWorker,
 )
 
 STATUS_INTERVAL_MS = 15_000
@@ -44,6 +47,8 @@ class MainWindow(QMainWindow):
         self._status_worker: StatusWorker | None = None
         self._conversations_worker: ConversationsWorker | None = None
         self._history_worker: HistoryWorker | None = None
+        self._chat_worker: ChatWorker | None = None
+        self._tool_worker: ToolWorker | None = None
         self._current_bubble: MessageBubble | None = None
         self._closing = False
 
@@ -60,6 +65,18 @@ class MainWindow(QMainWindow):
         self.conversations.activated.connect(self._on_conversation_chosen)
         self.new_button = QPushButton("New")
         self.new_button.clicked.connect(self.clear_conversation)
+
+        # Tools are opt-in here exactly as they are in the API. Turning them on
+        # also turns off streaming, because `/chat/stream` does not run the
+        # agent loop - a tool call is a decision that has to finish before
+        # anything can be said about it.
+        self.use_tools = QCheckBox("Tools")
+        self.use_tools.setToolTip(
+            "Let Kai use read-only tools, and ask before anything that changes."
+        )
+
+        self.pending_bar = PendingBar()
+        self.pending_bar.approved.connect(self._approve_pending)
 
         self.chat_view = ChatView()
         self.input_bar = InputBar()
@@ -78,9 +95,11 @@ class MainWindow(QMainWindow):
         picker.addWidget(QLabel("Conversation"))
         picker.addWidget(self.conversations, 1)
         picker.addWidget(self.new_button)
+        picker.addWidget(self.use_tools)
         layout.addWidget(picker_row)
 
         layout.addWidget(self.chat_view, 1)
+        layout.addWidget(self.pending_bar)
         layout.addWidget(self.input_bar)
         self.setCentralWidget(central)
 
@@ -206,10 +225,35 @@ class MainWindow(QMainWindow):
     def send(self, prompt: str) -> None:
         if self._stream is not None and self._stream.isRunning():
             return
+        if self._chat_worker is not None and self._chat_worker.isRunning():
+            return
 
         self.chat_view.add_message("user", prompt)
         self._current_bubble = self.chat_view.add_message("assistant", "")
         self.input_bar.set_busy(True)
+        self.pending_bar.clear()
+
+        if self.use_tools.isChecked():
+            # No streaming with tools, and the status says so rather than
+            # leaving a person watching an empty bubble wondering why nothing
+            # is arriving a word at a time.
+            self.status_indicator.set_state("busy", "thinking (tools, no stream)…")
+            # Its own name, not `worker`: the streaming branch below binds a
+            # `StreamWorker` to that, and one name for two worker types is how
+            # a type checker ends up asserting a `ChatWorker` has `fragment`.
+            chatting = ChatWorker(
+                self._client,
+                prompt,
+                conversation_id=self._conversation_id,
+                use_tools=True,
+                parent=self,
+            )
+            chatting.answered.connect(self._on_answer)
+            chatting.failed.connect(self._on_failed)
+            self._chat_worker = chatting
+            chatting.start()
+            return
+
         self.status_indicator.set_state("busy", "thinking…")
 
         worker = StreamWorker(self._client, prompt, (), self._conversation_id, self)
@@ -222,6 +266,70 @@ class MainWindow(QMainWindow):
     def stop(self) -> None:
         if self._stream is not None:
             self._stream.cancel()
+
+    def _on_answer(self, answer) -> None:
+        """A complete reply, and possibly a question about a write.
+
+        Says which model answered and what could not be reached. Modules 22 and
+        30 made the backend report both and this window used to discard them,
+        so an answer written without recall looked exactly like an answer that
+        needed none.
+        """
+        if self._current_bubble is not None:
+            self._current_bubble.set_text(answer.text or "")
+        self.input_bar.set_busy(False)
+        self._current_bubble = None
+        self._chat_worker = None
+
+        note = answer.model or "answered"
+        if answer.degraded:
+            note += f" - without {', '.join(answer.degraded)}"
+        self.status_indicator.set_state(
+            "degraded" if answer.degraded else "connected", note
+        )
+
+        if answer.pending_tool:
+            self.pending_bar.show_pending(answer.pending_tool)
+
+    def _approve_pending(self) -> None:
+        """Run the write the person just approved.
+
+        The arguments sent are the ones in the proposal they read, unchanged.
+        `BackendClient.run_confirmed` mints the token and spends it, which is
+        two requests because a model can name a tool and only a person's
+        decision produces the second.
+        """
+        pending = self.pending_bar.pending
+        if pending is None:
+            return
+        self.pending_bar.set_busy(True)
+        worker = ToolWorker(
+            self._client,
+            str(pending.get("tool", "")),
+            dict(pending.get("arguments", {})),
+            parent=self,
+        )
+        worker.done.connect(self._on_tool_done)
+        worker.failed.connect(self._on_tool_failed)
+        self._tool_worker = worker
+        worker.start()
+
+    def _on_tool_done(self, output: str) -> None:
+        self.pending_bar.set_busy(False)
+        self.pending_bar.clear()
+        self.chat_view.add_message("assistant", output or "(the tool said nothing)")
+        self._tool_worker = None
+
+    def _on_tool_failed(self, detail: str) -> None:
+        """A refused or broken tool leaves the bar up.
+
+        Clearing it would look like the write went through. The person asked for
+        something that did not happen, and the honest thing is to say so and
+        leave the decision where it was.
+        """
+        self.pending_bar.set_busy(False)
+        self.status_indicator.set_state("degraded", f"tool failed: {detail}")
+        self._tool_worker = None
 
     def _on_fragment(self, fragment: str) -> None:
         if self._current_bubble is not None:

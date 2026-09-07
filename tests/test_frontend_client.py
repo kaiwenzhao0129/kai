@@ -256,3 +256,53 @@ def test_chat_surfaces_a_write_waiting_for_a_person():
     answer = client.chat("tidy my notes", use_tools=True)
 
     assert answer.pending_tool["tool"] == "write_file"
+
+
+# -- running a write a person approved ---------------------------------------
+
+
+def test_run_confirmed_mints_a_token_then_spends_it():
+    """Two requests, because that is the design. The first mints a token and is
+    refused with 409; the same call carrying it runs. A model can name a tool,
+    and only the second request runs it."""
+    sent = []
+
+    def opener(request, timeout=None):
+        sent.append(json.loads(request.data))
+        if len(sent) == 1:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                409,
+                "Conflict",
+                {},
+                io.BytesIO(
+                    json.dumps(
+                        {
+                            "error": "ConfirmationRequiredError",
+                            "confirmation_token": "tok-123",
+                            "summary": "Run write_file...",
+                        }
+                    ).encode()
+                ),
+            )
+        return FakeResponse(
+            json.dumps({"tool": "write_file", "ok": True, "output": "written"}).encode()
+        )
+
+    output = BackendClient(opener=opener).run_confirmed(
+        "write_file", {"path": "/tmp/x", "content": "hi"}
+    )
+
+    assert output == "written"
+    assert sent[0].get("confirmation") is None, "the first call must not carry a token"
+    assert sent[1]["confirmation"] == "tok-123"
+    assert sent[1]["arguments"] == sent[0]["arguments"], (
+        "what runs must be what the person approved"
+    )
+
+
+def test_a_read_only_tool_needs_no_second_request():
+    body = json.dumps({"tool": "system_status", "ok": True, "output": "fine"})
+    client = BackendClient(opener=_opener(body))
+
+    assert client.run_confirmed("system_status", {}) == "fine"
