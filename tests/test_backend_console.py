@@ -181,3 +181,37 @@ def test_it_renders_when_a_store_is_unavailable(console, memory):
 
     assert page.status_code == 200
     assert "Waiting for you" in page.text
+
+
+# -- refusing must be a decision, not an empty approval ----------------------
+
+
+def test_approve_is_disabled_until_something_is_chosen(console, tmp_path):
+    """`approved: []` refuses everything, so a button saying "approve" that
+    posts an empty list does the opposite of what it says. It starts disabled
+    and the script enables it on a choice."""
+    with console(_Writer(str(tmp_path / "x.md"))) as client:
+        client.post("/runs", json={"goal": "tidy up"})
+        page = client.get("/console").text
+
+    assert 'class="go" disabled' in page
+
+
+def test_refusing_is_its_own_button(console, tmp_path):
+    with console(_Writer(str(tmp_path / "x.md"))) as client:
+        client.post("/runs", json={"goal": "tidy up"})
+        page = client.get("/console").text
+
+    assert "Refuse all" in page
+    assert 'data-reject="1"' in page
+
+
+def test_the_page_says_what_not_approving_means(console, tmp_path):
+    """A batch is answered once and in full. Somebody ticking three of fourteen
+    boxes needs to know the other eleven are being refused, not deferred."""
+    with console(_Writer(str(tmp_path / "x.md"))) as client:
+        client.post("/runs", json={"goal": "tidy up"})
+        page = client.get("/console").text
+
+    assert "anything you do not approve is refused" in page.lower()
+    assert "no deciding later" in page.lower()

@@ -97,6 +97,11 @@ button {
   cursor: pointer;
 }
 button.go { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.no { color: var(--bad); }
+.rule {
+  color: var(--muted); font-size: .82rem; margin: .7rem 0 0;
+  border-top: 1px solid var(--rule); padding-top: .6rem;
+}
 button:disabled { opacity: .5; cursor: default; }
 .said { font-size: .87rem; color: var(--muted); margin-left: .3rem; }
 .rows {
@@ -140,6 +145,23 @@ function token() {
   }
   return t;
 }
+// "Approve selected" with nothing selected posts an empty list, and an empty
+// list refuses everything - a button saying approve doing the opposite of what
+// it says. So it stays disabled until something is chosen, and refusing is its
+// own button that says so.
+document.addEventListener('change', (event) => {
+  const form = event.target.closest('form[data-run]');
+  if (!form) return;
+  const any = form.querySelectorAll('input[name=proposal]:checked').length > 0;
+  form.querySelector('button.go').disabled = !any;
+});
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-reject]');
+  if (!button) return;
+  const form = button.closest('form[data-run]');
+  form.dataset.refuse = '1';
+  form.requestSubmit();
+});
 document.addEventListener('submit', async (event) => {
   const form = event.target;
   if (!form.dataset.run) return;
@@ -147,9 +169,15 @@ document.addEventListener('submit', async (event) => {
   const said = form.querySelector('.said');
   const t = token();
   if (!t) { said.textContent = 'paste your token first'; return; }
-  const approved = [...form.querySelectorAll('input[name=proposal]:checked')]
-    .map((box) => Number(box.value));
-  said.textContent = 'sending...';
+  const refusing = form.dataset.refuse === '1';
+  delete form.dataset.refuse;
+  const approved = refusing ? [] : [...form.querySelectorAll(
+    'input[name=proposal]:checked')].map((box) => Number(box.value));
+  if (!refusing && approved.length === 0) {
+    said.textContent = 'choose something first';
+    return;
+  }
+  said.textContent = refusing ? 'refusing...' : 'approving...';
   try {
     const response = await fetch(`/runs/${form.dataset.run}/approve`, {
       method: 'POST',
@@ -161,7 +189,8 @@ document.addEventListener('submit', async (event) => {
       return;
     }
     const run = await response.json();
-    said.textContent = `answered - ${run.awaiting} still waiting`;
+    said.textContent = (refusing ? 'refused' : 'approved') +
+      ` - ${run.awaiting} still waiting`;
     form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
   } catch (error) {
     said.textContent = 'could not reach Kai';
@@ -221,8 +250,11 @@ def _waiting(runs: list[Any]) -> str:
             f'<p class="meta">run #{run.id} &middot; {len(queued)} change'
             f"{'' if len(queued) == 1 else 's'} waiting</p>"
             f"{_writes(queued)}"
+            f'<p class="rule">A batch is answered once and in full: anything '
+            f"you do not approve is refused. There is no deciding later.</p>"
             f'<div class="actions">'
-            f'<button type="submit" class="go">Approve selected</button>'
+            f'<button type="submit" class="go" disabled>Approve selected</button>'
+            f'<button type="button" class="no" data-reject="1">Refuse all</button>'
             f'<span class="said"></span></div></form>'
         )
     return "".join(cards)
