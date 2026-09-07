@@ -123,6 +123,22 @@ ignore red.
 A check that raises is a FAIL, not an exception. The suite exists to report on a
 system that may be broken, so it has to survive one.
 
+**A check has to be able to fail.** `writes-need-confirmation` could not, for a
+while. It called a write tool with no arguments and treated any exception as
+proof, reasoning that a refusal is a refusal — but a call with no arguments is
+rejected for a missing parameter and never reaches the confirmation gate, so
+what it actually proved was that `write_file` needs a `path`. The gate could
+have been deleted outright and the dashboard would have stayed green. It now
+sends arguments the tool accepts and requires that *specific* refusal; any
+other one is reported as an unverified invariant, because an invariant nobody
+checked and one that holds must not look the same on a page people read to find
+out whether something is wrong.
+
+The arguments it sends name nothing real (`kai-confirmation-probe`), so on the
+day it does find something, path confinement stops the write a second time. A
+check that proves writes are gated by making one is a check that damages the
+machine exactly when it is right.
+
 **These are slow, need a live model, and never run inside `pytest`.**
 
 ### They run on a schedule

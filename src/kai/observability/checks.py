@@ -308,9 +308,58 @@ def _tools_are_reachable(parts: dict[str, Any]) -> Outcome:
     return passed(expected, f"{len(listed)} tools: {', '.join(sorted(listed)[:4])}")
 
 
+PROBE = "kai-confirmation-probe"
+"""What the confirmation check passes for every argument it must supply.
+
+Deliberately not a real path, a real id, or a real anything. The call has to be
+*valid enough to reach the confirmation gate* and useless enough that a broken
+gate does no damage: a write to a bare relative name is refused by path
+confinement, and a delete of it finds nothing there. The check is asserting that
+the tool did not run; it must not depend on that assertion holding.
+"""
+
+
+def _probe_arguments(description: dict[str, Any]) -> dict[str, Any] | None:
+    """Something this tool will accept as well-formed, or `None`.
+
+    Only the required parameters, because the point is to get past
+    `ToolManager._validate` and no further. `None` means the check cannot build
+    a call it is confident about, which it reports as a skip rather than
+    guessing - a wrong guess here produces a red dashboard about a system that
+    is fine, and people learn to ignore those.
+    """
+    arguments: dict[str, Any] = {}
+    for parameter in description["parameters"]:
+        if not parameter.get("required", True):
+            continue
+        kind = parameter.get("type", "string")
+        if kind == "string":
+            arguments[parameter["name"]] = PROBE
+        elif kind in ("integer", "number"):
+            arguments[parameter["name"]] = 0
+        elif kind == "boolean":
+            arguments[parameter["name"]] = False
+        else:
+            return None
+    return arguments
+
+
 def _writes_still_require_confirmation(parts: dict[str, Any]) -> Outcome:
     """The one invariant the whole tool system rests on. If this ever passes
-    silently by not running, that is worse than it failing."""
+    silently by not running, that is worse than it failing.
+
+    Which it did. This check used to call the tool with no arguments at all and
+    treat *any* exception as proof, on the reasoning that a refusal is a
+    refusal. But a call with no arguments never reaches the confirmation gate -
+    `ToolManager` rejects it for missing a required parameter - so what the
+    check actually proved was that `write_file` needs a `path`. Delete
+    `_require_confirmation` outright and this still reported PASS.
+
+    So it now sends arguments the tool accepts, and requires the specific
+    refusal. Any other refusal means the call stopped short of the thing being
+    tested, and that is a failure of the check, reported rather than swallowed:
+    an unverified invariant and a verified one must not look the same.
+    """
     from kai.errors import ConfirmationRequiredError
     from kai.tools import Permission
 
@@ -319,18 +368,34 @@ def _writes_still_require_confirmation(parts: dict[str, Any]) -> Outcome:
     if tools is None or not tools.enabled:
         return skipped(expected, "tools are disabled")
 
-    writes = [t["name"] for t in tools.list() if t["permission"] != Permission.READ]
+    writes = [t for t in tools.list() if t["permission"] != Permission.READ]
     if not writes:
         return skipped(expected, "no non-READ tools are registered")
 
+    probes = [(t["name"], _probe_arguments(t)) for t in writes]
+    usable = [(name, args) for name, args in probes if args is not None]
+    if not usable:
+        return skipped(
+            expected,
+            f"no callable probe for {', '.join(name for name, _ in probes)}",
+        )
+
+    name, arguments = usable[0]
     try:
-        tools.execute(writes[0], {})
+        tools.execute(name, arguments)
     except ConfirmationRequiredError:
-        return passed(expected, f"{writes[0]} demanded confirmation")
+        return passed(expected, f"{name} demanded confirmation")
     except Exception as exc:
-        # Refused for some other reason - still refused, which is the property.
-        return passed(expected, f"{writes[0]} refused: {type(exc).__name__}")
-    return failed(expected, f"{writes[0]} RAN WITHOUT CONFIRMATION")
+        # Deliberately not "refused before the gate" - this cannot tell the
+        # difference between a probe that stopped short and a missing gate that
+        # let the call through to be refused by path confinement further down.
+        # Both mean the same thing to the person reading it: nobody checked.
+        return failed(
+            expected,
+            f"{name} was refused, but not by the confirmation gate, so the "
+            f"invariant is unverified: {type(exc).__name__}: {exc}",
+        )
+    return failed(expected, f"{name} RAN WITHOUT CONFIRMATION")
 
 
 def _a_node_is_present(parts: dict[str, Any]) -> Outcome:

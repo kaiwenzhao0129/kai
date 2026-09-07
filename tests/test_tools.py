@@ -201,6 +201,35 @@ def test_invented_token_is_refused(manager: ToolManager, allowed: Path) -> None:
         )
 
 
+def test_an_impossible_write_never_reaches_a_person(
+    manager: ToolManager, allowed: Path
+) -> None:
+    """Arguments are checked before the confirmation gate, not after.
+
+    A call missing a required parameter used to mint a token and raise
+    `ConfirmationRequiredError` with a summary that had nothing in it - the
+    string was literally "Run write_file:" - so somebody was asked to approve
+    an action they could not see. Saying yes then consumed the token and
+    *failed validation*, spending an approval on a call that could never run.
+    """
+    with pytest.raises(ToolInputError, match="requires 'path'"):
+        manager.execute("write_file", {})
+    with pytest.raises(ToolInputError, match="unexpected"):
+        manager.execute("write_file", {"path": "x", "content": "y", "colour": "red"})
+
+
+def test_a_valid_write_still_reaches_the_gate(
+    manager: ToolManager, allowed: Path
+) -> None:
+    """The reorder must not let a well-formed write past on its way through."""
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute(
+            "write_file", {"path": str(allowed / "n.txt"), "content": "hello"}
+        )
+    assert "n.txt" in caught.value.summary
+    assert not (allowed / "n.txt").exists()
+
+
 def test_revoking_destroys_the_permission(manager: ToolManager, allowed: Path) -> None:
     """Saying no must take the credential away, not wait for it to lapse.
 

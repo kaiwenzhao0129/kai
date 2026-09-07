@@ -63,6 +63,14 @@ POST /tools/execute  {"tool": "write_file", "arguments": {...},
 409 rather than 403: the request is not forbidden, it is *incomplete*. Retrying
 it unchanged is wrong; retrying with the token is right.
 
+**A malformed call never gets that far.** Arguments are validated before the
+confirmation gate, so a call missing a required parameter comes back 422 and no
+token is minted. This used to be the other way round, which meant a model that
+named `write_file` and forgot to say which file produced a permission prompt
+reading `Run write_file:` — an empty summary, in front of a person, for an
+action nobody could see. Approving it consumed the token and *then* failed
+validation, so the approval was spent on a call that could never run.
+
 Each token is:
 
 - **single-use** — replaying it is refused
