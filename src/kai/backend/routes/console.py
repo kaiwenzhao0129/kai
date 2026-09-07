@@ -18,6 +18,8 @@ Specification: `specs/32-console.md`
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
@@ -133,5 +135,9 @@ def console(
             plans=_guard("plans", lambda: planner.list(limit=20), []),
             activity=_guard("device", lambda: device.state.activity, "unknown"),
             version=__version__,
+            # Stamped so a page left open all afternoon says when it was true.
+            # A console with no time on it is the same hazard as a dashboard
+            # showing no failures because nothing has been checked since Tuesday.
+            rendered_at=datetime.now(),
         )
     )

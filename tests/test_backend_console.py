@@ -215,3 +215,50 @@ def test_the_page_says_what_not_approving_means(console, tmp_path):
 
     assert "anything you do not approve is refused" in page.lower()
     assert "no deciding later" in page.lower()
+
+
+# -- what the models did -----------------------------------------------------
+
+
+def test_usage_is_shown_per_model_proportionally():
+    """A bar rather than a column of integers: the useful question is which
+    model is doing the work, and arithmetic should not be the reader's job."""
+    from kai.backend.console_page import _usage
+
+    class _Use:
+        def __init__(self, model, calls, avg_ms, tokens, prompt_tokens):
+            self.model = model
+            self.calls = calls
+            self.avg_ms = avg_ms
+            self.tokens = tokens
+            self.prompt_tokens = prompt_tokens
+
+    html = _usage(
+        [
+            _Use("qwen3:14b", 40, 210.0, 900, 12000),
+            _Use("qwen2.5-coder:7b", 10, 90.0, 300, 2000),
+        ]
+    )
+
+    # Busiest fills the bar; the other is a quarter of it.
+    assert "width:100%" in html
+    assert "width:25%" in html
+    # Prompt tokens beside output tokens, because they are usually much larger
+    # and a usage figure that hides that reads as though Kai is cheap.
+    assert "900 out, 12000 in" in html
+
+
+def test_usage_says_so_when_nothing_has_been_asked():
+    from kai.backend.console_page import _usage
+
+    assert "Nothing has been asked" in _usage([])
+
+
+def test_the_page_says_when_it_was_true(console):
+    """A console with no time on it is the same hazard as a dashboard showing no
+    failures because nothing has been checked since Tuesday."""
+    with console() as client:
+        page = client.get("/console").text
+
+    assert "as of " in page
+    assert 'href="/console"' in page, "no way to refresh a page that never changes"

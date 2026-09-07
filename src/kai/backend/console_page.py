@@ -122,6 +122,23 @@ button:disabled { opacity: .5; cursor: default; }
   border-radius: 10px; margin-bottom: 1rem; font-weight: 600;
 }
 footer { color: var(--muted); font-size: .8rem; margin-top: 3rem; }
+.use {
+  display: grid; grid-template-columns: 11rem 1fr auto;
+  gap: .2rem .8rem; align-items: center; margin-bottom: .5rem;
+}
+.use-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .84rem; overflow: hidden; text-overflow: ellipsis;
+}
+.bar { background: var(--rule); border-radius: 999px; height: .5rem; }
+.bar span {
+  display: block; height: 100%; border-radius: 999px; background: var(--accent);
+}
+.use-n { font-size: .84rem; white-space: nowrap; }
+.use-t {
+  grid-column: 2 / -1; color: var(--muted); font-size: .78rem;
+}
+.asof { color: var(--muted); font-size: .8rem; }
 label.token {
   display: block; margin: .6rem 0 0; font-size: .85rem; color: var(--muted);
 }
@@ -280,6 +297,32 @@ def _in_flight(runs: list[Any], plans: list[Any], activity: str) -> str:
     return f'<dl class="rows">{"".join(rows)}</dl>'
 
 
+def _usage(models: list[Any]) -> str:
+    """What each model actually did, sized against the busiest one.
+
+    A bar rather than a number because the useful question is proportion - which
+    model is doing the work - and a column of integers makes that arithmetic the
+    reader's job. `prompt_tokens` is shown beside `tokens` because it is usually
+    much the larger of the two: a long conversation is re-sent every turn, and a
+    usage figure that hides that reads as though Kai is cheap.
+    """
+    if not models:
+        return '<p class="empty">Nothing has been asked of a model yet.</p>'
+    busiest = max(m.calls for m in models) or 1
+    rows = []
+    for m in sorted(models, key=lambda m: -m.calls):
+        width = max(2, round(100 * m.calls / busiest))
+        timing = f"{m.avg_ms:.0f}ms avg" if m.avg_ms else "no timing"
+        rows.append(
+            f'<div class="use"><div class="use-name">{escape(m.model)}</div>'
+            f'<div class="bar"><span style="width:{width}%"></span></div>'
+            f'<div class="use-n">{m.calls} call{"" if m.calls == 1 else "s"}</div>'
+            f'<div class="use-t">{timing} &middot; {m.tokens} out, '
+            f"{m.prompt_tokens} in</div></div>"
+        )
+    return "".join(rows)
+
+
 def _health(dash: Any) -> str:
     checks = (
         f'<span class="pill bad">{dash.checks_failing} failing</span>'
@@ -319,6 +362,7 @@ def render(
     plans: list[Any],
     activity: str = "idle",
     version: str = "",
+    rendered_at: datetime | None = None,
 ) -> str:
     """The whole page.
 
@@ -340,7 +384,9 @@ def render(
         "<title>Kai</title>"
         f"<style>{STYLE}</style></head><body><main>"
         "<h1>Kai</h1>"
-        f'<p class="sub">What is waiting for you, and what it is doing.</p>'
+        f'<p class="sub">What is waiting for you, and what it is doing. '
+        f'<span class="asof">as of {_when(rendered_at)} &middot; '
+        f'<a href="/console">refresh</a></span></p>'
         f"{stopped}"
         "<h2>Waiting for you</h2>"
         f"{_waiting(awaiting)}"
@@ -350,6 +396,8 @@ def render(
         'placeholder="Bearer token"></label>'
         "<h2>In flight</h2>"
         f"{_in_flight(running, plans, activity)}"
+        "<h2>What the models did</h2>"
+        f"{_usage(dashboard.models)}"
         "<h2>Health</h2>"
         f"{_health(dashboard)}"
         f"<footer>Kai {escape(version)} &middot; this page shows status and "
