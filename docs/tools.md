@@ -68,7 +68,15 @@ Each token is:
 - **single-use** — replaying it is refused
 - **bound to exact arguments** by SHA-256 fingerprint, so a token issued to
   write `notes.txt` cannot be used to write `.bashrc`
-- **expiring** after five minutes
+- **expiring** after an hour by default (`KAI_TOOLS_CONFIRMATION_TTL`, floor of
+  60 seconds). This said *five minutes* until the default was lengthened, and a
+  stale number here is not a typo — it is what somebody reasons about when they
+  decide how long a refused write stays dangerous.
+- **revocable** — `ToolManager.revoke(token)` destroys one outright, and saying
+  no is *supposed* to call it. Expiry is a backstop for the case where nobody
+  ever answers, not the mechanism for a refusal: a token that merely lapses
+  leaves the write executable for the rest of the hour by anything still
+  holding it, and the record meanwhile says the write was refused.
 - **unguessable** — `secrets.token_urlsafe(24)`
 
 Every one of those has a test asserting the refusal.

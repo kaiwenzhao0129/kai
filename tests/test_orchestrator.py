@@ -18,7 +18,7 @@ from kai.backend.agent import run as agent_run
 from kai.backend.orchestrator import Orchestrator
 from kai.brain import Brain
 from kai.brain.messages import Completion, Message, ToolCall
-from kai.errors import RunFinishedError, RunNotFoundError
+from kai.errors import RunFinishedError, RunNotFoundError, ToolPermissionError
 from kai.orchestrator import ProposalState, Runs, RunStatus
 
 
@@ -216,6 +216,63 @@ def test_declining_leaves_the_file_alone(build, tmp_path):
     assert done.proposals[0].state is ProposalState.REJECTED
 
 
+def test_a_refused_write_cannot_be_run_with_its_own_token(
+    build, tmp_path, enabled_tools
+):
+    """Refusing must destroy the permission, not just record the refusal.
+
+    The token is the whole of the permission. `ToolManager.execute` checks it
+    and the fingerprint it was issued against, and never looks at a run - so
+    before this, the write a person had just refused was still executable by
+    anything holding the token, for as long as the confirmation lifetime
+    allowed. That lifetime is an hour. The run record, meanwhile, said
+    ``rejected``, which is worse than saying nothing at all.
+    """
+    target = tmp_path / "new.txt"
+    arguments = {"path": str(target), "content": "hi"}
+    orchestrator = build(
+        [
+            Completion(text="1. write the file", model="scripted"),
+            _calls(("write_file", arguments)),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write a file").id)
+    token = run.queued[0].token
+
+    orchestrator.approve(run.id, [])
+
+    assert enabled_tools.answerable_for(token) is None
+    with pytest.raises(ToolPermissionError):
+        enabled_tools.execute("write_file", arguments, confirmation=token)
+    assert not target.exists()
+
+
+def test_refusing_one_does_not_disarm_the_one_approved(build, tmp_path):
+    """The other half of the same guarantee, and the way to get it wrong.
+
+    Revoking on refusal must reach exactly the refused proposals. A revoke that
+    swept the batch would take the approved write's token with it, and the
+    person's yes would fail as an expired token - a refusal wearing the costume
+    of a restart.
+    """
+    first, second = tmp_path / "a.txt", tmp_path / "b.txt"
+    orchestrator = build(
+        [
+            Completion(text="1. write both", model="scripted"),
+            _calls(
+                ("write_file", {"path": str(first), "content": "a"}),
+                ("write_file", {"path": str(second), "content": "b"}),
+            ),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write two files").id)
+    done = orchestrator.approve(run.id, [run.queued[0].id])
+
+    assert first.read_text() == "a"
+    assert not second.exists()
+    assert done.proposals[0].state is ProposalState.APPROVED
+
+
 def test_silence_about_a_write_is_a_no(build, tmp_path):
     """Approving some must reject the rest, not leave them pending."""
     first, second = tmp_path / "a.txt", tmp_path / "b.txt"
@@ -285,6 +342,42 @@ def test_cancelling_rejects_whatever_was_queued(build, tmp_path):
     assert cancelled.proposals[0].state is ProposalState.REJECTED
     assert cancelled.queued == ()
     assert not target.exists()
+
+
+def test_cancelling_destroys_the_tokens_it_was_holding(build, tmp_path, enabled_tools):
+    """`RunStore.cancel` names this trap; it only closed half of it.
+
+    Its docstring says a cancelled run holding approvable actions is a trap,
+    *"because approving one later would act on a decision the person already
+    reversed"*. Marking the proposals rejected shuts the `/runs` door. The
+    token opens a different one, at `POST /tools/execute`, which never looks at
+    a run at all.
+    """
+    target = tmp_path / "new.txt"
+    arguments = {"path": str(target), "content": "hi"}
+    orchestrator = build(
+        [
+            Completion(text="1. write the file", model="scripted"),
+            _calls(("write_file", arguments)),
+        ]
+    )
+    run = orchestrator.advance(orchestrator.start("write a file").id)
+    token = run.queued[0].token
+
+    orchestrator.cancel(run.id)
+
+    assert enabled_tools.answerable_for(token) is None
+    with pytest.raises(ToolPermissionError):
+        enabled_tools.execute("write_file", arguments, confirmation=token)
+    assert not target.exists()
+
+
+def test_cancelling_a_finished_run_is_still_harmless(build):
+    """Nothing queued, nothing to revoke, and no second cancellation."""
+    orchestrator = build([Completion(text="1. look", model="scripted")])
+    run = orchestrator.advance(orchestrator.start("just look").id)
+    assert run.status is RunStatus.DONE
+    assert orchestrator.cancel(run.id).status is RunStatus.DONE
 
 
 def test_a_finished_run_does_not_advance_again(build, runs):

@@ -70,6 +70,15 @@ those exact arguments, still single-use. **There is no second path to a write
 and no flag that skips the first one.** Batching changed how often you are
 asked - once per run instead of once per file - and nothing else.
 
+**Refusing destroys the token**, and this needed saying because for a while it
+did not. Marking a proposal `rejected` shuts the `/runs` door; the token opens
+a different one at `POST /tools/execute`, which is handed a tool, arguments and
+a confirmation, and never looks at a run. So a write you refused - or a whole
+run you cancelled - stayed executable by anything still holding its token until
+the confirmation lapsed. `cancel` had already named the hazard in its own
+docstring and closed the half of it that lives in the record. Both halves are
+closed now: refusing a proposal, cancelling a run, and failing one all revoke.
+
 ### Writes aimed at the same thing
 
 A tool may declare which of its arguments names the thing it changes —

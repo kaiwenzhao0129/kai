@@ -95,9 +95,17 @@ class PendingBar(QWidget):
     def _on_declined(self) -> None:
         """Declining runs nothing and needs to tell nobody.
 
-        There is no "reject" call to make: the write was never executed, and the
-        token minted for it expires on its own. Forgetting it is the whole of
-        saying no.
+        True here for a better reason than the one this used to give. It said a
+        token had been minted and would expire on its own - but on the chat
+        path no token exists to expire. `agent.run` under `WritePolicy.STOP`
+        returns the tool, its arguments and a summary and stops *before*
+        proposing anything, so nothing was ever issued; `client.run_confirmed`
+        mints one and spends it in the same breath, only when a person has said
+        yes. Forgetting really is the whole of saying no.
+
+        Where a token does exist - a run's queued proposals - refusing revokes
+        it, because there "it lapses eventually" is not good enough. See
+        `Orchestrator.cancel` and `ToolManager.revoke`.
         """
         self.clear()
         self.declined.emit()

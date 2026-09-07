@@ -251,6 +251,26 @@ class ToolManager:
         # making it fragile.
         del self._pending[confirmation]
 
+    def revoke(self, token: str) -> bool:
+        """Destroy a confirmation nobody is going to say yes to.
+
+        A token is the *whole* of the permission to make one write: `execute`
+        consults it, the fingerprint it was issued against, and nothing else.
+        It never looks at a run, a proposal or a record. So a refusal that only
+        writes "rejected" into a record leaves the write executable by anything
+        still holding the token - and the record then says it did not happen,
+        which is worse than saying nothing.
+
+        `Orchestrator.cancel` names this trap exactly - *"approving one later
+        would act on a decision the person already reversed"* - and closed the
+        record half of it. This is the other half.
+
+        Returns whether there was one to destroy, so a caller can tell a
+        refusal it acted on from a token that had already expired or been
+        spent. Both are fine outcomes; only the caller knows which it expected.
+        """
+        return self._pending.pop(token, None) is not None
+
     def answerable_for(self, token: str) -> float | None:
         """Seconds left to answer this confirmation, or `None` if it is gone.
 
