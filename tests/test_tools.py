@@ -201,6 +201,63 @@ def test_invented_token_is_refused(manager: ToolManager, allowed: Path) -> None:
         )
 
 
+def test_revoking_destroys_the_permission(manager: ToolManager, allowed: Path) -> None:
+    """Saying no must take the credential away, not wait for it to lapse.
+
+    The token is the whole of the permission: `execute` checks it and the
+    fingerprint, and never looks at a run or a record. So a refusal recorded
+    only in a record leaves the write executable by anything still holding the
+    token, while the record says it did not happen.
+    """
+    arguments = {"path": str(allowed / "refused.txt"), "content": "no"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    token = caught.value.token
+
+    assert manager.revoke(token) is True
+    assert manager.answerable_for(token) is None
+    with pytest.raises(ToolPermissionError, match="unknown"):
+        manager.execute("write_file", arguments, confirmation=token)
+    assert not (allowed / "refused.txt").exists()
+
+
+def test_revoking_twice_is_honest_about_it(manager: ToolManager, allowed: Path) -> None:
+    """A caller needs to tell a refusal it acted on from a token already gone.
+
+    Both are fine outcomes - spent, expired, or refused twice by two people
+    looking at the same page - but only the caller knows which it expected.
+    """
+    arguments = {"path": str(allowed / "twice.txt"), "content": "x"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    assert manager.revoke(caught.value.token) is True
+    assert manager.revoke(caught.value.token) is False
+    assert manager.revoke("never-existed") is False
+
+
+def test_revoking_one_leaves_the_others_alone(
+    manager: ToolManager, allowed: Path
+) -> None:
+    """Refusing the fourth write must not silently refuse the fifth."""
+    tokens = []
+    for name in ("one.txt", "two.txt"):
+        with pytest.raises(ConfirmationRequiredError) as caught:
+            manager.execute(
+                "write_file", {"path": str(allowed / name), "content": name}
+            )
+        tokens.append(caught.value.token)
+
+    manager.revoke(tokens[0])
+    assert manager.answerable_for(tokens[1]) is not None
+    manager.execute(
+        "write_file",
+        {"path": str(allowed / "two.txt"), "content": "two.txt"},
+        confirmation=tokens[1],
+    )
+    assert (allowed / "two.txt").read_text() == "two.txt"
+    assert not (allowed / "one.txt").exists()
+
+
 def test_confirmation_expires(allowed: Path) -> None:
     """Stated in the config rather than borrowed from the default, so the test
     says what it is testing and does not quietly pass when the default moves -

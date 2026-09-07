@@ -302,6 +302,15 @@ class Orchestrator:
         wanted = set(approved)
         for proposal in run.queued:
             if proposal.id not in wanted:
+                # Destroy the token as well as recording the refusal. Marking
+                # the proposal rejected stops *this* door - a later `approve`
+                # sees it is no longer queued - but the token is a credential
+                # in its own right, and `POST /tools/execute` will spend it
+                # without ever looking at a run. Without this, "I approved
+                # these three" leaves the other eleven executable for as long
+                # as the confirmation lifetime allows, while the audit trail
+                # says they were refused.
+                self._tools.revoke(proposal.token)
                 self._runs.resolve(
                     run.id, proposal.id, ProposalState.REJECTED, "not approved"
                 )
@@ -322,6 +331,15 @@ class Orchestrator:
                     else ProposalState.FAILED
                 )
                 log.warning("run #%s: %s %s", run.id, proposal.tool, exc)
+                # Terminal either way, so the token has no further use. Most of
+                # these are already gone - an expired token, or one the manager
+                # consumed before the tool itself failed - and `revoke` says so
+                # by returning False. The case worth covering is a fingerprint
+                # mismatch, which the manager deliberately does *not* consume so
+                # that one wrong call cannot cancel a real confirmation. That
+                # protection is about someone else's token, not this one, and
+                # this proposal is finished with it.
+                self._tools.revoke(proposal.token)
                 self._runs.resolve(run.id, proposal.id, state, str(exc))
                 continue
             self._runs.resolve(
@@ -339,4 +357,16 @@ class Orchestrator:
         return self._runs.finish(run.id, RunStatus.DONE, "complete")
 
     def cancel(self, run_id: int) -> Run:
+        """Call the run off, and destroy what it was holding.
+
+        `RunStore.cancel` marks the queued writes rejected, which is the record
+        half of the trap its own docstring names. The tokens are the other
+        half, and they are the part `ToolManager.execute` actually checks.
+
+        Revoking first, then cancelling: a cancel that failed partway would
+        otherwise leave a run still holding live tokens it had already been
+        told to give up.
+        """
+        for proposal in self._runs.get(run_id).queued:
+            self._tools.revoke(proposal.token)
         return self._runs.cancel(run_id)
