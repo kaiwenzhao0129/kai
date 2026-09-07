@@ -257,6 +257,42 @@ class BackendClient:
             recalled=body.get("recalled", 0),
         )
 
+    def run_confirmed(self, tool: str, arguments: dict[str, Any]) -> str:
+        """Run a tool a person has just approved, and return its output.
+
+        Two requests, because that is the design rather than an inconvenience.
+        `POST /tools/execute` without a confirmation *mints* a token and refuses
+        with 409; the same call carrying the token runs. A model can name a
+        tool, and only the second request runs it.
+
+        **Call this only from a person's decision.** The summary they approved
+        came from `tools.summarise`, written from the real arguments, and the
+        same arguments are sent here - so what runs is what they read. A caller
+        that invoked this on a model's say-so would be the hole the whole
+        confirmation model exists to prevent.
+        """
+        payload = {"tool": tool, "arguments": arguments}
+        try:
+            with self._request("/tools/execute", payload) as response:
+                # Ran without needing a token, so it was read-only after all.
+                return str(json.loads(response.read()).get("output", ""))
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:
+                raise self._fail(exc) from exc
+            body = json.loads(exc.read())
+            token = body.get("confirmation_token")
+            if not token:
+                raise BackendError("no confirmation token was offered") from exc
+        except Exception as exc:
+            raise self._fail(exc) from exc
+
+        payload["confirmation"] = token
+        try:
+            with self._request("/tools/execute", payload) as response:
+                return str(json.loads(response.read()).get("output", ""))
+        except Exception as exc:
+            raise self._fail(exc) from exc
+
     def stream_chat(
         self,
         prompt: str,

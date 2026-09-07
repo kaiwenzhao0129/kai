@@ -143,3 +143,66 @@ class HistoryWorker(QThread):
             self.ready.emit(self._conversation_id, turns)
         except BackendError as exc:
             self.failed.emit(str(exc))
+
+
+class ChatWorker(QThread):
+    """One complete answer, rather than a stream.
+
+    The path that can use tools: `/chat/stream` deliberately does not run the
+    agent loop, because a tool call is a decision that has to finish before
+    anything can be said about it. So a window offering tools waits for the
+    whole answer, and this is that wait kept off the UI thread.
+    """
+
+    answered = Signal(object)
+    failed = Signal(str, str)  # detail, hint
+
+    def __init__(
+        self,
+        client: BackendClient,
+        prompt: str,
+        conversation_id: int | None = None,
+        use_tools: bool = False,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._client = client
+        self._prompt = prompt
+        self._conversation_id = conversation_id
+        self._use_tools = use_tools
+
+    def run(self) -> None:  # noqa: D102 - QThread entry point
+        try:
+            self.answered.emit(
+                self._client.chat(
+                    self._prompt,
+                    conversation_id=self._conversation_id,
+                    use_tools=self._use_tools,
+                )
+            )
+        except BackendError as exc:
+            self.failed.emit(str(exc), exc.hint or "")
+
+
+class ToolWorker(QThread):
+    """Runs a tool a person has approved.
+
+    Started only from a decision somebody made in the window. The client's
+    `run_confirmed` says why that matters: it carries the confirmation token, so
+    whatever this runs is what the person read.
+    """
+
+    done = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, client: BackendClient, tool: str, arguments: dict, parent=None):
+        super().__init__(parent)
+        self._client = client
+        self._tool = tool
+        self._arguments = arguments
+
+    def run(self) -> None:  # noqa: D102 - QThread entry point
+        try:
+            self.done.emit(self._client.run_confirmed(self._tool, self._arguments))
+        except BackendError as exc:
+            self.failed.emit(str(exc))
