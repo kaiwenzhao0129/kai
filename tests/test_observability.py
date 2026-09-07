@@ -282,7 +282,42 @@ def test_the_write_confirmation_invariant_is_checked(config, tmp_path, recorder)
     )
     result = recorder.evaluate({"tools": tools}, only="writes-need-confirmation")[0]
     assert result.verdict is Verdict.PASS
-    assert "confirmation" in result.observed.lower()
+    assert "demanded confirmation" in result.observed
+
+
+def test_the_confirmation_check_fails_when_the_gate_is_gone(config, tmp_path, recorder):
+    """The check has to be able to fail, or it is decoration.
+
+    It used to call the tool with no arguments and count any exception as
+    proof. A call with no arguments is rejected for a missing parameter and
+    never reaches the gate, so this scenario - the gate simply not there -
+    reported PASS.
+    """
+    tools = build_manager(
+        replace(config.tools, enabled=True, allowed_paths=(tmp_path,))
+    )
+    tools._require_confirmation = lambda *a, **k: None  # noqa: SLF001
+
+    result = recorder.evaluate({"tools": tools}, only="writes-need-confirmation")[0]
+    assert result.verdict is Verdict.FAIL
+    assert "unverified" in result.observed
+
+
+def test_the_confirmation_probe_writes_nothing(config, tmp_path, recorder):
+    """Even with the gate removed, and that is the point.
+
+    A check that proves writes are gated by attempting a real one is a check
+    that damages the machine on the day it finds something. The probe passes
+    arguments the tool accepts and that name nothing real, so path confinement
+    stops it a second time.
+    """
+    tools = build_manager(
+        replace(config.tools, enabled=True, allowed_paths=(tmp_path,))
+    )
+    tools._require_confirmation = lambda *a, **k: None  # noqa: SLF001
+
+    recorder.evaluate({"tools": tools}, only="writes-need-confirmation")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_the_plan_draft_is_inside_the_run_trace(config, tmp_path, recorder):

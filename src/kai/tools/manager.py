@@ -155,10 +155,20 @@ class ToolManager:
                 "Add it to KAI_TOOLS_DANGEROUS to permit it."
             )
 
+        # Before the confirmation gate, not after. A call the tool could never
+        # run must never reach a person: they would be shown a summary with no
+        # arguments in it - literally "Run write_file:" - and asked to approve
+        # it, and their yes would consume the token and *then* fail validation.
+        # An approval spent on nothing is worse than a refusal, because the
+        # next honest request has to ask them all over again.
+        #
+        # Nothing here has side effects, so moving it earlier only changes what
+        # gets refused first, and "you did not say which file" is a better
+        # answer than a permission prompt about an unnamed one.
+        self._validate(tool, arguments)
+
         if tool.permission is not Permission.READ:
             self._require_confirmation(tool, arguments, confirmation)
-
-        self._validate(tool, arguments)
 
         log.info(
             "running tool %s (%s) args=%s",
