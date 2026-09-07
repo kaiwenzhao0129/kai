@@ -35,7 +35,7 @@ from kai.backend.routes.observability import dashboard as build_dashboard
 from kai.backend.routes.runs import _to_schema as run_schema
 from kai.backend.schemas import Dashboard
 from kai.logging import get_logger
-from kai.orchestrator import RunStatus
+from kai.orchestrator import ProposalState, RunStatus
 
 log = get_logger(__name__)
 
@@ -110,23 +110,43 @@ def console(
         ),
         EMPTY,
     )
+    # Held as domain objects first, because the schema deliberately does not
+    # carry `token` - exposing it would let anyone who can *read* a run approve
+    # it - and the tokens are what the deadline has to be asked about.
+    queued_runs = _guard(
+        "runs awaiting approval",
+        lambda: runs.list(status=RunStatus.AWAITING_APPROVAL, limit=20),
+        [],
+    )
+    # Converted through the route's own function: `conflicts_with` - which of
+    # the queued writes aim at the same thing - is computed there rather than
+    # stored, and it is exactly what a person needs to notice that the
+    # thirteenth write undoes the fourth.
+    waiting = [run_schema(run) for run in queued_runs]
+
+    # How long each batch may still be answered for, asked rather than
+    # calculated. Pending confirmations live in the tool manager's memory, so a
+    # restart discards them and a deadline worked out by arithmetic would be
+    # confidently wrong. `None` means gone, whichever way it went.
+    #
+    # The soonest deadline governs, and one dead token makes the batch dead: a
+    # batch is answered once and in full, so an approval that could only carry
+    # some of it is not the decision the person is being asked to make.
+    remaining: dict[int, float | None] = {}
+    for run in queued_runs:
+        left = [
+            state.tools.answerable_for(p.token)
+            for p in run.proposals
+            if p.state is ProposalState.QUEUED and p.token
+        ]
+        alive = [seconds for seconds in left if seconds is not None]
+        remaining[run.id] = min(alive) if left and len(alive) == len(left) else None
+
     return HTMLResponse(
         console_page.render(
             dashboard=dash,
-            awaiting=_guard(
-                "runs awaiting approval",
-                # Through the route's own converter, not the domain objects.
-                # `conflicts_with` - which of the queued writes aim at the same
-                # thing - is computed there rather than stored, and it is
-                # exactly what a person needs to notice that the thirteenth
-                # write undoes the fourth. Rendering the domain object instead
-                # would silently drop it, which is how this was found.
-                lambda: [
-                    run_schema(run)
-                    for run in runs.list(status=RunStatus.AWAITING_APPROVAL, limit=20)
-                ],
-                [],
-            ),
+            awaiting=waiting,
+            remaining=remaining,
             running=_guard(
                 "runs in flight",
                 lambda: runs.list(status=RunStatus.RUNNING, limit=20),

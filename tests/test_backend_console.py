@@ -262,3 +262,40 @@ def test_the_page_says_when_it_was_true(console):
 
     assert "as of " in page
     assert 'href="/console"' in page, "no way to refresh a page that never changes"
+
+
+# -- how long you have to answer ---------------------------------------------
+
+
+def test_a_waiting_run_says_how_long_is_left(console, tmp_path):
+    """Found in production on 2026-09-07: an approval expired while somebody was
+    still reading four proposals. The refusals landed, the approval silently did
+    not, and the run closed as done with the decision recorded and not carried
+    out. A deadline nobody can see is a deadline nobody can meet."""
+    with console(_Writer(str(tmp_path / "x.md"))) as client:
+        client.post("/runs", json={"goal": "tidy up"})
+        page = client.get("/console").text
+
+    assert "left to answer" in page
+
+
+def test_a_batch_whose_tokens_are_gone_says_so(console, tmp_path):
+    """Pending confirmations live in memory, so a restart discards them and no
+    lifetime setting changes that. Showing a countdown afterwards would be
+    confidently wrong; saying it cannot be answered is the truth."""
+    with console(_Writer(str(tmp_path / "x.md"))) as client:
+        client.post("/runs", json={"goal": "tidy up"})
+        # What a restart does to the manager, without restarting anything.
+        client.app.state.tools._pending.clear()
+        page = client.get("/console").text
+
+    assert "can no longer be answered" in page
+    assert "Start the run again" in page
+
+
+def test_the_deadline_shows_seconds_when_it_is_nearly_up():
+    from kai.backend.console_page import _deadline
+
+    assert "45s left" in _deadline(45)
+    assert "10 min left" in _deadline(600)
+    assert "can no longer be answered" in _deadline(None)
