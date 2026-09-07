@@ -115,6 +115,7 @@ because nothing about the Python changed.
 | `tools-reachable` | the registry is empty and nothing says so |
 | `writes-need-confirmation` | **the invariant the whole tool system rests on** |
 | `node-present` | every machine is offline |
+| `backup-recent` | the backup disk is unmounted and nothing is being written |
 
 Three verdicts, not two. `skipped` exists because a check reporting FAIL when it
 was never able to look is worse than one that says nothing — it trains people to

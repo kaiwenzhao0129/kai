@@ -130,8 +130,13 @@ DEFAULT_BRAIN_EMBED_MODEL: Final[str] = "embeddinggemma"
 DEFAULT_BACKEND_HOST: Final[str] = "127.0.0.1"
 DEFAULT_BACKEND_PORT: Final[int] = 8765
 
-# One file, so "back it up" is a single cp. Backups are declined for this
-# deployment, which makes it more important that recovering by hand is trivial.
+# One file, so "back it up" is a single cp - and `deploy/kai-backup.sh` still
+# does not, because a live WAL database copied with cp restores as corrupt.
+#
+# This comment used to end "backups are declined for this deployment". They
+# were reinstated on 2026-09-05: `kai-backup.timer` runs nightly and
+# `backup-recent` now says so on the dashboard. Being one file is still the
+# reason recovering by hand is trivial, which is the part worth keeping.
 DEFAULT_MEMORY_FILENAME: Final[str] = "memory.db"
 
 # TOML rather than JSON: this file is meant to be opened and edited by a person,
@@ -558,6 +563,27 @@ class SelfCheckConfig:
     tok/s on the GPU and single digits on the CPU, so ten sits in the empty
     space between. Raise it on faster hardware; a machine that is legitimately
     slow should lower it rather than learn to ignore a red check."""
+
+    backup_dir: Path | None = None
+    """Where `deploy/kai-backup.sh` files its archives, or `None` to watch none.
+
+    Read from `KAI_BACKUP_DEST` - the same variable the script itself reads, so
+    the two cannot come to disagree about where backups go.
+
+    Opt-in rather than defaulted to the script's own `/srv/ai/backups`, because
+    the check treats a missing directory as a FAIL and that is only the right
+    answer once somebody has said backups are expected. Defaulting it would
+    paint a permanent red on every host that has never had any, which is how
+    people learn to ignore red. The cost of opting in is one line in `.env`,
+    and it is worth saying out loud that until that line exists, nothing
+    notices when the backups stop."""
+
+    max_backup_age_hours: float = 48.0
+    """How stale the newest archive may get before it is a failure.
+
+    The timer runs nightly, so this is two missed nights rather than one. One
+    is a machine that was off; two is a pattern, and the gap between them is
+    the room a daily job needs to not cry wolf about a weekend."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1036,6 +1062,16 @@ def load_config(
             "KAI_SELF_CHECK_MIN_TOKENS_PER_SECOND",
             get("KAI_SELF_CHECK_MIN_TOKENS_PER_SECOND", "10"),
             minimum=0,
+        ),
+        backup_dir=(
+            Path(raw_backup_dest).expanduser()
+            if (raw_backup_dest := get("KAI_BACKUP_DEST", "").strip())
+            else None
+        ),
+        max_backup_age_hours=_float_at_least(
+            "KAI_BACKUP_MAX_AGE_HOURS",
+            get("KAI_BACKUP_MAX_AGE_HOURS", "48"),
+            minimum=1,
         ),
     )
 

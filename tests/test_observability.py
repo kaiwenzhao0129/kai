@@ -6,7 +6,9 @@ asks whether two things that happened for one reason can be found together.
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import time
 from dataclasses import replace
 
 import pytest
@@ -283,6 +285,63 @@ def test_the_write_confirmation_invariant_is_checked(config, tmp_path, recorder)
     result = recorder.evaluate({"tools": tools}, only="writes-need-confirmation")[0]
     assert result.verdict is Verdict.PASS
     assert "demanded confirmation" in result.observed
+
+
+def _backup_config(config, directory, hours=48.0):
+    return replace(
+        config,
+        self_check=replace(
+            config.self_check, backup_dir=directory, max_backup_age_hours=hours
+        ),
+    )
+
+
+def test_a_fresh_backup_passes(config, tmp_path, recorder):
+    archive = tmp_path / "kai-data-20260907-033413.tar.gz"
+    archive.write_bytes(b"x")
+    parts = {"config": _backup_config(config, tmp_path)}
+
+    result = recorder.evaluate(parts, only="backup-recent")[0]
+    assert result.verdict is Verdict.PASS
+    assert archive.name in result.observed
+
+
+def test_a_stale_backup_fails(config, tmp_path, recorder):
+    """Two missed nights, not one - a machine that was off is not a fault."""
+    archive = tmp_path / "kai-data-old.tar.gz"
+    archive.write_bytes(b"x")
+    old = time.time() - 60 * 60 * 60  # 60 hours
+    os.utime(archive, (old, old))
+    parts = {"config": _backup_config(config, tmp_path)}
+
+    result = recorder.evaluate(parts, only="backup-recent")[0]
+    assert result.verdict is Verdict.FAIL
+    assert "60h old" in result.observed
+
+
+def test_a_missing_backup_directory_fails_and_says_why(config, tmp_path, recorder):
+    """The shape an unmounted disk takes, and the six days nobody noticed it."""
+    parts = {"config": _backup_config(config, tmp_path / "not-mounted")}
+
+    result = recorder.evaluate(parts, only="backup-recent")[0]
+    assert result.verdict is Verdict.FAIL
+    assert "mounted" in result.observed
+
+
+def test_an_empty_backup_directory_fails(config, tmp_path, recorder):
+    """A directory that exists and holds nothing is not reassuring."""
+    parts = {"config": _backup_config(config, tmp_path)}
+
+    result = recorder.evaluate(parts, only="backup-recent")[0]
+    assert result.verdict is Verdict.FAIL
+    assert "no archives" in result.observed
+
+
+def test_unconfigured_backups_are_skipped_not_failed(config, tmp_path, recorder):
+    """Red on every host that never had backups is how people learn to ignore red."""
+    result = recorder.evaluate({"config": config}, only="backup-recent")[0]
+    assert result.verdict is Verdict.SKIPPED
+    assert "KAI_BACKUP_DEST" in result.observed
 
 
 def test_the_confirmation_check_fails_when_the_gate_is_gone(config, tmp_path, recorder):
