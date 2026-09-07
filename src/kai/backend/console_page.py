@@ -117,6 +117,9 @@ button:disabled { opacity: .5; cursor: default; }
 .pill.bad { color: var(--bad); border-color: var(--bad); }
 .pill.ok { color: var(--ok); border-color: var(--ok); }
 .empty { color: var(--muted); font-style: italic; }
+.left { color: var(--muted); }
+.soon { color: var(--waiting); font-weight: 600; }
+.gone { color: var(--bad); font-weight: 600; }
 .stopped {
   background: var(--bad); color: #fff; padding: .8rem 1rem;
   border-radius: 10px; margin-bottom: 1rem; font-weight: 600;
@@ -252,7 +255,26 @@ def _writes(proposals: list[Any]) -> str:
     return f'<ul class="writes">{"".join(rows)}</ul>'
 
 
-def _waiting(runs: list[Any]) -> str:
+def _deadline(seconds: float | None) -> str:
+    """How long is left, or that the question can no longer be answered.
+
+    `None` is not "expired" specifically - it is also what a restart looks like,
+    because pending confirmations live in memory and a restart discards every
+    one of them. Both mean the same thing to the person reading: this cannot be
+    approved any more and the run has to be started again. Saying so plainly
+    beats a countdown that was wrong the moment the backend came back.
+    """
+    if seconds is None:
+        return (
+            '<span class="gone">can no longer be answered - it expired or Kai '
+            "restarted. Start the run again.</span>"
+        )
+    if seconds < 90:
+        return f'<span class="soon">{int(seconds)}s left to answer</span>'
+    return f'<span class="left">{int(seconds // 60)} min left to answer</span>'
+
+
+def _waiting(runs: list[Any], remaining: dict[int, float | None] | None = None) -> str:
     if not runs:
         return (
             '<p class="empty">Nothing is waiting for you. Kai has not asked to '
@@ -261,11 +283,16 @@ def _waiting(runs: list[Any]) -> str:
     cards = []
     for run in runs:
         queued = [p for p in run.proposals if p.state == "queued"]
+        clock = (
+            f" &middot; {_deadline((remaining or {}).get(run.id))}"
+            if remaining is not None
+            else ""
+        )
         cards.append(
             f'<form class="card waiting" data-run="{run.id}">'
             f'<p class="goal">{escape(run.goal)}</p>'
             f'<p class="meta">run #{run.id} &middot; {len(queued)} change'
-            f"{'' if len(queued) == 1 else 's'} waiting</p>"
+            f"{'' if len(queued) == 1 else 's'} waiting{clock}</p>"
             f"{_writes(queued)}"
             f'<p class="rule">A batch is answered once and in full: anything '
             f"you do not approve is refused. There is no deciding later.</p>"
@@ -358,6 +385,7 @@ def render(
     *,
     dashboard: Any,
     awaiting: list[Any],
+    remaining: dict[int, float | None] | None = None,
     running: list[Any],
     plans: list[Any],
     activity: str = "idle",
@@ -389,7 +417,7 @@ def render(
         f'<a href="/console">refresh</a></span></p>'
         f"{stopped}"
         "<h2>Waiting for you</h2>"
-        f"{_waiting(awaiting)}"
+        f"{_waiting(awaiting, remaining)}"
         '<label class="token" for="token">Your token, to approve anything. '
         "Held for this browser session only, never stored on the server."
         '<input id="token" type="password" autocomplete="off" '

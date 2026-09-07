@@ -202,15 +202,66 @@ def test_invented_token_is_refused(manager: ToolManager, allowed: Path) -> None:
 
 
 def test_confirmation_expires(allowed: Path) -> None:
+    """Stated in the config rather than borrowed from the default, so the test
+    says what it is testing and does not quietly pass when the default moves -
+    which is exactly what happened when the default went from 5 minutes to an
+    hour and this advanced the clock by precisely an hour."""
     clock = {"t": 1000.0}
-    manager = build_manager(ToolsConfig(enabled=True, allowed_paths=(allowed,)))
+    manager = build_manager(
+        ToolsConfig(
+            enabled=True, allowed_paths=(allowed,), confirmation_ttl_seconds=600.0
+        )
+    )
     manager._now = lambda: clock["t"]  # noqa: SLF001
     arguments = {"path": str(allowed / "x.txt"), "content": "x"}
     with pytest.raises(ConfirmationRequiredError) as caught:
         manager.execute("write_file", arguments)
-    clock["t"] += 3600
+    clock["t"] += 601
     with pytest.raises(ToolPermissionError):
         manager.execute("write_file", arguments, confirmation=caught.value.token)
+
+
+def test_a_longer_lifetime_is_honoured(allowed: Path) -> None:
+    """An hour by default, because a batch takes longer to read than five
+    minutes and an approval expiring mid-review spends a decision on nothing."""
+    clock = {"t": 1000.0}
+    manager = build_manager(
+        ToolsConfig(
+            enabled=True, allowed_paths=(allowed,), confirmation_ttl_seconds=3600.0
+        )
+    )
+    manager._now = lambda: clock["t"]  # noqa: SLF001
+    arguments = {"path": str(allowed / "x.txt"), "content": "x"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+
+    clock["t"] += 1800  # half an hour later, still deciding
+    result = manager.execute("write_file", arguments, confirmation=caught.value.token)
+
+    assert result.ok
+
+
+def test_the_deadline_is_asked_for_rather_than_calculated(allowed: Path) -> None:
+    """A console showing a deadline it worked out by arithmetic would be
+    confidently wrong after a restart, because pending confirmations live in
+    memory and a restart discards every one."""
+    clock = {"t": 1000.0}
+    manager = build_manager(
+        ToolsConfig(
+            enabled=True, allowed_paths=(allowed,), confirmation_ttl_seconds=600.0
+        )
+    )
+    manager._now = lambda: clock["t"]  # noqa: SLF001
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", {"path": str(allowed / "x.txt"), "content": "x"})
+    token = caught.value.token
+
+    assert manager.answerable_for(token) == 600.0
+    clock["t"] += 550
+    assert manager.answerable_for(token) == 50.0
+    clock["t"] += 100
+    assert manager.answerable_for(token) is None
+    assert manager.answerable_for("never-issued") is None
 
 
 # -- dangerous ----------------------------------------------------------------

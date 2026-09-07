@@ -200,6 +200,9 @@ DEFAULT_BACKEND_MOOD: Final[str] = "false"
 # deliberate act by a human who has read what it does.
 DEFAULT_TOOLS_ENABLED: Final[str] = "false"
 
+DEFAULT_CONFIRMATION_TTL: Final[float] = 3600.0
+"""One hour. See `ToolsConfig.confirmation_ttl_seconds`."""
+
 LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset(
     {"127.0.0.1", "localhost", "::1", "0:0:0:0:0:0:0:1"}
 )
@@ -607,6 +610,24 @@ class ToolsConfig:
     """Roots that file-reading tools may look inside. Everything else is
     refused, including via symlink or `..`."""
 
+    confirmation_ttl_seconds: float = DEFAULT_CONFIRMATION_TTL
+    """How long a person has to answer a proposed write.
+
+    Five minutes was the original value and it is right for an interactive
+    question - Kai asks, somebody says yes, done. It is wrong for a batch, and
+    a batch is what `docs/planner.md` argues for: fourteen deletions cost one
+    decision, and a person deciding needs to see all fourteen at once to notice
+    that the thirteenth is wrong. Reading fourteen file changes takes longer
+    than five minutes, and in production on 2026-09-07 an approval expired
+    while somebody was still reading the proposals - the refusals landed, the
+    approval silently did not, and the run closed as done with the decision
+    recorded and not carried out.
+
+    An hour covers a real review, including being interrupted and coming back.
+    It is still bounded, because a token that never expires is one that can be
+    spent long after whatever made it reasonable has changed.
+    """
+
 
 @dataclass(frozen=True, slots=True)
 class DiaryConfig:
@@ -957,6 +978,13 @@ def load_config(
     tools = ToolsConfig(
         enabled=tools_enabled,
         allowed_paths=allowed_paths,
+        confirmation_ttl_seconds=_float_at_least(
+            "KAI_TOOLS_CONFIRMATION_TTL",
+            get("KAI_TOOLS_CONFIRMATION_TTL", str(DEFAULT_CONFIRMATION_TTL)),
+            # A confirmation that expires in under a minute is one nobody can
+            # answer, which is the failure this setting exists to prevent.
+            minimum=60.0,
+        ),
     )
 
     vision = VisionConfig(

@@ -45,6 +45,9 @@ from kai.tools.base import Permission, Result, Tool, describe
 log = get_logger(__name__)
 
 CONFIRMATION_TTL_SECONDS = 300
+"""The old fixed lifetime, kept as the fallback for a manager built without a
+configured one. `ToolsConfig.confirmation_ttl_seconds` is the real setting and
+says why five minutes was wrong for a batch."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +90,9 @@ class ToolManager:
         self._governor = governor
         self._pending: dict[str, _Pending] = {}
         self._now = time_source
+        self._ttl = float(
+            getattr(config, "confirmation_ttl_seconds", CONFIRMATION_TTL_SECONDS)
+        )
         for tool in tools:
             self.register(tool)
 
@@ -245,8 +251,24 @@ class ToolManager:
         # making it fragile.
         del self._pending[confirmation]
 
+    def answerable_for(self, token: str) -> float | None:
+        """Seconds left to answer this confirmation, or `None` if it is gone.
+
+        `None` covers two different situations that look identical to somebody
+        holding a stale page, and both matter: the token expired, or the backend
+        restarted. Pending confirmations live in memory, so a restart discards
+        every one of them - no lifetime setting changes that, and a console
+        showing a deadline computed by arithmetic would be confidently wrong
+        after one. Asking here is the only truthful answer.
+        """
+        self._expire()
+        pending = self._pending.get(token)
+        if pending is None:
+            return None
+        return max(0.0, pending.issued_at + self._ttl - self._now())
+
     def _expire(self) -> None:
-        cutoff = self._now() - CONFIRMATION_TTL_SECONDS
+        cutoff = self._now() - self._ttl
         for token, pending in list(self._pending.items()):
             if pending.issued_at < cutoff:
                 del self._pending[token]
