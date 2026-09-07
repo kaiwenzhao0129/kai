@@ -263,7 +263,29 @@ class ToolManager:
         rendered = ", ".join(
             f"{key}={value!r}" for key, value in sorted(arguments.items())
         )
-        return f"Run {tool.name} with {rendered}. {tool.description}"
+        summary = f"Run {tool.name} with {rendered}. {tool.description}"
+
+        # Say where it actually lands, and say when it cannot land at all.
+        #
+        # A model proposing `path='packing.md'` means the backend's working
+        # directory, and somebody reading "packing.md" would approve a write
+        # they cannot locate. Worse, that path is usually outside the allowed
+        # roots, so the write is refused after being approved - which spends a
+        # person's decision on something that was never going to happen.
+        # Specific is the whole requirement here.
+        key = getattr(tool, "target", None)
+        resolve = getattr(tool, "resolve_target", None)
+        if not key or not callable(resolve) or arguments.get(key) is None:
+            return summary
+        try:
+            landed = str(resolve(arguments))
+        except KaiError as exc:
+            return f"{summary} THIS WILL BE REFUSED: {exc}"
+        except Exception:  # noqa: BLE001 - a summary must never be the thing that raises
+            return summary
+        if landed != str(arguments[key]):
+            summary = f"{summary} This resolves to {landed}."
+        return summary
 
 
 def build_manager(
