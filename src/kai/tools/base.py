@@ -92,7 +92,32 @@ def target_of(tool: Tool, arguments: Mapping[str, Any]) -> str | None:
     if not key:
         return None
     value = arguments.get(key)
-    return None if value is None else str(value)
+    if value is None:
+        return None
+
+    # Where it actually lands, when the tool can say.
+    #
+    # The raw argument is not the answer. A model that proposes
+    # `path='packing.md'` is proposing a write to the backend's working
+    # directory, and a person shown "packing.md" cannot tell that. The whole
+    # point of the summary is that somebody approves a *specific* action, and a
+    # relative path is not specific.
+    #
+    # It also decides conflicts: `packing.md` and
+    # `/home/kaiwen/kai/workspace/packing.md` are one file, and grouping them by
+    # the string would call them two - so a batch would fail to warn that the
+    # second write undoes the first.
+    resolve = getattr(tool, "resolve_target", None)
+    if callable(resolve):
+        try:
+            return str(resolve(arguments))
+        except Exception:  # noqa: BLE001 - see below
+            # A path that cannot be resolved is one the tool will refuse anyway,
+            # and refusing here instead would mean a proposal that cannot even
+            # be *described* - which is worse than describing it as written and
+            # letting the refusal happen where refusals belong.
+            return str(value)
+    return str(value)
 
 
 def describe(tool: Tool) -> dict[str, Any]:

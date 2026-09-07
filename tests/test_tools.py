@@ -326,3 +326,73 @@ def test_registering_a_duplicate_name_is_rejected(allowed: Path) -> None:
     manager = build_manager(ToolsConfig(enabled=True, allowed_paths=(allowed,)))
     with pytest.raises(ValueError, match="already registered"):
         manager.register(manager.get("system_status"))
+
+
+# -- what a person approves must be where it lands ---------------------------
+
+
+def test_a_relative_path_is_summarised_as_it_will_actually_land(tmp_path):
+    """Found in production on 2026-09-07.
+
+    The model proposed `path='packing.md'`, the console showed "packing.md", and
+    the write would have gone to the backend's working directory - outside the
+    allowed roots, so it was refused *after* somebody approved it. A person
+    approving a write they cannot locate is not approving a specific action,
+    which is the whole requirement the summary exists to meet.
+    """
+    from kai.tools.builtin.files import WriteFile
+    from kai.tools.manager import ToolManager
+
+    tool = WriteFile((tmp_path,))
+
+    summary = ToolManager.summarise(tool, {"path": "packing.md", "content": "x"})
+
+    assert "THIS WILL BE REFUSED" in summary
+    assert "outside the allowed directories" in summary
+
+
+def test_a_path_that_resolves_elsewhere_says_where(tmp_path):
+    from kai.tools.builtin.files import WriteFile
+    from kai.tools.manager import ToolManager
+
+    nested = tmp_path / "notes"
+    nested.mkdir()
+    tool = WriteFile((tmp_path,))
+
+    summary = ToolManager.summarise(
+        tool, {"path": str(nested / ".." / "p.md"), "content": "x"}
+    )
+
+    assert f"This resolves to {tmp_path / 'p.md'}" in summary
+
+
+def test_the_model_is_told_which_directories_it_may_touch(tmp_path):
+    """Without this the description says "inside the allowed paths" and never
+    which, so a model proposes a bare filename that cannot land."""
+    from kai.tools.builtin.files import ReadFile, WriteFile
+
+    assert str(tmp_path) in WriteFile((tmp_path,)).description
+    assert str(tmp_path) in ReadFile((tmp_path,)).description
+
+
+def test_two_spellings_of_one_file_are_one_target(tmp_path):
+    """Conflict grouping compares targets. `p.md` and `<root>/p.md` are one
+    file, and grouping them by the string would call them two - so a batch
+    would fail to warn that the second write undoes the first."""
+    from kai.tools.base import target_of
+    from kai.tools.builtin.files import WriteFile
+
+    tool = WriteFile((tmp_path,))
+    direct = target_of(tool, {"path": str(tmp_path / "p.md")})
+    roundabout = target_of(tool, {"path": str(tmp_path / "notes" / ".." / "p.md")})
+
+    assert direct == roundabout
+
+
+def test_an_unresolvable_target_still_describes_itself(tmp_path):
+    """A proposal that cannot even be *described* is worse than one described
+    as written and refused where refusals belong."""
+    from kai.tools.base import target_of
+    from kai.tools.builtin.files import WriteFile
+
+    assert target_of(WriteFile((tmp_path,)), {"path": "/etc/shadow"}) == "/etc/shadow"

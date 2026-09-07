@@ -14,9 +14,37 @@ MAX_READ_BYTES = 100_000
 MAX_WRITE_BYTES = 100_000
 
 
-class ListDirectory:
+def _describe_roots(allowed: tuple[Path, ...]) -> str:
+    """Name the directories a tool may touch, for the model to read.
+
+    Without this the description says "inside the allowed paths" and never says
+    which, so a model proposes a bare filename that resolves against the
+    backend's working directory and is refused. Telling it costs a few tokens
+    once per turn and saves a whole run.
+    """
+    if not allowed:
+        return " No directories are configured, so this will refuse everything."
+    return " Allowed directories: " + ", ".join(str(root) for root in allowed) + "."
+
+
+class _Confined:
+    """Shared by the file tools: they all resolve a `path` the same way."""
+
+    _allowed: tuple[Path, ...]
+
+    def resolve_target(self, arguments: Mapping[str, Any]) -> str:
+        """Where this call would actually read or write.
+
+        Used for the summary a person approves and for grouping writes that
+        collide - see `tools/base.py::target_of`.
+        """
+        return str(resolve_within(str(arguments["path"]), self._allowed))
+
+
+class ListDirectory(_Confined):
     name = "list_directory"
     description = "List the entries of a directory inside the allowed paths."
+    """Replaced per instance in `__init__` with the actual roots named."""
     permission = Permission.READ
     parameters = (
         Parameter(name="path", description="Directory to list", required=True),
@@ -24,6 +52,7 @@ class ListDirectory:
 
     def __init__(self, allowed: tuple[Path, ...]) -> None:
         self._allowed = allowed
+        self.description = type(self).description + _describe_roots(allowed)
 
     def run(self, arguments: Mapping[str, Any]) -> Result:
         target = resolve_within(str(arguments["path"]), self._allowed)
@@ -52,14 +81,16 @@ class ListDirectory:
         )
 
 
-class ReadFile:
+class ReadFile(_Confined):
     name = "read_file"
     description = "Read a UTF-8 text file inside the allowed paths."
+    """Replaced per instance in `__init__` with the actual roots named."""
     permission = Permission.READ
     parameters = (Parameter(name="path", description="File to read", required=True),)
 
     def __init__(self, allowed: tuple[Path, ...]) -> None:
         self._allowed = allowed
+        self.description = type(self).description + _describe_roots(allowed)
 
     def run(self, arguments: Mapping[str, Any]) -> Result:
         target = resolve_within(str(arguments["path"]), self._allowed)
@@ -82,7 +113,7 @@ class ReadFile:
         )
 
 
-class WriteFile:
+class WriteFile(_Confined):
     """The one tool in v1 that changes anything.
 
     It exists mainly so the confirmation path is exercised by something real
@@ -96,6 +127,7 @@ class WriteFile:
 
     name = "write_file"
     description = "Write a UTF-8 text file inside the allowed paths."
+    """Replaced per instance in `__init__` with the actual roots named."""
     permission = Permission.WRITE
     parameters = (
         Parameter(name="path", description="File to write", required=True),
@@ -110,6 +142,7 @@ class WriteFile:
 
     def __init__(self, allowed: tuple[Path, ...]) -> None:
         self._allowed = allowed
+        self.description = type(self).description + _describe_roots(allowed)
 
     def run(self, arguments: Mapping[str, Any]) -> Result:
         content = str(arguments["content"])
