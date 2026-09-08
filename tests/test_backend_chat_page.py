@@ -132,3 +132,44 @@ def test_the_page_carries_no_conversation(secured) -> None:
     body = with_cookie(secured).get("/chat", headers=BROWSER).text
     assert said not in body
     assert answered.json()["text"] not in body
+
+
+# -- the script the page cannot work without ---------------------------------
+
+
+def test_the_script_keeps_its_javascript_escapes() -> None:
+    """`SCRIPT` is JavaScript held in a Python string, and Python eats escapes.
+
+    This is the regression test for a bug that reached a browser: `SCRIPT` was
+    an ordinary triple-quoted string, so `'\\n\\n'` written for JavaScript
+    became a *real newline* inside a JavaScript string literal. That is a
+    SyntaxError, and a SyntaxError in this file kills the entire script — every
+    handler on the page, not just the line that caused it. The symptom is a
+    chat form that reloads the page instead of sending, which looks like a
+    server problem and is not one.
+
+    The fix is `SCRIPT = r\"\"\"`, and this asserts the escapes survive rather
+    than asserting the `r` is present, because what matters is the output.
+    """
+    from kai.backend.chat_page import SCRIPT
+
+    assert "\\n" in SCRIPT, "the newline escape was eaten; is SCRIPT still raw?"
+    assert "\\u00b7" in SCRIPT, "the unicode escape was eaten"
+
+    # No JavaScript string literal may span a line. Checked on the statements
+    # that carry escapes, which is where this went wrong.
+    for line in SCRIPT.splitlines():
+        if "indexOf(" in line or ".split(" in line:
+            assert line.count("'") % 2 == 0, f"unterminated literal: {line!r}"
+
+
+def test_streaming_unless_tools_are_on() -> None:
+    """`/chat/stream` has no tool support - no manager, no `use_tools` on the
+    question, nowhere in `done` for a `pending_tool`. Streaming a turn that
+    asked for tools would answer as though they were never asked for and say
+    nothing about it, so the tick box has to pick the transport."""
+    from kai.backend.chat_page import SCRIPT
+
+    assert "'/chat/stream'" in SCRIPT
+    assert "wantsTools" in SCRIPT
+    assert "use_tools: true" in SCRIPT
