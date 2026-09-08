@@ -14,8 +14,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from fastapi import APIRouter, File, Form, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 
+from kai.backend import chat_page
 from kai.backend import context as context_builder
 from kai.backend import mood as mood_marker
 from kai.backend.deps import (
@@ -188,6 +189,32 @@ def _record(memory: Memory, request: ChatRequest, answer: str) -> list[str]:
 
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+
+
+@router.get(
+    "",
+    response_class=HTMLResponse,
+    summary="A page you can say something on",
+    responses={200: {"content": {"text/html": {}}}},
+)
+def chat_page_view(personality: PersonalityDep, config: ConfigDep) -> HTMLResponse:
+    """The page. `POST` to the same path is the API it talks to.
+
+    Sharing the path is what makes the credential split fall out on its own:
+    the diary cookie is listed for `/chat` in `auth.py` and restricted to `GET`
+    and `HEAD`, so it opens this page and cannot send a message. Reaching Kai
+    and speaking to Kai stay two different permissions without a second path
+    existing to keep them apart.
+
+    Renders no conversation - see `chat_page.py` for why that is the whole
+    argument for letting the cookie near it.
+    """
+    return HTMLResponse(
+        chat_page.render(
+            personality.profile.name,
+            tools_enabled=config.tools.enabled,
+        )
+    )
 
 
 @router.post(

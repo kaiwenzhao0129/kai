@@ -1,0 +1,134 @@
+"""The page you can say something on.
+
+`GET /chat` is the page and `POST /chat` is the API, on one path on purpose:
+the diary cookie is allowed the first and cannot reach the second, so "open
+Kai" and "speak to Kai" stay two permissions without a second path existing to
+keep them apart.
+
+The assertions that matter here are about what the HTML does *not* contain. A
+chat page is the easiest way to hand the small credential the most personal
+thing in the system, and the only reason it is allowed near this one is that
+the shell arrives empty.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from kai.backend import create_app
+from kai.backend.auth import COOKIE_NAME, cookie_value
+from kai.brain import Brain
+from kai.config import load_config
+
+TOKEN = "test-token-that-is-long-enough"
+BROWSER = {"Accept": "text/html,application/xhtml+xml"}
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+def secured(adapter, memory, tools, personality, planner, speech, diary):
+    config = load_config(
+        environ={"KAI_AUTH_TOKEN": TOKEN, "KAI_BRAIN_PROVIDER": "echo"}
+    )
+    app = create_app(
+        config=config,
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        tools=tools,
+        personality=personality,
+        planner=planner,
+        speech=speech,
+        diary=diary,
+    )
+    with TestClient(app, follow_redirects=False) as client:
+        yield client
+
+
+def with_cookie(client: TestClient) -> TestClient:
+    client.cookies.set(COOKIE_NAME, cookie_value(TOKEN))
+    return client
+
+
+# -- the page -----------------------------------------------------------------
+
+
+def test_the_page_is_served(client) -> None:
+    response = client.get("/chat", headers=BROWSER)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "<textarea" in response.text
+
+
+def test_the_page_does_not_shadow_the_api(client) -> None:
+    """Both live on `/chat`. The verb decides, and neither shadows the other."""
+    assert client.get("/chat", headers=BROWSER).status_code == 200
+    assert client.post("/chat", json={"prompt": "hello"}).status_code == 200
+
+
+def test_the_page_says_when_tools_are_off(
+    adapter, memory, personality, planner, speech, diary
+) -> None:
+    """A checkbox that silently does nothing is worse than one that is greyed
+    out and says why."""
+    from kai.tools import build_manager
+
+    config = load_config(environ={"KAI_BRAIN_PROVIDER": "echo"})
+    app = create_app(
+        config=config,
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        tools=build_manager(config.tools),
+        personality=personality,
+        planner=planner,
+        speech=speech,
+        diary=diary,
+    )
+    with TestClient(app) as client:
+        body = client.get("/chat", headers=BROWSER).text
+    assert "disabled" in body
+    assert "disabled on this host" in body
+
+
+# -- what the weaker credential buys ------------------------------------------
+
+
+def test_the_cookie_opens_the_page(secured) -> None:
+    """The point of the whole exercise: a phone can reach this."""
+    response = with_cookie(secured).get("/chat", headers=BROWSER)
+    assert response.status_code == 200
+    assert "<textarea" in response.text
+
+
+def test_the_cookie_still_cannot_say_anything(secured) -> None:
+    """`SAFE_METHODS` does the work. Reaching Kai is not speaking to Kai."""
+    response = with_cookie(secured).post("/chat", json={"prompt": "hi"})
+    assert response.status_code == 401
+
+
+def test_the_page_carries_no_conversation(secured) -> None:
+    """The whole argument for letting the cookie near a chat page.
+
+    A transcript rendered into this HTML would hand the deliberately small
+    credential the most personal thing here, and the case for scoping it would
+    be gone. So a real exchange is recorded first, and then the page is asked
+    for with only the cookie.
+    """
+    started = secured.post("/memory/conversations", json={}, headers=AUTH)
+    assert started.status_code in (200, 201), started.text
+    conversation = started.json()["id"]
+
+    said = "pomegranate seventeen albatross"
+    answered = secured.post(
+        "/chat", json={"prompt": said, "conversation_id": conversation}, headers=AUTH
+    )
+    assert answered.status_code == 200
+
+    # It really is in memory, so the next assertion is about rendering rather
+    # than about an exchange that was never stored.
+    turns = secured.get(f"/memory/conversations/{conversation}/turns", headers=AUTH)
+    assert said in turns.text
+
+    body = with_cookie(secured).get("/chat", headers=BROWSER).text
+    assert said not in body
+    assert answered.json()["text"] not in body

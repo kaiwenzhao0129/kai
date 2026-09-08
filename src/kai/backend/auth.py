@@ -68,7 +68,7 @@ COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 browser, which on a phone is constantly - and a login the user has to repeat
 daily is a login they will work around."""
 
-COOKIE_PATHS = frozenset({"/diary", "/console"})
+COOKIE_PATHS = frozenset({"/diary", "/console", "/chat"})
 """Exactly the pages. Not `/diary/entries` and not `/runs`: both are
 server-rendered and fetch nothing on load, so the JSON endpoints have no browser
 to serve and no reason to accept the weaker credential.
@@ -83,7 +83,17 @@ the token itself to do that, and keeps it for the browser session only.
 The bound that makes the widening defensible is what the console renders:
 status and pending actions, never memories, knowledge, the diary or a
 transcript. A console that showed those would turn this deliberately small
-credential into a general-purpose read one."""
+credential into a general-purpose read one.
+
+`/chat` is here on the same footing and by the same test. `GET /chat` is the
+page; `POST /chat` is how you say something, and the cookie cannot reach it
+because `SAFE_METHODS` does not include `POST`. So the cookie opens a chat
+window and cannot chat - which is only true because the page is served
+*empty*. It renders no transcript, holds nothing from memory, and fetches every
+word with the real token afterwards. Were that to change, this entry would have
+to go: a page that showed a conversation would hand the small credential the
+most personal thing here, and there would be no argument left for scoping
+it."""
 
 SAFE_METHODS = frozenset({"GET", "HEAD"})
 

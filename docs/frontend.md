@@ -2,6 +2,9 @@
 
 A PySide6 window that talks to the backend and nothing else.
 
+It is not the only way in. The browser surfaces — including `/chat`, which
+is the one a phone can reach — are in [`web.md`](web.md).
+
 ## Running it
 
 ```bash
