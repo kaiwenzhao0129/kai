@@ -1,0 +1,371 @@
+"""A page you can say something on.
+
+Four HTML pages existed before this one — `/login`, `/device`, `/console`,
+`/diary` — and not one of them let you talk to Kai. Chat was JSON only, and a
+browser cannot put an `Authorization` header on a form post or in the URL bar,
+so the surface a phone can actually reach was a Kai you could *watch* and not
+speak to. Exposing the backend on the tailnet without this would have delivered
+exactly that.
+
+Same trade as `console_page.py`, and the same reason: f-strings and
+`html.escape`, no template engine, no framework, no build step. A template
+engine means template *files*, package data in `pyproject.toml`, and a second
+way for an install to be subtly broken.
+
+## Why the page arrives empty
+
+`GET /chat` is reachable with the diary cookie; `POST /chat` is not, because the
+cookie is restricted to `GET` and `HEAD`. That split is what makes adding this
+page to `COOKIE_PATHS` defensible, and it only holds while **the HTML contains
+no conversation**. Nothing here is rendered from memory: the shell is served to
+the cookie, and every word of every turn is fetched afterwards with the real
+token. So the weaker credential buys an empty page, which is precisely the
+property `auth.py` set out to keep when it introduced a second credential — *"a
+strictly smaller credential"* — and the thing a chat page could most easily
+destroy.
+
+It also means the transcript is not restorable by reloading, which is a real
+cost and the honest one to pay. `/memory/conversations` holds the history and
+needs the token, as it should — and the page asks it for a conversation before
+the first message, because `POST /chat` echoes the id it is given rather than
+minting one. A client that waits to be handed an id is never handed one, and
+answers every message having forgotten the last.
+
+## What it does not do
+
+**It does not stream.** `POST /chat/stream` is Server-Sent Events, and
+`EventSource` cannot carry a bearer header, so streaming here means reading a
+`fetch` body by hand. That is worth doing and is not worth doing first: the
+answer arriving whole after a visible wait is the same answer.
+"""
+
+from __future__ import annotations
+
+from html import escape
+
+STYLE = """
+:root {
+  color-scheme: light dark;
+  --bg: #fbfaf7;
+  --card: #ffffff;
+  --ink: #1e1c1a;
+  --muted: #6d675f;
+  --rule: #e2ddd4;
+  --waiting: #b5761f;
+  --bad: #a8402f;
+  --accent: #2c6ea8;
+  --mine: #eef3f8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16150f;
+    --card: #1f1e17;
+    --ink: #ece7dc;
+    --muted: #9a938a;
+    --rule: #322f26;
+    --mine: #23262b;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The composer is fixed to the bottom, so the transcript needs room to
+     scroll clear of it - and on a phone, clear of the home indicator too. */
+  padding: 1rem 1rem calc(9rem + env(safe-area-inset-bottom));
+  max-width: 44rem;
+  margin: 0 auto;
+}
+h1 { font-size: 1.15rem; margin: 0 0 0.15rem; }
+.sub { color: var(--muted); font-size: 0.85rem; margin: 0 0 1rem; }
+a { color: var(--accent); }
+
+label.token { display: block; margin: 0 0 1rem; font-size: 0.85rem;
+  color: var(--muted); }
+label.token input {
+  display: block; width: 100%; margin-top: 0.3rem; padding: 0.55rem 0.6rem;
+  font: inherit; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--card); color: var(--ink);
+}
+label.token.have { display: none; }
+
+.turn { margin: 0 0 1rem; }
+.bubble {
+  padding: 0.6rem 0.8rem; border-radius: 12px; background: var(--card);
+  border: 1px solid var(--rule); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.turn.you .bubble { background: var(--mine); }
+.who { font-size: 0.75rem; color: var(--muted); margin: 0 0 0.2rem; }
+.meta { font-size: 0.75rem; color: var(--muted); margin: 0.25rem 0 0; }
+.degraded {
+  font-size: 0.8rem; color: var(--waiting); margin: 0.3rem 0 0;
+  border-left: 3px solid var(--waiting); padding-left: 0.5rem;
+}
+.failed .bubble { border-color: var(--bad); color: var(--bad); }
+
+/* A write Kai wants to make. Deliberately loud, and hidden until there is one:
+   a confirmation that is always on screen is one people learn to click past. */
+.pending {
+  margin: 0.5rem 0 0; padding: 0.7rem 0.8rem; border-radius: 12px;
+  background: rgba(181, 118, 31, 0.12); border: 1px solid var(--waiting);
+}
+.pending .what { font-weight: 600; }
+.pending .summary { font-size: 0.85rem; margin: 0.25rem 0 0.6rem;
+  overflow-wrap: anywhere; }
+.pending button { margin-right: 0.4rem; }
+
+form.composer {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  padding: 0.7rem 1rem calc(0.7rem + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 1px solid var(--rule);
+}
+form.composer .row { display: flex; gap: 0.5rem; max-width: 44rem;
+  margin: 0 auto; }
+textarea {
+  flex: 1; resize: none; font: inherit; padding: 0.6rem;
+  border: 1px solid var(--rule); border-radius: 10px;
+  background: var(--card); color: var(--ink); min-height: 2.9rem;
+}
+button {
+  font: inherit; padding: 0.55rem 0.9rem; border-radius: 10px;
+  border: 1px solid var(--rule); background: var(--card); color: var(--ink);
+  cursor: pointer;
+}
+button.send { background: var(--accent); border-color: var(--accent);
+  color: #fff; }
+button:disabled { opacity: 0.5; cursor: default; }
+.opts { max-width: 44rem; margin: 0.4rem auto 0; font-size: 0.8rem;
+  color: var(--muted); display: flex; gap: 1rem; align-items: center; }
+.noscript { color: var(--bad); }
+"""
+
+# The whole page is this script, which is the opposite of every other page here
+# and is stated rather than hidden. Talking to Kai means POSTing with a bearer
+# header, and a browser cannot put a header on a form post - the same constraint
+# that gave the console its one script. Everything a form could do without
+# scripting, this page genuinely cannot.
+SCRIPT = """
+const KEY = 'kai-token';   // shared with /console: paste once, both work
+let conversation = null;
+
+function token() {
+  let t = sessionStorage.getItem(KEY);
+  if (!t) {
+    t = (document.getElementById('token') || {}).value || '';
+    if (t) sessionStorage.setItem(KEY, t);
+  }
+  return t;
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function turn(who, cls) {
+  const wrap = el('div', 'turn ' + cls);
+  wrap.appendChild(el('p', 'who', who));
+  wrap.appendChild(el('div', 'bubble'));
+  document.getElementById('log').appendChild(wrap);
+  wrap.scrollIntoView({block: 'end'});
+  return wrap;
+}
+
+// A write Kai stopped for. `pending_tool` carries no token - `agent.run` under
+// WritePolicy.STOP returns before proposing anything - so approving here mints
+// one and spends it, which is only ever done from this click. Declining sends
+// nothing, because there is nothing issued to take back.
+function offer(wrap, pending) {
+  const box = el('div', 'pending');
+  box.appendChild(el('p', 'what',
+    'Kai wants to run ' + pending.tool + ' (' + (pending.permission || '') + ')'));
+  box.appendChild(el('p', 'summary', pending.summary || ''));
+  const yes = el('button', 'go', 'Approve');
+  const no = el('button', null, 'Decline');
+  const said = el('span', 'meta', '');
+  box.append(yes, no, said);
+  wrap.appendChild(box);
+
+  no.addEventListener('click', () => { box.remove(); });
+  yes.addEventListener('click', async () => {
+    yes.disabled = no.disabled = true;
+    said.textContent = ' running...';
+    try {
+      const first = await call('/tools/execute',
+        {tool: pending.tool, arguments: pending.arguments});
+      if (first.status !== 409) {
+        said.textContent = ' ' + await why(first.response,
+          'refused (' + first.status + ')');
+        return;
+      }
+      const body = await first.response.json();
+      const second = await call('/tools/execute', {
+        tool: pending.tool, arguments: pending.arguments,
+        confirmation: body.confirmation_token,
+      });
+      said.textContent = second.status === 200
+        ? ' done'
+        : ' ' + await why(second.response, 'failed (' + second.status + ')');
+    } catch (error) {
+      said.textContent = ' ' + error;
+    }
+  });
+}
+
+// The header is omitted rather than sent empty when there is no token, because
+// a backend bound to loopback is allowed to have none - `load_config` only
+// insists on one for a routable address - and that is the deployment this page
+// was first opened on. A UI that demands a credential the server never asked
+// for locks you out of your own machine.
+// The server says why in `detail`. A bare status code sends somebody to the
+// journal to find out what a 422 was about, when the answer - "path is outside
+// the allowed directories" - was already in the response body.
+async function why(response, fallback) {
+  try {
+    const body = await response.json();
+    return body.detail || fallback;
+  } catch (error) {
+    return fallback;
+  }
+}
+
+async function call(path, payload) {
+  const headers = {'content-type': 'application/json'};
+  const t = token();
+  if (t) headers['authorization'] = 'Bearer ' + t;
+  const response = await fetch(path, {
+    method: 'POST', headers, body: JSON.stringify(payload),
+  });
+  return {status: response.status, response};
+}
+
+// `POST /chat` echoes back the conversation id it was given; it does not create
+// one. So a client that waits for the server to hand it an id never gets one,
+// every turn is the first turn, and Kai answers each message having forgotten
+// the last - which is what this page did until somebody asked it a second
+// question. The id has to be asked for, once, before the first message.
+async function conversationId() {
+  if (conversation !== null) return conversation;
+  const started = await call('/memory/conversations', {});
+  if (started.status !== 200) return null;   // answer anyway, without history
+  conversation = (await started.response.json()).id;
+  return conversation;
+}
+
+async function send(text) {
+  const box = document.getElementById('prompt');
+  turn('you', 'you').querySelector('.bubble').textContent = text;
+  box.value = '';
+  const wrap = turn('Kai', 'kai');
+  const bubble = wrap.querySelector('.bubble');
+  bubble.textContent = 'thinking...';
+
+  let result;
+  try {
+    result = await call('/chat', {
+      prompt: text,
+      conversation_id: await conversationId(),
+      use_tools: document.getElementById('tools').checked,
+    });
+  } catch (error) {
+    wrap.className = 'turn failed';
+    bubble.textContent = 'could not reach Kai: ' + error;
+    return;
+  }
+  if (result.status !== 200) {
+    wrap.className = 'turn failed';
+    // 401 is the common one and a useless message is the expensive one: people
+    // retype a prompt for ten minutes before suspecting the credential. The
+    // two 401s are different problems and get different sentences.
+    bubble.textContent = result.status === 401
+      ? (token() ? 'That token was not accepted.' : 'Paste your token first.')
+      : 'Kai answered ' + result.status + '.';
+    return;
+  }
+  const answer = await result.response.json();
+  // A turn that stopped for confirmation carries no answer, because there is
+  // no answer yet - the work is waiting on a person. Rendering that as an
+  // empty reply reads as a failure, when what actually happened is the safety
+  // model doing its job and saying so.
+  bubble.textContent = answer.text ||
+    (answer.pending_tool ? 'Stopped to ask you about this first.' : '(nothing)');
+
+  const bits = [answer.model, answer.tokens_per_second
+    ? answer.tokens_per_second.toFixed(0) + ' tok/s' : null].filter(Boolean);
+  if (bits.length) wrap.appendChild(el('p', 'meta', bits.join(' \\u00b7 ')));
+
+  // What Kai could not reach. Module 30's argument, on the surface a person
+  // actually reads: an answer assembled without memory is still an answer, and
+  // it must not look like one assembled with it.
+  (answer.degraded || []).forEach((line) => {
+    wrap.appendChild(el('p', 'degraded', line));
+  });
+  if (answer.pending_tool) offer(wrap, answer.pending_tool);
+  wrap.scrollIntoView({block: 'end'});
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (sessionStorage.getItem(KEY)) {
+    document.querySelector('label.token').classList.add('have');
+  }
+  const form = document.getElementById('composer');
+  const box = document.getElementById('prompt');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = box.value.trim();
+    if (text) send(text);
+  });
+  // Enter sends, shift+Enter makes a paragraph. Not on a touch keyboard,
+  // where Enter is the only way to type a newline and there is no shift to
+  // hold - so there, the button is the way to send.
+  box.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !matchMedia(
+        '(pointer: coarse)').matches) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+});
+"""
+
+
+def render(name: str, tools_enabled: bool) -> str:
+    """The shell. No conversation, by design — see the module docstring."""
+    who = escape(name or "Kai")
+    off = "" if tools_enabled else " disabled"
+    note = "" if tools_enabled else " (disabled on this host)"
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>Talk to {who}</title><style>{STYLE}</style></head><body>"
+        f"<h1>{who}</h1>"
+        "<p class='sub'>Nothing here is saved in the page. "
+        "<a href='/console'>Console</a> &middot; <a href='/diary'>Diary</a></p>"
+        "<label class='token' for='token'>Your token. Kept for this browser "
+        "session only, and shared with the console."
+        "<input id='token' type='password' autocomplete='off' "
+        "placeholder='Bearer token'></label>"
+        "<div id='log'></div>"
+        "<form class='composer' id='composer'>"
+        "<div class='row'>"
+        "<textarea id='prompt' rows='1' placeholder='Say something'></textarea>"
+        "<button class='send' type='submit'>Send</button>"
+        "</div>"
+        "<div class='opts'>"
+        "<label><input type='checkbox' id='tools'"
+        f"{off}> Let Kai use tools{note}</label>"
+        "</div>"
+        "</form>"
+        "<noscript><p class='noscript'>This page needs JavaScript: talking to "
+        "Kai means sending a token as a header, and a browser cannot put a "
+        "header on a form post.</p></noscript>"
+        f"<script>{SCRIPT}</script>"
+        "</body></html>"
+    )
+
+
+__all__ = ["render", "STYLE", "SCRIPT"]
