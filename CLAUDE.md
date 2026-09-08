@@ -161,6 +161,27 @@ boundary. Weigh that before adding anything else to this host's credentials.
 | `~/kai/deploy.sh` | `git pull` → reinstall → run tests → report HEAD |
 | `~/kai/data` | Kai's runtime data, on the NVMe |
 
+**The backend is on the tailnet, not on loopback — changed 2026-09-08.** It
+binds `100.68.170.10:8765` so Kai is reachable from a phone. Three things
+follow, and all three surprise somebody eventually:
+
+- **`http://127.0.0.1:8765` no longer answers.** The socket is on `tailscale0`
+  only. Anything pointed at loopback — a browser tab left open on
+  `/observability`, `kai-desktop` run from the dev checkout, whose own `.env`
+  does not set `KAI_BACKEND_HOST` — must use the tailnet address instead.
+- **A token is now required.** `KAI_AUTH_TOKEN` is set in `~/kai/app/.env`, and
+  `config.py` refuses to start without it on a routable address — twice over,
+  because tools are enabled. Those are errors rather than warnings on purpose.
+  Read the token out of that file; it is not written down anywhere else.
+- **The bind is the tailnet address, not `0.0.0.0`.** Deliberate: the socket is
+  then not on `wlp90s0` at all, so ufw is the second line of defence rather
+  than the only one. Reaching Kai from the Wi-Fi LAN would need the bind
+  changed, not just a firewall rule.
+
+The cost is that the service cannot start before `tailscale0` has an address.
+`Restart=always` retries, so a boot where Tailscale is slow shows up as a few
+failed starts rather than a dead backend.
+
 `deploy.sh` refuses to run if the checkout has local modifications, which
 enforces the "never edit runtime files on the host" rule mechanically rather
 than by convention.
