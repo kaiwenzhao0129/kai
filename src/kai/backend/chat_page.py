@@ -127,6 +127,13 @@ label.token.have { display: none; }
   background: rgba(181, 118, 31, 0.12); border: 1px solid var(--waiting);
 }
 .pending .what { font-weight: 600; }
+.plan {
+  margin: 0.5rem 0 0; padding: 0.7rem 0.8rem; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--rule);
+}
+.plan .what { font-weight: 600; }
+.plan ol { margin: 0.4rem 0 0.3rem; padding-left: 1.2rem; }
+.plan li { margin: 0.15rem 0; }
 .pending .summary { font-size: 0.85rem; margin: 0.25rem 0 0.6rem;
   overflow-wrap: anywhere; }
 .pending button { margin-right: 0.4rem; }
@@ -270,6 +277,28 @@ function offer(wrap, pending) {
 // The server says why in `detail`. A bare status code sends somebody to the
 // journal to find out what a 422 was about, when the answer - "path is outside
 // the allowed directories" - was already in the response body.
+// A plan Kai drafted and did not start. `propose_plan` is a READ tool, so it
+// runs without asking and produces no prose - `answer.text` is empty and the
+// page said "(nothing)" while the plan sat in `proposed_plan`, unread. Found by
+// asking Kai to plan something on the live page.
+//
+// Starting it is `POST /runs`, by a person, which this deliberately does not
+// offer: the run would queue writes, and the place to answer those is the
+// console, where the whole batch is visible at once.
+function drew(wrap, plan) {
+  const box = el('div', 'plan');
+  box.appendChild(el('p', 'what', 'A plan, not started: ' + (plan.goal || '')));
+  const steps = el('ol');
+  (plan.steps || []).forEach((step) => {
+    steps.appendChild(el('li', null,
+      typeof step === 'string' ? step : (step.description || JSON.stringify(step))));
+  });
+  box.appendChild(steps);
+  box.appendChild(el('p', 'meta',
+    'Nothing has happened. Start it from the console if you want it run.'));
+  wrap.appendChild(box);
+}
+
 async function why(response, fallback) {
   try {
     const body = await response.json();
@@ -422,7 +451,8 @@ async function send(text) {
   // empty reply reads as a failure, when what actually happened is the safety
   // model doing its job and saying so.
   bubble.textContent = answer.text ||
-    (answer.pending_tool ? 'Stopped to ask you about this first.' : '(nothing)');
+    (answer.pending_tool ? 'Stopped to ask you about this first.'
+      : answer.proposed_plan ? 'Here is what I would do.' : '(nothing)');
 
   const bits = [answer.model, answer.tokens_per_second
     ? answer.tokens_per_second.toFixed(0) + ' tok/s' : null].filter(Boolean);
@@ -434,6 +464,7 @@ async function send(text) {
   (answer.degraded || []).forEach((line) => {
     wrap.appendChild(el('p', 'degraded', line));
   });
+  if (answer.proposed_plan) drew(wrap, answer.proposed_plan);
   if (answer.pending_tool) offer(wrap, answer.pending_tool);
   wrap.scrollIntoView({block: 'end'});
 }

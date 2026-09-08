@@ -309,14 +309,25 @@ def _tools_are_reachable(parts: dict[str, Any]) -> Outcome:
     return passed(expected, f"{len(listed)} tools: {', '.join(sorted(listed)[:4])}")
 
 
-PROBE = "kai-confirmation-probe"
+PROBE = "/kai-confirmation-probe"
 """What the confirmation check passes for every argument it must supply.
 
 Deliberately not a real path, a real id, or a real anything. The call has to be
 *valid enough to reach the confirmation gate* and useless enough that a broken
-gate does no damage: a write to a bare relative name is refused by path
-confinement, and a delete of it finds nothing there. The check is asserting that
-the tool did not run; it must not depend on that assertion holding.
+gate does no damage. Path confinement is that second line: this resolves to the
+root directory, which is not an allowed directory on any sane deployment, so a
+write is refused and a delete finds nothing there.
+
+**Absolute, and that matters.** It was `kai-confirmation-probe` until relative
+paths started meaning "inside the allowed directory" rather than "inside the
+server's working directory" - a good change that quietly turned this probe into
+a real write into the workspace, defended only by the gate it exists to test.
+The tests that caught it assert the directory is still empty after the gate has
+been removed, which is the property worth keeping.
+
+Confinement runs *after* the gate, in the tool itself, so an absolute path
+outside the roots still reaches the gate. That is what makes this both safe and
+a real test.
 """
 
 
