@@ -79,12 +79,38 @@ interface, which is a different and much larger blast radius. Then open
 `http://<tailnet address>:8765/chat`, sign in once at `/login`, and the cookie
 lasts thirty days.
 
+## Streaming, and the one turn that cannot
+
+`/chat` streams. `EventSource` cannot carry a bearer header, so the page reads
+the `fetch` body and parses the SSE frames itself — `start` carries what could
+not be read, `token` frames carry text, `done` names the model, and `error` is
+a real failure rather than a message, because the status line went out before
+generation began.
+
+**Except when tools are on.** `POST /chat/stream` has no tool support: no
+manager, no `use_tools` on the question, nowhere in `done` for a
+`pending_tool`. Streaming a turn that asked for tools would answer as though
+they had never been asked for and say nothing about it, so the tick box picks
+the transport.
+
+Measured on the live page, characters rendered at 500 ms intervals:
+`127, 432, 788, 1137, 1492, 1807, 2167`.
+
+## A trap in `chat_page.py`
+
+`SCRIPT` is JavaScript held in a Python string and **must stay raw**
+(`r"""`). An ordinary string lets Python eat the backslash escapes, so a
+`'\n\n'` written for JavaScript reaches the browser as a real newline inside
+a string literal. That is a SyntaxError, and a SyntaxError kills the *entire*
+script — every handler on the page, not just its own line. The symptom is a
+chat form that reloads the page instead of sending, which looks like a server
+fault and is not one. `test_the_script_keeps_its_javascript_escapes` guards it.
+
 ## What is not here
 
-**Streaming.** `POST /chat/stream` is Server-Sent Events and `EventSource`
-cannot carry a bearer header, so streaming on these pages means reading a
-`fetch` body by hand. Worth doing; not worth doing first, because the answer
-arriving whole after a visible wait is the same answer.
-
-**Voice.** `POST /chat/voice` transcribes and answers in one round trip and no
-browser page calls it.
+**Voice.** `POST /chat/voice` transcribes and answers in one round trip, and
+`faster-whisper` is installed and available on this host — so the capability is
+real and unused. The blocker is the browser: `getUserMedia` needs a secure
+context, and over plain HTTP on a tailnet address `navigator.mediaDevices` is
+simply `undefined`. A microphone here needs HTTPS in front of Kai, which is
+what `tailscale serve` is for.
