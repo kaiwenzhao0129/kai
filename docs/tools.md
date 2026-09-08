@@ -94,6 +94,20 @@ Every one of those has a test asserting the refusal.
 File tools may only touch `KAI_TOOLS_ALLOWED_PATHS` (colon-separated, defaults
 to the data directory).
 
+**A relative path means the allowed directory**, not the server's working
+directory. That was the other way round until 2026-09-08, and it made the
+obvious thing fail: asked to read a file it had just listed, a model says
+`notes.md`, which resolved against `~/kai/app` and was refused for being
+outside. The working directory of the process is a deployment detail and is not
+a place any caller means. With several allowed directories it tries each in
+order, preferring one where the file already exists, so reading back something
+just listed finds it and writing something new lands in the first.
+
+This widens what can be *expressed*, never what can be reached. The containment
+check still runs on the resolved result, so `../../etc/passwd` joined to an
+allowed root resolves straight back out of it and is refused exactly as before.
+There are tests for each of those.
+
 `resolve_within()` calls `Path.resolve()` **before** checking, so `..`,
 absolute paths and symlinks are all judged by where they actually land. A
 symlink inside an allowed directory pointing at `/etc/passwd` resolves to

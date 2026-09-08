@@ -468,14 +468,65 @@ def test_registering_a_duplicate_name_is_rejected(allowed: Path) -> None:
 # -- what a person approves must be where it lands ---------------------------
 
 
-def test_a_relative_path_is_summarised_as_it_will_actually_land(tmp_path):
-    """Found in production on 2026-09-07.
+def test_a_bare_filename_means_the_allowed_directory(manager, allowed) -> None:
+    """What a model actually produces, working the way it reads.
 
-    The model proposed `path='packing.md'`, the console showed "packing.md", and
-    the write would have gone to the backend's working directory - outside the
-    allowed roots, so it was refused *after* somebody approved it. A person
-    approving a write they cannot locate is not approving a specific action,
-    which is the whole requirement the summary exists to meet.
+    Found by testing the live deployment: asked to read a file it had just
+    listed, the model said `gatetest-approved.md`. That resolved against the
+    backend's working directory - `~/kai/app` - and was refused. The process's
+    working directory is a deployment detail and is not a place any caller
+    means.
+    """
+    # `notes.txt` is the `allowed` fixture's own file, so this reads something
+    # that genuinely lives in the allowed directory and nowhere else.
+    result = manager.execute("read_file", {"path": "notes.txt"})
+
+    assert "hello from inside" in result.output
+
+
+def test_a_relative_write_lands_in_the_allowed_directory(manager, allowed) -> None:
+    """A file that does not exist yet has to go somewhere predictable."""
+    arguments = {"path": "fresh.md", "content": "hello"}
+    with pytest.raises(ConfirmationRequiredError) as caught:
+        manager.execute("write_file", arguments)
+    manager.execute("write_file", arguments, confirmation=caught.value.token)
+
+    assert (allowed / "fresh.md").read_text() == "hello"
+
+
+def test_escaping_upwards_is_still_refused(manager, allowed) -> None:
+    """The widening is in what can be *expressed*, never in what is reachable.
+
+    The containment check runs on the resolved result, so joining a traversal
+    to an allowed root resolves straight back out of it and is refused exactly
+    as before. This is the assertion the whole change rests on.
+    """
+    for escape in ("../outside.txt", "../../etc/passwd", "sub/../../gone.txt"):
+        with pytest.raises(ToolInputError, match="outside the allowed"):
+            manager.execute("read_file", {"path": escape})
+
+
+def test_an_absolute_path_outside_is_still_refused(manager) -> None:
+    with pytest.raises(ToolInputError, match="outside the allowed"):
+        manager.execute("read_file", {"path": "/etc/passwd"})
+
+
+def test_a_relative_path_is_summarised_as_it_will_actually_land(tmp_path):
+    """Found in production on 2026-09-07, and fixed properly on 2026-09-08.
+
+    The model proposed `path='packing.md'` and the console showed
+    "packing.md" - a write somebody could not locate, which is not a specific
+    action and so not something they can meaningfully approve.
+
+    The first answer was to *warn*: resolve the path for the summary and say
+    "THIS WILL BE REFUSED", because a bare name resolved against the server's
+    working directory and landed outside the allowed roots. That was an honest
+    label on a broken behaviour. The second answer is that a relative path now
+    means the allowed directory, so the write lands where the person reading
+    the summary would expect - and there is nothing to warn about.
+
+    What both versions assert is the same thing: the summary names the real
+    destination.
     """
     from kai.tools.builtin.files import WriteFile
     from kai.tools.manager import ToolManager
@@ -484,8 +535,8 @@ def test_a_relative_path_is_summarised_as_it_will_actually_land(tmp_path):
 
     summary = ToolManager.summarise(tool, {"path": "packing.md", "content": "x"})
 
-    assert "THIS WILL BE REFUSED" in summary
-    assert "outside the allowed directories" in summary
+    assert str(tmp_path / "packing.md") in summary
+    assert "THIS WILL BE REFUSED" not in summary
 
 
 def test_a_path_that_resolves_elsewhere_says_where(tmp_path):
