@@ -173,3 +173,17 @@ def test_streaming_unless_tools_are_on() -> None:
     assert "'/chat/stream'" in SCRIPT
     assert "wantsTools" in SCRIPT
     assert "use_tools: true" in SCRIPT
+
+
+def test_a_drafted_plan_is_rendered() -> None:
+    """`propose_plan` is a READ tool: it runs without asking and returns no
+    prose, so `text` is empty and the plan arrives in `proposed_plan`. The page
+    read only `text` and showed "(nothing)" while the plan sat there unread -
+    found by asking Kai to plan something on the live page."""
+    from kai.backend.chat_page import SCRIPT
+
+    assert "if (answer.proposed_plan) drew(" in SCRIPT
+    assert "function drew(" in SCRIPT
+    # The empty-answer fallback has to know about it too, or the bubble still
+    # reads "(nothing)" directly above a rendered plan.
+    assert "answer.proposed_plan ? 'Here is what I would do.'" in SCRIPT
