@@ -109,7 +109,11 @@ def test_off_by_default_the_prompt_is_untouched(client, adapter) -> None:
     """Turning this on rewrites every system prompt. Until something renders an
     expression, that is a cost with no matching benefit."""
     client.post("/chat", json={"prompt": "hi", "system": "be terse"})
-    assert adapter.seen[-1][0].content == "be terse"
+    system = adapter.seen[-1][0].content
+    assert system.startswith("be terse")
+    # The claim is about the *mood* preamble, not about the prompt being one
+    # line: today's date rides here too, unconditionally.
+    assert PREAMBLE not in system
 
 
 def test_on_the_marker_reaches_the_device_and_not_the_client(

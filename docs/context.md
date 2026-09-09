@@ -13,6 +13,32 @@ It used to be `_prepare()` inside the chat route, which meant a scheduled task
 or a run step got none of it. Now it is `backend/context.py` and callable from
 anywhere.
 
+## Kai knows what day it is
+
+The system prompt carries one standing line: today's date. Added 2026-09-08,
+because it was not there and it showed. Asked what it had written in its diary
+"on the 6th", Kai answered about *October* 6th and said there was no entry —
+while the entry for 6 September existed, as the very next question printed in
+full. Nothing anywhere told the model the date: not the personality, not this
+module, not `Brain.build_messages`. Every relative reference was a guess, and
+the diary is simply where the guess is visibly wrong.
+
+**A date, never a clock**, and that is the whole reason it may sit in front of
+the conversation. The cached prompt prefix survives only while it is unchanged,
+so a value that varied every turn would cost a full prompt evaluation every
+turn — the exact cost this module's ordering exists to avoid. A date varies once
+a day, so a conversation pays it at most once, at midnight. There is a test that
+a morning and an evening on the same day produce the same string, and another
+that the system prompt still repeats byte-identically across turns.
+
+It is computed per request. Baking it into the brain's system prompt at
+construction is the obvious wrong fix: a backend up for a week would still say
+Monday.
+
+It is added on the **chat** path only. The diary writer is deliberately not
+told what today is — it writes about a specific past day, and `catch_up` walks
+backwards through them.
+
 ## Three kinds of claim, kept apart
 
 ```

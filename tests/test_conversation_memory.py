@@ -110,7 +110,13 @@ def test_recall_never_enters_the_system_prompt(client, adapter) -> None:
     client.post("/chat", json={"prompt": "hi", "system": "Be terse."})
 
     messages = adapter.seen[-1]
-    assert messages[0].content == "Be terse."
+    # Not an equality any more: message[0] also carries today's date, which is
+    # the one thing allowed in front of the conversation because it changes
+    # once a day rather than once a turn. What must never appear here is the
+    # recalled memory, and `test_the_system_prompt_is_identical_across_turns`
+    # still holds the byte-identical guarantee this docstring rests on.
+    assert messages[0].content.startswith("Be terse.")
+    assert "Lives in California" not in messages[0].content
     assert "Lives in California" in messages[-2].content
 
 

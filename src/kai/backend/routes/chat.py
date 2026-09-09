@@ -12,6 +12,7 @@ import dataclasses
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -142,6 +143,33 @@ def _assemble(
     )
 
 
+def today_line(now: datetime | None = None) -> str:
+    """What day it is, in a sentence.
+
+    Kai did not know. Asked on 2026-09-08 what it had written in its diary "on
+    the 6th", it answered about *October* 6th and said there was no entry - on
+    a machine whose diary is indexed by date, two days after the entry it was
+    being asked for, which the very next question printed in full.
+
+    Nothing anywhere told the model the date: not the personality, not the
+    context builder, not `Brain.build_messages`. So every relative reference -
+    "yesterday", "last week", "the 6th" - was a guess, and the diary is only
+    the place where the guess is visibly wrong.
+
+    A date and not a clock. That is the whole of why this is safe to put in
+    front of the conversation: `Brain.build_messages` reuses the cached prompt
+    prefix only while it is unchanged, so something that varies every turn
+    costs a full prompt evaluation every turn. A date varies once a day, so a
+    conversation pays that at most once, at midnight.
+    """
+    today = (now or datetime.now()).astimezone()
+    return (
+        f"Today is {today:%A}, {today.day} {today:%B} {today.year}. "
+        "Work out relative dates from this. If a date is ambiguous, say so "
+        "rather than guessing."
+    )
+
+
 def _system_for(
     request: ChatRequest,
     assembled: _Assembled,
@@ -166,7 +194,9 @@ def _system_for(
         # of the conversation, so anything that varies here costs a full prompt
         # evaluation every turn. See Brain.build_messages.
         system = f"{system}\n\n{mood_marker.PREAMBLE}"
-    return system
+    # The one thing here that does vary, and the granularity is why it may.
+    # See `today_line`: a date changes once a day, not once a turn.
+    return f"{system}\n\n{today_line()}"
 
 
 def _record(memory: Memory, request: ChatRequest, answer: str) -> list[str]:
