@@ -45,6 +45,24 @@ because nothing about the reply would say so. So the tick box picks the
 transport, and the page says which one it used rather than leaving somebody to
 wonder why one answer streamed and the next did not.
 
+## A token pasted into the wrong box
+
+The credential field and the message field sit two inches apart here, and
+nothing else distinguishes them. On 2026-09-08 a live `KAI_AUTH_TOKEN` was
+typed into the message box, stored as an ordinary chat turn in plaintext, and
+retrieved months' worth of conversations later by `recall_conversations`, which
+fed it into a model prompt. The token had to be rotated.
+
+So a message that is *nothing but* one long opaque string is stopped before it
+is sent. It asks rather than refuses, because the shape also matches commit
+SHAs and other legitimate identifiers - and the first thing it offers is the
+token box, because "I put it in the wrong field" is the mistake it exists to
+catch. Nothing reaches the network, so nothing is stored to regret.
+
+Guarding the way *in* rather than redacting on the way out is the deliberate
+choice. Redaction cleans up a record that should never have existed; this stops
+the record.
+
 ## What it does not do
 
 **Voice.** `POST /chat/voice` transcribes and answers in one round trip, and
@@ -127,6 +145,13 @@ label.token.have { display: none; }
   background: rgba(181, 118, 31, 0.12); border: 1px solid var(--waiting);
 }
 .pending .what { font-weight: 600; }
+.caught {
+  margin: 0 0 1rem; padding: 0.75rem 0.9rem; border-radius: 12px;
+  background: rgba(168, 64, 47, 0.10); border: 1px solid var(--bad);
+}
+.caught .what { font-weight: 600; color: var(--bad); }
+.caught .summary { font-size: 0.88rem; margin: 0.3rem 0 0.7rem; }
+.caught button { margin-right: 0.4rem; }
 .plan {
   margin: 0.5rem 0 0; padding: 0.7rem 0.8rem; border-radius: 12px;
   background: var(--card); border: 1px solid var(--rule);
@@ -469,6 +494,62 @@ async function send(text) {
   wrap.scrollIntoView({block: 'end'});
 }
 
+// A message that is nothing but one long opaque string is far more likely to be
+// a credential pasted into the wrong box than something somebody meant to say.
+// The two boxes sit two inches apart on this page and nothing else distinguishes
+// them, which is how a live token ended up stored as an ordinary chat message,
+// in plaintext, retrievable months later by `recall_conversations`.
+//
+// The `(?![A-Za-z]+$)` is not decoration: without it a long enough ordinary
+// word trips the guard - "supercalifragilisticexpialidocious" is thirty-four
+// letters - and a guard that fires on real messages is one people learn to
+// click past. `token_urlsafe(32)` is forty-three characters drawn from an
+// alphabet of sixty-four, so the odds of one being all letters are about one in
+// twenty-five thousand.
+//
+// Deliberately not a silent refusal. The shape still matches commit SHAs and
+// other legitimate opaque identifiers, which are ordinary things to ask about
+// in this repository, so this asks instead of deciding - and the first thing it
+// offers is the box the value was meant for, because "I put it in the wrong
+// field" is the mistake this exists to catch.
+const CREDENTIAL = /^(?:KAI_AUTH_TOKEN=)?(?![A-Za-z]+$)[A-Za-z0-9_-]{32,}$/;
+
+function caught(text) {
+  const bare = text.trim();
+  if (!CREDENTIAL.test(bare)) return false;
+
+  const value = bare.replace(/^KAI_AUTH_TOKEN=/, '');
+  const mine = value === sessionStorage.getItem(KEY);
+
+  const box = el('div', 'caught');
+  box.appendChild(el('p', 'what', mine
+    ? 'That is your access token. Nothing was sent.'
+    : 'That looks like a credential, not a message. Nothing was sent.'));
+  box.appendChild(el('p', 'summary',
+    'A message is stored for good and can be read back later, so a token '
+    + 'pasted here outlives the mistake. Did you mean the token box above?'));
+
+  const use = el('button', 'go', 'Use it as my token');
+  const anyway = el('button', null, 'Send it anyway');
+  box.append(use, anyway);
+  document.getElementById('log').appendChild(box);
+  box.scrollIntoView({block: 'end'});
+
+  use.addEventListener('click', () => {
+    const field = document.getElementById('token');
+    if (field) field.value = value;
+    token();                    // stores it, trimmed and un-prefixed
+    document.querySelector('label.token').classList.add('have');
+    document.getElementById('prompt').value = '';
+    box.remove();
+  });
+  anyway.addEventListener('click', () => {
+    box.remove();
+    send(bare);
+  });
+  return true;
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   if (sessionStorage.getItem(KEY)) {
     document.querySelector('label.token').classList.add('have');
@@ -478,7 +559,11 @@ document.addEventListener('DOMContentLoaded', () => {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const text = box.value.trim();
-    if (text) send(text);
+    if (!text) return;
+    // Checked before anything is sent or rendered, so a credential never
+    // reaches the network and never reaches the transcript.
+    if (caught(text)) return;
+    send(text);
   });
   // Enter sends, shift+Enter makes a paragraph. Not on a touch keyboard,
   // where Enter is the only way to type a newline and there is no shift to
