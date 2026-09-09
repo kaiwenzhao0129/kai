@@ -96,6 +96,34 @@ the transport.
 Measured on the live page, characters rendered at 500 ms intervals:
 `127, 432, 788, 1137, 1492, 1807, 2167`.
 
+## A token pasted into the wrong box
+
+The credential field and the message field sit two inches apart on `/chat`, and
+nothing else distinguishes them. On 2026-09-08 a live `KAI_AUTH_TOKEN` was typed
+into the message box. It was stored as an ordinary chat turn in plaintext, and
+`recall_conversations` later fed it into a model prompt. The token had to be
+rotated.
+
+So a message that is *nothing but* one long opaque string is stopped before it
+is sent, and offered the box it was meant for — because "I put it in the wrong
+field" is the mistake this exists to catch, and the fix the person wanted was
+one button away. Nothing reaches the network, so there is no record to regret.
+
+It **asks rather than refuses**. The shape also matches commit SHAs and other
+legitimate identifiers, which are ordinary things to paste in this repository,
+so there is a "Send it anyway".
+
+Guarding the way *in* rather than redacting on the way out is deliberate.
+Redaction cleans up a record that should never have existed; this stops the
+record.
+
+The pattern excludes strings that are entirely letters, which is not decoration:
+without it, `supercalifragilisticexpialidocious` trips the guard — thirty-four
+letters — and a guard that fires on real messages is one people learn to click
+past. A `token_urlsafe(32)` is forty-three characters from an alphabet of
+sixty-four, so the odds of one being all letters are about one in twenty-five
+thousand.
+
 ## A trap in `chat_page.py`
 
 `SCRIPT` is JavaScript held in a Python string and **must stay raw**
