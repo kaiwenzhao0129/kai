@@ -152,6 +152,11 @@ label.token.have { display: none; }
 .caught .what { font-weight: 600; color: var(--bad); }
 .caught .summary { font-size: 0.88rem; margin: 0.3rem 0 0.7rem; }
 .caught button { margin-right: 0.4rem; }
+.ran {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.78rem; color: var(--muted); margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
+}
 .plan {
   margin: 0.5rem 0 0; padding: 0.7rem 0.8rem; border-radius: 12px;
   background: var(--card); border: 1px solid var(--rule);
@@ -403,6 +408,17 @@ async function readStream(response, wrap, bubble) {
         if (first) { bubble.textContent = ''; first = false; }
         bubble.textContent += data.text || '';
         wrap.scrollIntoView({block: 'end'});
+      } else if (name === 'tool') {
+        // Replaces the "thinking..." placeholder rather than joining the
+        // answer: this is what Kai did, not what Kai said.
+        const line = el('p', 'ran', 'ran ' + data.tool
+          + (data.arguments && Object.keys(data.arguments).length
+            ? ' \u00b7 ' + Object.values(data.arguments).map(String)
+                .join(', ').slice(0, 80)
+            : ''));
+        wrap.insertBefore(line, bubble);
+        if (first) bubble.textContent = 'working...';
+        wrap.scrollIntoView({block: 'end'});
       } else if (name === 'error') {
         // The status line went out before generation began, so a failure
         // arrives in the body. It is a failure, not a message.
@@ -411,6 +427,18 @@ async function readStream(response, wrap, bubble) {
         const bits = [data.model].filter(Boolean);
         if (bits.length) wrap.appendChild(el('p', 'meta', bits.join(' \u00b7 ')));
         degrade(data.degraded);
+        // A turn that stopped for confirmation carries no answer, because
+        // there is no answer yet - the work is waiting on a person. Rendering
+        // that as an empty reply reads as a failure, when what happened is the
+        // safety model doing its job and saying so.
+        if (first) {
+          bubble.textContent = data.pending_tool
+            ? 'Stopped to ask you about this first.'
+            : data.proposed_plan ? 'Here is what I would do.' : '(nothing)';
+          first = false;
+        }
+        if (data.proposed_plan) drew(wrap, data.proposed_plan);
+        if (data.pending_tool) offer(wrap, data.pending_tool);
       }
     }
   }
@@ -418,6 +446,7 @@ async function readStream(response, wrap, bubble) {
     wrap.className = 'turn failed';
     bubble.textContent = failure;
   } else if (first) {
+    // No tokens and no `done` frame: the stream ended without saying so.
     bubble.textContent = '(nothing)';
   }
 }
@@ -430,18 +459,19 @@ async function send(text) {
   const bubble = wrap.querySelector('.bubble');
   bubble.textContent = 'thinking...';
 
-  // Tools decide the transport. `/chat/stream` has no tool support - no
-  // manager, no `use_tools` on the question, nowhere in `done` for a
-  // `pending_tool` - so streaming a turn that asked for tools would answer as
-  // though they had never been asked for, and say nothing about it.
-  const wantsTools = document.getElementById('tools').checked;
-  const payload = {prompt: text, conversation_id: await conversationId()};
+  // One transport now. `/chat/stream` runs the agent loop, reports each tool
+  // as it finishes, and carries a pending write on its `done` frame - so
+  // ticking "let Kai use tools" no longer means giving up streaming and
+  // waiting at a blank box for the length of the whole loop.
+  const payload = {
+    prompt: text,
+    conversation_id: await conversationId(),
+    use_tools: document.getElementById('tools').checked,
+  };
 
   let result;
   try {
-    result = wantsTools
-      ? await call('/chat', {...payload, use_tools: true})
-      : await call('/chat/stream', payload);
+    result = await call('/chat/stream', payload);
   } catch (error) {
     wrap.className = 'turn failed';
     bubble.textContent = 'could not reach Kai: ' + error;
@@ -465,32 +495,7 @@ async function send(text) {
     return;
   }
 
-  if (!wantsTools) {
-    await readStream(result.response, wrap, bubble);
-    wrap.scrollIntoView({block: 'end'});
-    return;
-  }
-  const answer = await result.response.json();
-  // A turn that stopped for confirmation carries no answer, because there is
-  // no answer yet - the work is waiting on a person. Rendering that as an
-  // empty reply reads as a failure, when what actually happened is the safety
-  // model doing its job and saying so.
-  bubble.textContent = answer.text ||
-    (answer.pending_tool ? 'Stopped to ask you about this first.'
-      : answer.proposed_plan ? 'Here is what I would do.' : '(nothing)');
-
-  const bits = [answer.model, answer.tokens_per_second
-    ? answer.tokens_per_second.toFixed(0) + ' tok/s' : null].filter(Boolean);
-  if (bits.length) wrap.appendChild(el('p', 'meta', bits.join(' \u00b7 ')));
-
-  // What Kai could not reach. Module 30's argument, on the surface a person
-  // actually reads: an answer assembled without memory is still an answer, and
-  // it must not look like one assembled with it.
-  (answer.degraded || []).forEach((line) => {
-    wrap.appendChild(el('p', 'degraded', line));
-  });
-  if (answer.proposed_plan) drew(wrap, answer.proposed_plan);
-  if (answer.pending_tool) offer(wrap, answer.pending_tool);
+  await readStream(result.response, wrap, bubble);
   wrap.scrollIntoView({block: 'end'});
 }
 

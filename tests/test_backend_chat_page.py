@@ -163,16 +163,32 @@ def test_the_script_keeps_its_javascript_escapes() -> None:
             assert line.count("'") % 2 == 0, f"unterminated literal: {line!r}"
 
 
-def test_streaming_unless_tools_are_on() -> None:
-    """`/chat/stream` has no tool support - no manager, no `use_tools` on the
-    question, nowhere in `done` for a `pending_tool`. Streaming a turn that
-    asked for tools would answer as though they were never asked for and say
-    nothing about it, so the tick box has to pick the transport."""
+def test_one_transport_now_that_the_stream_runs_tools() -> None:
+    """This test used to assert the opposite, and was right to.
+
+    `/chat/stream` had no tool support, so streaming a turn that asked for
+    tools would have answered as though they were never asked for - and the
+    tick box had to pick the transport instead. The stream runs the agent loop
+    now, reports each tool as it finishes and carries a pending write on its
+    `done` frame, so there is one door again.
+    """
     from kai.backend.chat_page import SCRIPT
 
     assert "'/chat/stream'" in SCRIPT
-    assert "wantsTools" in SCRIPT
-    assert "use_tools: true" in SCRIPT
+    assert "use_tools: document.getElementById('tools').checked" in SCRIPT
+    # The old fork, gone rather than left behind as a second path that can rot.
+    assert "wantsTools" not in SCRIPT
+    assert "await call('/chat'," not in SCRIPT
+
+
+def test_a_tool_is_reported_while_it_happens() -> None:
+    """The felt problem: a turn that uses tools spends most of its time before
+    the first token, and a blank box for that stretch is why ticking the box
+    felt like turning streaming off."""
+    from kai.backend.chat_page import SCRIPT
+
+    assert "name === 'tool'" in SCRIPT
+    assert "'ran '" in SCRIPT
 
 
 def test_a_drafted_plan_is_rendered() -> None:
@@ -182,11 +198,11 @@ def test_a_drafted_plan_is_rendered() -> None:
     found by asking Kai to plan something on the live page."""
     from kai.backend.chat_page import SCRIPT
 
-    assert "if (answer.proposed_plan) drew(" in SCRIPT
+    assert "if (data.proposed_plan) drew(" in SCRIPT
     assert "function drew(" in SCRIPT
     # The empty-answer fallback has to know about it too, or the bubble still
     # reads "(nothing)" directly above a rendered plan.
-    assert "answer.proposed_plan ? 'Here is what I would do.'" in SCRIPT
+    assert "data.proposed_plan ? 'Here is what I would do.'" in SCRIPT
 
 
 # -- a credential in the message box ------------------------------------------

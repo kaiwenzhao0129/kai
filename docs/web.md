@@ -83,15 +83,21 @@ lasts thirty days.
 
 `/chat` streams. `EventSource` cannot carry a bearer header, so the page reads
 the `fetch` body and parses the SSE frames itself — `start` carries what could
-not be read, `token` frames carry text, `done` names the model, and `error` is
+not be read, `tool` frames say what Kai just did, `token` frames carry text,
+`done` names the model and any write it stopped for, and `error` is
 a real failure rather than a message, because the status line went out before
 generation began.
 
-**Except when tools are on.** `POST /chat/stream` has no tool support: no
-manager, no `use_tools` on the question, nowhere in `done` for a
-`pending_tool`. Streaming a turn that asked for tools would answer as though
-they had never been asked for and say nothing about it, so the tick box picks
-the transport.
+**Including when tools are on**, since 2026-09-09. It did not used to:
+`/chat/stream` had no tool support, so the tick box picked the transport and
+letting Kai use tools meant giving up streaming and waiting at a blank box for
+the length of the whole loop. The stream runs the agent loop now, emits a
+`tool` frame as each read tool finishes, and carries a pending write on `done`.
+One door again.
+
+A turn that uses tools spends most of its time *before* the first token, so the
+`tool` frames are most of the felt improvement: `ran read_file · secret.md`
+appears while the model is still deciding what to say.
 
 Measured on the live page, characters rendered at 500 ms intervals:
 `127, 432, 788, 1137, 1492, 1807, 2167`.

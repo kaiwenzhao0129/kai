@@ -34,7 +34,7 @@ from kai.backend.deps import (
 )
 from kai.backend.device import Device
 from kai.backend.errors import status_for
-from kai.backend.interface import Interface, Question
+from kai.backend.interface import Answer, Interface, Question
 from kai.backend.routing import Selection
 from kai.backend.schemas import ChatRequest, ChatResponse
 from kai.brain.messages import Message
@@ -595,6 +595,7 @@ def _stream_events(
     client must therefore treat `error` as a real failure, not a message.
     """
     collected: list[str] = []
+    answer: Answer | None = None
     stripper = mood_marker.Stripper() if want_mood else None
     # Appended to as the selector chooses, and again if it has to fall back, so
     # the `done` frame can name the model that actually answered rather than the
@@ -610,6 +611,10 @@ def _stream_events(
             system=_system_for(request, assembled, personality, interface),
             history=assembled.history,
             context=assembled.context,
+            # The line that made the two features exclusive. It was absent, so
+            # a streamed turn silently answered as though tools had never been
+            # asked for - which is why the page had to pick one or the other.
+            use_tools=request.use_tools,
             conversation_id=request.conversation_id,
             priority=Priority(request.priority),
         )
@@ -629,7 +634,27 @@ def _stream_events(
         # which still runs the exit. A stream abandoned halfway must not leave
         # the device stuck on `thinking` with nothing left to correct it.
         with device.busy():
-            for fragment in interface.stream(question, on_select=chosen.append):
+            turn = interface.stream_events(question, on_select=chosen.append)
+            while True:
+                try:
+                    kind, value = next(turn)
+                except StopIteration as done:
+                    answer = done.value
+                    break
+                if kind == "tool":
+                    # What Kai did, while it was doing it. A turn that uses
+                    # tools spends most of its time before the first token, and
+                    # a blank box for that whole stretch is the reason ticking
+                    # "let Kai use tools" felt like turning streaming off.
+                    yield _sse(
+                        "tool",
+                        {
+                            "tool": value.get("tool"),
+                            "arguments": value.get("arguments", {}),
+                        },
+                    )
+                    continue
+                fragment = value
                 if stripper is not None:
                     was = stripper.mood
                     fragment = stripper.feed(fragment)
@@ -663,8 +688,12 @@ def _stream_events(
         return
 
     # Only record a completed exchange. A stream that failed or was abandoned
-    # should not leave a half-answer in memory presented as fact.
-    write_failures = _record(memory, request, "".join(collected))
+    # should not leave a half-answer in memory presented as fact - and neither
+    # should a turn that stopped to ask about a write, which is not an answer
+    # yet. `_answer` has held that second rule since tools existed; this path
+    # could not break it before, because it could not run tools.
+    pending = answer.pending if answer is not None else None
+    write_failures = _record(memory, request, "".join(collected)) if not pending else []
     answered = chosen[-1] if chosen else None
     yield _sse(
         "done",
@@ -674,6 +703,10 @@ def _stream_events(
             "conversation_id": request.conversation_id,
             "route": answered.as_dict() if answered else None,
             "degraded": [*assembled.degraded, *write_failures],
+            "pending_tool": pending,
+            "tools_used": answer.executed if answer is not None else [],
+            "proposed_plan": answer.proposed_plan if answer is not None else None,
+            "stopped": answer.stopped if answer is not None else None,
         },
     )
 

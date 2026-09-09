@@ -40,7 +40,7 @@ of it is still for a human to hand the tokens back.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -194,6 +194,76 @@ def run(
     not once per request - so a run of five steps pays for the full registry
     twenty times over. Left `None`, everything is offered, which is what every
     caller did before Module 14.
+
+    Unchanged in behaviour and in transport: this drains `_run` with streaming
+    off, so it still makes the same unary request it always made. Runs, tasks
+    and the orchestrator go through here and none of them wanted a different
+    call shape in exchange for events nobody was reading.
+    """
+    events = _run(
+        brain, tools, messages, max_iterations, write_policy, select_for, stream=False
+    )
+    while True:
+        try:
+            next(events)
+        except StopIteration as done:
+            outcome: AgentOutcome = done.value
+            return outcome
+
+
+def run_streaming(
+    brain: Brain,
+    tools: ToolManager,
+    messages: Sequence[Message],
+    max_iterations: int = MAX_ITERATIONS,
+    write_policy: WritePolicy = WritePolicy.STOP,
+    select_for: str | None = None,
+) -> Generator[tuple[str, Any], None, AgentOutcome]:
+    """The same loop, reporting itself as it goes.
+
+    Yields `("text", fragment)` as the model writes, and `("tool", record)` when
+    a read tool has run. Returns the same `AgentOutcome` as `run`.
+
+    Before this, tools and streaming were mutually exclusive at the surface:
+    ticking "let Kai use tools" sent you back to a blank box for the length of
+    the whole loop, because `/chat/stream` could not run tools and `/chat` could
+    not stream. The loop is the same one either way - there is a single
+    implementation below, and this is the flag on it - so the two cannot drift.
+
+    **Text from a generation that then calls a tool is still shown.** Ollama
+    reports a call in a structured field and emits no content alongside it, so
+    in practice this is empty; when a model does think aloud before acting,
+    "let me check that file" is worth reading rather than worth hiding.
+    """
+    return (
+        yield from _run(
+            brain,
+            tools,
+            messages,
+            max_iterations,
+            write_policy,
+            select_for,
+            stream=True,
+        )
+    )
+
+
+def _run(
+    brain: Brain,
+    tools: ToolManager,
+    messages: Sequence[Message],
+    max_iterations: int,
+    write_policy: WritePolicy,
+    select_for: str | None,
+    *,
+    stream: bool,
+) -> Generator[tuple[str, Any], None, AgentOutcome]:
+    """One loop, two shapes. See `run` and `run_streaming`.
+
+    Written as a generator so the streaming form is the same code rather than a
+    second copy of it. A second copy is how the streamed path would come to
+    disagree with the unary one about which tools may run - and that is the
+    disagreement that matters most in this file.
     """
     conversation = list(messages)
     schemas = tool_schemas(tools)
@@ -207,7 +277,16 @@ def run(
     seen: set[tuple] = set()
 
     for _ in range(max_iterations):
-        completion = brain.complete(conversation, schemas)
+        if stream:
+            fragments = brain.complete_stream(conversation, schemas)
+            while True:
+                try:
+                    yield ("text", next(fragments))
+                except StopIteration as finished:
+                    completion = finished.value
+                    break
+        else:
+            completion = brain.complete(conversation, schemas)
 
         if not completion.tool_calls:
             return AgentOutcome(
@@ -317,20 +396,26 @@ def run(
             except ToolError as exc:
                 output = f"error: {exc}"
 
-            executed.append(
-                {
-                    "tool": call.name,
-                    "arguments": dict(call.arguments),
-                    "output": output[:4000],
-                    "data": data,
-                }
-            )
+            record = {
+                "tool": call.name,
+                "arguments": dict(call.arguments),
+                "output": output[:4000],
+                "data": data,
+            }
+            executed.append(record)
+            # Reported after the fact rather than before. "Kai is reading
+            # notes.md" shown before the call would be a promise the confinement
+            # check can still refuse; this says what happened.
+            yield ("tool", record)
             conversation.append(
                 Message(role="tool", content=output[:4000], tool_name=call.name)
             )
 
     log.warning("agent loop hit the iteration cap")
     return AgentOutcome(
+        # Deliberately not streamed and deliberately without tools: this is the
+        # loop giving up and asking for a plain answer, and offering schemas
+        # again is how it would fail to.
         completion=brain.complete(conversation),
         messages=conversation,
         executed=executed,
