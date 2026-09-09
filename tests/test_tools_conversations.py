@@ -169,3 +169,53 @@ def test_a_memory_registers_one(memory: Memory) -> None:
     tools = conversation_tools(memory)
     assert len(tools) == 1
     assert tools[0].name == "recall_conversations"
+
+
+# -- searching ----------------------------------------------------------------
+
+
+def test_a_query_searches_what_was_said(peopled: Memory) -> None:
+    """The question the index alone could not answer."""
+    result = RecallConversations(peopled).run({"query": "sister"})
+
+    assert result.data["count"] == 1
+    assert "my sister is called Sam" in result.output
+    assert result.data["ids"]
+
+
+def test_a_search_returns_lines_not_transcripts(peopled: Memory) -> None:
+    """The restraint that makes this safe to offer: the answer to "what did I
+    say about X" is a sentence, not a recording."""
+    result = RecallConversations(peopled).run({"query": "disk"})
+
+    assert "what is on the 1.8 TB disk?" in result.output
+    # The reply in that same conversation is not dragged along with it.
+    assert "Backups, since September." not in result.output
+
+
+def test_the_current_conversation_is_left_out_of_a_search_too(peopled: Memory) -> None:
+    newest = peopled.conversations(limit=1)[0]
+    current_conversation.set(newest.id)
+
+    result = RecallConversations(peopled).run({"query": "sister"})
+
+    assert result.data["count"] == 0
+
+
+def test_finding_nothing_says_it_looked(peopled: Memory) -> None:
+    """A model told only "no results" reports that it has no access to past
+    conversations at all - the sentence this module exists to stop."""
+    result = RecallConversations(peopled).run({"query": "helicopter"})
+
+    assert result.ok
+    assert result.data["count"] == 0
+    assert "were searched" in result.output
+
+
+def test_a_query_and_an_id_prefers_the_id(peopled: Memory) -> None:
+    """Asking for one specific conversation is the more specific request."""
+    oldest = peopled.conversations(limit=9)[-1]
+    result = RecallConversations(peopled).run({"id": oldest.id, "query": "sister"})
+
+    assert result.data["found"] is True
+    assert "query" not in result.data
