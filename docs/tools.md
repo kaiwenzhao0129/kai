@@ -128,7 +128,22 @@ argument is how a caller ends up believing it constrained something it did not â
 | `disk_usage` | read |
 | `list_directory` | read |
 | `read_file` | read |
+| `read_diary` | read |
 | `write_file` | **write** |
+
+Registered conditionally, so they appear only where they mean something:
+`describe_image` when a vision model is configured, `propose_plan` when there
+is a planner to draft into, `read_diary` when there is a diary. A tool that
+always answers "not configured" is noise in a registry that offers a prompt
+twelve of them.
+
+`read_diary` exists because of an answer Kai gave on 2026-09-08: asked what was
+in the diary, it said it did not have one. The diary was written nightly,
+rendered at `/diary`, and readable from a phone â€” the only participant who
+could not reach it was Kai. It reads days Kai wrote itself and creates nothing,
+so it is READ. It deliberately does not read conversations: a transcript is a
+different thing from a day Kai chose to write down, and pulling whole
+conversations back into a prompt is how a context window is spent badly.
 
 Almost entirely read-only, on purpose. The permission machinery is complete and
 tested; the set of things Kai can actually change starts near zero and grows

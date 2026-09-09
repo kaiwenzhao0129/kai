@@ -63,7 +63,12 @@ from kai.skills import Skills
 from kai.speech import Speech
 from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
-from kai.tools.builtin import builtin_tools, plan_tools, vision_tools
+from kai.tools.builtin import (
+    builtin_tools,
+    diary_tools,
+    plan_tools,
+    vision_tools,
+)
 from kai.tools.builtin.plans import DRAFT_PROMPT as PLAN_DRAFT_PROMPT
 from kai.vision import Vision
 
@@ -207,7 +212,13 @@ def create_app(
         # registry is assembled.
         # Before the tool manager, with vision and skills: `propose_plan` needs
         # somewhere to store a plan, and a tool cannot be registered after the
-        # registry that offers it.
+        # registry that offers it. The diary joins them for the same reason -
+        # `read_diary` is registered only when there is a diary to read, so it
+        # has to exist before the registry is assembled. It takes only the
+        # config, so moving it earlier costs nothing.
+        app.state.diary = runtime.own(
+            "diary", diary, lambda: Diary.from_config(resolved_config)
+        )
         app.state.planner = runtime.own(
             "planner", planner, lambda: Planner.from_config(resolved_config)
         )
@@ -236,6 +247,9 @@ def create_app(
                             PLAN_DRAFT_PROMPT + goal, kind=TaskKind.REASONING
                         ),
                     ),
+                    # Kai's own diary. Read-only, and read by the one
+                    # participant who could not reach it before.
+                    *diary_tools(app.state.diary),
                     *app.state.skills.tools(),
                 ),
                 governor=app.state.governor,
@@ -283,9 +297,6 @@ def create_app(
                 speech=app.state.speech,
                 vision=app.state.vision,
             ),
-        )
-        app.state.diary = runtime.own(
-            "diary", diary, lambda: Diary.from_config(resolved_config)
         )
         app.state.knowledge = runtime.own(
             "knowledge", knowledge, lambda: Knowledge.from_config(resolved_config)
