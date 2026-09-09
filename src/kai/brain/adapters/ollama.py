@@ -14,7 +14,7 @@ import json
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from typing import Any
 
 from kai.brain.messages import Completion, Message, ToolCall
@@ -251,18 +251,38 @@ class OllamaAdapter:
             raw=body,
         )
 
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
-        """Yield content fragments as Ollama produces them.
+    def stream(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict[str, Any]] = (),
+    ) -> Generator[str, None, Completion]:
+        """Yield content fragments as Ollama produces them, then return the
+        whole completion.
 
         Errors are translated exactly as in `complete()`. Note they can only be
         raised before the first fragment is yielded — once a caller has started
         consuming, a mid-stream failure surfaces as a truncated response, which
         is why the backend sends an explicit error event.
+
+        **The return value is the point of the `tools` argument.** A generator's
+        return reaches the caller through `yield from`, so a consumer that only
+        wants text writes exactly what it wrote before and a consumer that needs
+        to know whether the model asked for a tool can have that too. This used
+        to yield strings and nothing else, and the comment below said so:
+        *"there is nowhere to return them"*. There is now.
+
+        A streamed generation that names a tool typically emits little or no
+        text — Ollama reports the call in a structured field, not in the token
+        stream — so what a caller streams to a person stays the answer rather
+        than the machinery.
         """
         if not messages:
             raise BrainError("cannot stream an empty message list")
 
-        payload = self._payload(messages, stream=True)
+        payload = self._payload(messages, stream=True, tools=tools)
+        started = time.monotonic()
+        collected: list[str] = []
+        final: dict[str, Any] = {}
 
         try:
             for chunk in self._stream_transport(
@@ -270,14 +290,18 @@ class OllamaAdapter:
             ):
                 fragment = (chunk.get("message") or {}).get("content", "")
                 if fragment:
+                    collected.append(fragment)
                     yield fragment
+                # Tool calls arrive in the message alongside content, and on
+                # some chunks instead of it. Kept from whichever chunk carries
+                # them rather than assumed to be on the last one.
+                if (chunk.get("message") or {}).get("tool_calls"):
+                    final["message"] = chunk["message"]
                 if chunk.get("done"):
                     # The final chunk carries the same counters as a unary
-                    # response. `stream()` yields strings, so there is nowhere
-                    # to return them - but dropping them entirely would leave
-                    # streamed requests as the one path with no performance
-                    # record at all, which is the path a user waits on.
+                    # response, and now they have somewhere to go.
                     _log_stream_stats(self.model, chunk)
+                    final = {**chunk, **final}
                     break
         except TimeoutError as exc:
             raise BrainTimeoutError(
@@ -295,6 +319,22 @@ class OllamaAdapter:
             raise AdapterUnavailableError(
                 f"cannot reach Ollama at {self.base_url}: {exc.reason}"
             ) from exc
+
+        elapsed = time.monotonic() - started
+        eval_ns = final.get("eval_duration")
+        prompt_ns = final.get("prompt_eval_duration")
+        return Completion(
+            # Reassembled from what was yielded, so the return value and the
+            # stream can never disagree about what the model said.
+            text="".join(collected),
+            model=final.get("model", self.model),
+            tokens=final.get("eval_count"),
+            duration_s=eval_ns / 1e9 if eval_ns else elapsed,
+            prompt_tokens=final.get("prompt_eval_count"),
+            prompt_duration_s=prompt_ns / 1e9 if prompt_ns else None,
+            tool_calls=_parse_tool_calls(final),
+            raw=final,
+        )
 
     def _post_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         """POST /api/chat, dropping `think` if this backend rejects it.
