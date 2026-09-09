@@ -27,7 +27,13 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-Environment=KAI_BACKEND_URL=http://127.0.0.1:8765
+# No KAI_BACKEND_URL here on purpose. It used to pin http://127.0.0.1:8765,
+# which stopped existing the day the backend bound the tailnet address instead
+# — and because it was an *override*, it beat the config that had the right
+# answer. The bridge now reads KAI_CLIENT_BASE_URL / KAI_BACKEND_HOST from
+# ~/kai/app/.env like every other client, so it follows the deployment instead
+# of having to be remembered. Set this only for a bridge running somewhere the
+# config does not describe.
 # Empty means nothing is forwarded. Deliberate: this process can see a password
 # manager's notifications and a bank's.
 Environment=KAI_NOTIFY_APPS=

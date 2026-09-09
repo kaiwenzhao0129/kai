@@ -229,7 +229,12 @@ def main() -> None:  # pragma: no cover - a process, not a function
     # how it finds the auth token when the backend is not on loopback.
     config = load_config()
     configure_logging(config)
-    url = os.environ.get("KAI_BACKEND_URL", config.backend.url)
+    # `client_url`, not `url`. One answers "which interface does the server
+    # bind", the other "where does a client connect", and they stopped having
+    # the same answer when the backend moved to the tailnet - which broke the
+    # desktop client the same way. `KAI_BACKEND_URL` still overrides, for a
+    # bridge running somewhere the config does not describe.
+    url = os.environ.get("KAI_BACKEND_URL", "").strip() or config.backend.client_url
     allow = [
         part
         for part in os.environ.get("KAI_NOTIFY_APPS", "").split(",")
