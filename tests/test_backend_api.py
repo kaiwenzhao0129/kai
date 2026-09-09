@@ -58,12 +58,11 @@ def test_chat_passes_history_and_system_through(client, adapter) -> None:
         },
     )
     roles = [(m.role, m.content) for m in adapter.seen[0]]
-    assert roles == [
-        ("system", "be terse"),
-        ("user", "first"),
-        ("assistant", "reply"),
-        ("user", "second"),
-    ]
+    assert [role for role, _ in roles] == ["system", "user", "assistant", "user"]
+    # The caller's system prompt leads. What follows it is the standing
+    # preamble - today's date - which every turn carries; see `today_line`.
+    assert roles[0][1].startswith("be terse")
+    assert [content for _, content in roles[1:]] == ["first", "reply", "second"]
 
 
 @pytest.mark.parametrize(
@@ -145,3 +144,63 @@ def test_openapi_document_is_generated(client) -> None:
 
 def test_docs_page_served(client) -> None:
     assert client.get("/docs").status_code == 200
+
+
+# -- knowing what day it is ---------------------------------------------------
+
+
+def test_the_model_is_told_todays_date(client, adapter) -> None:
+    """Kai did not know, and it showed where dates are load-bearing.
+
+    Asked on 2026-09-08 what it had written in its diary "on the 6th", it
+    answered about *October* 6th and said there was no entry - while the entry
+    for 2026-09-06 existed, as the very next question printed in full. Nothing
+    anywhere told the model the date, so every relative reference was a guess.
+    """
+    from datetime import datetime
+
+    client.post("/chat", json={"prompt": "what day is it"})
+    system = adapter.seen[-1][0].content
+    today = datetime.now().astimezone()
+
+    assert f"{today.day} {today:%B} {today.year}" in system
+    assert f"{today:%A}" in system
+
+
+def test_the_date_is_computed_per_request_not_at_startup(client, adapter) -> None:
+    """A backend that has been up for a week must not still say Monday.
+
+    The obvious wrong fix is to bake the date into the brain's system prompt
+    when it is constructed, which is once, at startup.
+    """
+    from datetime import datetime
+
+    from kai.backend.routes.chat import today_line
+
+    assert "3 March 2019" in today_line(datetime(2019, 3, 3, 12, 0))
+    assert "Sunday" in today_line(datetime(2019, 3, 3, 12, 0))
+    assert today_line(datetime(2019, 3, 3)) != today_line(datetime(2019, 3, 4))
+
+
+def test_the_date_carries_no_clock(client, adapter) -> None:
+    """The granularity is the whole reason this may sit in front of the
+    conversation. `Brain.build_messages` reuses the cached prefix only while it
+    is unchanged, so a value that varied every turn would cost a full prompt
+    evaluation every turn. A date varies once a day."""
+    from datetime import datetime
+
+    from kai.backend.routes.chat import today_line
+
+    morning = today_line(datetime(2026, 9, 8, 9, 15))
+    evening = today_line(datetime(2026, 9, 8, 23, 45))
+    assert morning == evening
+
+
+def test_the_system_prompt_still_repeats_exactly_within_a_conversation(
+    client, adapter
+) -> None:
+    """The cache guarantee, restated against the thing that could break it."""
+    client.post("/chat", json={"prompt": "one", "system": "Be terse."})
+    client.post("/chat", json={"prompt": "two", "system": "Be terse."})
+
+    assert adapter.seen[-1][0].content == adapter.seen[-2][0].content
