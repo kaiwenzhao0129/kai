@@ -136,6 +136,29 @@ def add_turn(
     )
 
 
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=204,
+    summary="Forget a whole conversation",
+    responses={404: {"description": "No conversation with that id"}},
+)
+def forget_conversation(conversation_id: int, memory: MemoryDep) -> None:
+    """The other half of "anything that remembers must be able to be told to
+    stop", which was stated four routes above and only half built.
+
+    `Memory.delete_conversation` has existed and been tested since Module 5.
+    Nothing exposed it, so a memory could be forgotten and a *conversation*
+    could not - and a conversation is where verbatim text lives. Found the
+    honest way: a live access token was typed into the chat box by mistake, and
+    there turned out to be no way to take it back out.
+
+    Deletes the turns with it, by foreign key. There is no soft delete and no
+    undo, which is the only reading of "forget" worth offering: a record that
+    survives being deleted is not one somebody can rely on having removed.
+    """
+    memory.delete_conversation(conversation_id)
+
+
 @router.get(
     "/conversations/{conversation_id}/turns",
     response_model=list[TurnResponse],

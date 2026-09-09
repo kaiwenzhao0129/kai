@@ -262,7 +262,16 @@ vectors live in their own table rather than a nullable column. Consequences:
   must be able to be told to stop. `DELETE /memory/{id}` exposes it, and the
   FTS index is kept in step by trigger, so forgotten text is not recoverable
   through search.
-- Deleting a conversation cascades to its turns.
+- **Deleting a conversation cascades to its turns**, and
+  `DELETE /memory/conversations/{id}` exposes that. This line described the
+  cascade from the start while nothing could reach it: `delete_conversation`
+  existed and was tested from Module 5, and no route called it, so a *memory*
+  could be forgotten and a *conversation* could not. Conversations are where
+  verbatim text lives, which is exactly where something typed by mistake ends
+  up. Found the honest way, on 2026-09-08: a live access token was typed into
+  the chat box and there was no way to take it back out. No soft delete, no
+  undo - a record that survives being deleted is not one anybody can rely on
+  having removed.
 
 ## Endpoints
 
@@ -275,6 +284,7 @@ vectors live in their own table rather than a nullable column. Consequences:
 | `POST` | `/memory/conversations` | start one |
 | `POST` | `/memory/conversations/{id}/turns` | record a turn |
 | `GET` | `/memory/conversations/{id}/turns` | history |
+| `DELETE` | `/memory/conversations/{id}` | forget a whole conversation |
 | `POST` | `/memory/summarise` | compress via the brain |
 
 ## Concurrency
