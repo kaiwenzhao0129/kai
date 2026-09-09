@@ -13,8 +13,23 @@ kai-backend &                   # the UI needs something to talk to
 kai-desktop
 ```
 
-It connects to `KAI_BACKEND_HOST`/`KAI_BACKEND_PORT` — the same config the
-backend serves on, so the two agree by construction.
+It connects to `KAI_CLIENT_BASE_URL`, falling back to
+`KAI_BACKEND_HOST`/`KAI_BACKEND_PORT` — so on one machine, with one interface,
+the two still agree by construction and nothing needs setting.
+
+They stopped agreeing on 2026-09-08, when the backend bound a tailnet address
+so Kai could be reached from a phone. `kai-desktop` went on asking
+`127.0.0.1:8765`, a port that no longer existed. Pointing the client at the
+tailnet by setting `KAI_BACKEND_HOST` in its environment is not the fix: that
+variable decides where the *server* binds, and a routable host with no token is
+a hard `ConfigError` — deliberately, so that combination cannot be reached by
+accident. Hence a separate answer to a separate question.
+
+If the backend requires a token, the client needs it too:
+
+```bash
+KAI_CLIENT_BASE_URL=http://100.68.170.10:8765 KAI_AUTH_TOKEN=… kai-desktop
+```
 
 ## What it contains, and what it must not
 

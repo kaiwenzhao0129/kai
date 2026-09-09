@@ -321,3 +321,31 @@ def test_parse_env_file_resolves_env_file_at_call_time(tmp_path, monkeypatch) ->
     planted.write_text("KAI_ENV=production\n")
     monkeypatch.setattr(config_module, "ENV_FILE", planted)
     assert parse_env_file() == {"KAI_ENV": "production"}
+
+
+# -- where a client connects --------------------------------------------------
+
+
+def test_a_client_follows_the_bind_by_default() -> None:
+    """Same machine, same interface: one answer serves both questions."""
+    config = load_config(environ={})
+    assert config.backend.client_url == config.backend.url
+
+
+def test_a_client_can_be_pointed_somewhere_else() -> None:
+    """`host` answered two questions - where to listen and where to look - and
+    they stopped having the same answer when the backend bound a tailnet
+    address to be reachable from a phone. That silently broke `kai-desktop`,
+    which went on asking 127.0.0.1:8765."""
+    config = load_config(environ={"KAI_CLIENT_BASE_URL": "http://100.68.170.10:8765/"})
+    assert config.backend.client_url == "http://100.68.170.10:8765"
+    # The bind is untouched: this is not a way to move the server.
+    assert config.backend.host == "127.0.0.1"
+
+
+def test_pointing_a_client_elsewhere_needs_no_token() -> None:
+    """The fail-closed guard is about *binding* to a routable address without
+    a token. Connecting to one is not that, and must not trip it."""
+    config = load_config(environ={"KAI_CLIENT_BASE_URL": "http://10.0.0.9:8765"})
+    assert config.backend.is_loopback is True
+    assert config.backend.requires_auth is False

@@ -394,9 +394,31 @@ class BackendConfig:
     mood: bool = False
     """Whether replies carry a mood marker for the device to render."""
 
+    client_base_url: str | None = None
+    """Where a *client* connects, when that is not where the server binds.
+
+    `host` answers two questions that had the same answer until the backend
+    stopped binding loopback: which interface to listen on, and where
+    `kai-desktop` should look. Binding to a tailnet address to reach Kai from a
+    phone silently broke the desktop client, which went on asking
+    `127.0.0.1:8765` - a port that no longer existed.
+
+    Setting `KAI_BACKEND_HOST` in the client's environment is not the fix: a
+    routable host without a token is a hard `ConfigError`, deliberately, so
+    that combination cannot be arrived at by accident. This separates the two
+    questions instead. `KAI_CLIENT_BASE_URL`, and unset means "wherever the
+    server binds", which is right whenever they are the same machine and the
+    same interface.
+    """
+
     @property
     def url(self) -> str:
         return f"http://{self.host}:{self.port}"
+
+    @property
+    def client_url(self) -> str:
+        """Where to connect. What `url` used to be relied on for."""
+        return self.client_base_url or self.url
 
     @property
     def is_loopback(self) -> bool:
@@ -931,6 +953,7 @@ def load_config(
         port=port,
         auth_token=auth_token,
         mood=_bool("KAI_BACKEND_MOOD", get("KAI_BACKEND_MOOD", DEFAULT_BACKEND_MOOD)),
+        client_base_url=get("KAI_CLIENT_BASE_URL", "").strip().rstrip("/") or None,
     )
 
     raw_memory = get("KAI_MEMORY_PATH", "")

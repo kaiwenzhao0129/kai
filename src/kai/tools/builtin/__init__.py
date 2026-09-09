@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from kai.config import ToolsConfig
 from kai.tools.base import Tool
+from kai.tools.builtin.conversations import RecallConversations, conversation_tools
 from kai.tools.builtin.diary import ReadDiary, diary_tools
 from kai.tools.builtin.files import ListDirectory, ReadFile, WriteFile
 from kai.tools.builtin.images import DescribeImage
@@ -19,6 +20,8 @@ from kai.tools.builtin.system import DiskUsage, SystemStatus
 __all__ = [
     "ProposePlan",
     "ReadDiary",
+    "RecallConversations",
+    "conversation_tools",
     "diary_tools",
     "plan_tools",
     "builtin_tools",
