@@ -183,3 +183,56 @@ def test_memory_stays_lexical_without_an_embedding_model(
     with TestClient(app):
         assert app.state.memory.semantic is False
     app.state.memory.close()
+
+
+# -- forgetting a whole conversation ------------------------------------------
+
+
+def test_a_conversation_can_be_forgotten(client) -> None:
+    """The other half of "anything that remembers must be able to be told to
+    stop". `Memory.delete_conversation` existed and was tested from Module 5;
+    nothing exposed it, so a memory could be forgotten and a conversation could
+    not. Found the honest way: an access token was typed into the chat box by
+    mistake and there was no way to take it back out.
+    """
+    made = client.post("/memory/conversations", json={}).json()
+    client.post(
+        f"/memory/conversations/{made['id']}/turns",
+        json={"role": "user", "content": "delete me"},
+    )
+    assert client.get(f"/memory/conversations/{made['id']}/turns").json()
+
+    assert client.delete(f"/memory/conversations/{made['id']}").status_code == 204
+
+    listed = [c["id"] for c in client.get("/memory/conversations").json()]
+    assert made["id"] not in listed
+
+
+def test_the_turns_go_with_it(client) -> None:
+    """A conversation whose messages outlived it would be the worst of both:
+    gone from the list, still on disk, still findable."""
+    made = client.post("/memory/conversations", json={}).json()
+    client.post(
+        f"/memory/conversations/{made['id']}/turns",
+        json={"role": "user", "content": "hunter2"},
+    )
+    client.delete(f"/memory/conversations/{made['id']}")
+
+    after = client.get(f"/memory/conversations/{made['id']}/turns")
+    assert after.status_code == 404 or after.json() == []
+
+
+def test_forgetting_something_that_is_not_there_is_404(client) -> None:
+    """Not a 500. This route answered 404 before it existed, which is how the
+    gap stayed invisible - the caller cannot tell "no such route" from "no such
+    conversation" unless one of them is real."""
+    assert client.delete("/memory/conversations/99999").status_code == 404
+
+
+def test_forgetting_is_not_reversible(client) -> None:
+    """No soft delete and no undo, which is the only reading of "forget" worth
+    offering: a record that survives being deleted is not one anybody can rely
+    on having removed."""
+    made = client.post("/memory/conversations", json={}).json()
+    client.delete(f"/memory/conversations/{made['id']}")
+    assert client.delete(f"/memory/conversations/{made['id']}").status_code == 404
