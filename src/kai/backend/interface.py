@@ -266,19 +266,85 @@ class Interface:
         ).text
 
     def stream(self, question: Question, *, on_select=None):
-        """The same door, delivered as it is generated.
+        """The same door, delivered as it is generated. Text only.
 
-        Tools are deliberately not offered here. A streaming reply is text
-        arriving token by token; a tool call is a decision that has to complete
-        before anything can be said about it, which is why `POST /chat/stream`
-        has never run the agent loop either. Module 25 is where that changes, if
-        it changes.
+        Kept because it is the smaller contract and several callers want
+        nothing else. `stream_events` is the one that can also run tools.
         """
+        for kind, value in self.stream_events(question, on_select=on_select):
+            if kind == "text":
+                yield value
 
-        def fragments(chosen: Brain):
-            return chosen.complete_stream(self._messages(chosen, question))
+    def stream_events(self, question: Question, *, on_select=None):
+        """Everything `answer` does, reported as it happens.
 
-        return self._selector.stream(question.task(), fragments, on_select=on_select)
+        Yields `("text", fragment)` as the model writes and `("tool", record)`
+        when a read tool has run, and returns the same `Answer` that `answer`
+        returns. One door, so a streamed turn and an unstreamed one cannot come
+        to disagree about which tools may run.
+
+        This is what `stream` used to say could not exist:
+
+            Tools are deliberately not offered here ... which is why
+            POST /chat/stream has never run the agent loop either.
+
+        The obstacle was never the model. It was that `Brain.complete_stream`
+        yielded strings and had nowhere to report a tool call, so the two
+        features were mutually exclusive at the surface: ticking "let Kai use
+        tools" put you back in front of a blank box for the length of the whole
+        loop. A generator's return value is that place, and this is the caller
+        it was for.
+        """
+        with_tools = (
+            question.use_tools and self._tools is not None and self._tools.enabled
+        )
+        # `on_select` fires before the first frame, so the route can name the
+        # model while the answer is still arriving. The `Answer` at the end
+        # needs the same selection, and by then there is no return value to read
+        # it from - so it is caught on the way past.
+        chosen_selection: list[Selection] = []
+
+        def remember(selection: Selection) -> None:
+            chosen_selection.append(selection)
+            if on_select is not None:
+                on_select(selection)
+
+        def work(chosen: Brain):
+            messages = self._messages(chosen, question)
+            if not with_tools:
+                # Wrapped into the same event shape rather than branched on
+                # afterwards, for the reason `answer` gives: "no tools were
+                # offered" and "tools were offered and none were used" are the
+                # same answer to the only question anybody asks.
+                completion = yield from _text_events(chosen.complete_stream(messages))
+                return agent.AgentOutcome(
+                    completion=completion, messages=list(messages)
+                )
+            assert self._tools is not None
+            return (
+                yield from agent.run_streaming(
+                    chosen,
+                    self._tools,
+                    _with_tool_preamble(messages),
+                    write_policy=question.write_policy,
+                    select_for=question.select_for,
+                )
+            )
+
+        outcome = yield from _in_conversation(
+            self._selector.stream_events(question.task(), work, on_select=remember),
+            question.conversation_id,
+        )
+
+        return Answer(
+            text=outcome.completion.text,
+            completion=outcome.completion,
+            selection=chosen_selection[-1],
+            executed=outcome.executed,
+            pending=outcome.pending,
+            stopped=outcome.stopped,
+            proposals=list(outcome.proposals),
+        )
 
     @property
     def default_system(self) -> str:
@@ -365,6 +431,51 @@ class Interface:
             history=question.history,
             context=question.context,
         )
+
+
+def _in_conversation(events, conversation_id: int | None):
+    """Hold the ambient conversation across a streamed turn.
+
+    `answer` sets the contextvar once and resets it in a `finally`, because it
+    is one synchronous call. A streamed turn cannot do that, and the reason is
+    worth writing down because it fails *silently*:
+
+    **A contextvar set inside a generator does not survive to the next
+    `next()`.** Starlette runs each step of a streaming response in a fresh
+    context, so a value set on the first step is gone by the second - and the
+    tool calls happen on later steps. Measured, not assumed: a probe generator
+    that sets a var and reads it back on the following two steps reads `None`
+    both times.
+
+    So `propose_plan` and `recall_conversations` would have seen no conversation
+    at all on this path, quietly attributing work to nobody rather than failing.
+    The token/reset pair gives itself away louder - `reset` raises *"created in
+    a different Context"* - which is how this was found.
+
+    Setting it again at the top of every resumption is the fix. There is no
+    token and no reset: the context is discarded after each step regardless, so
+    there is nothing to restore and nothing to leak into the next turn.
+    """
+    while True:
+        current_conversation.set(conversation_id)
+        try:
+            yield next(events)
+        except StopIteration as done:
+            return done.value
+
+
+def _text_events(fragments):
+    """Fragments as events, keeping the completion the generator returns.
+
+    `yield from` would forward the return value on its own, but not the change
+    of shape - and the shape is what lets one consumer read both a plain stream
+    and a streamed agent loop.
+    """
+    while True:
+        try:
+            yield ("text", next(fragments))
+        except StopIteration as done:
+            return done.value
 
 
 def _with_tool_preamble(messages: list[Message]) -> list[Message]:

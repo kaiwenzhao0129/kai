@@ -39,9 +39,9 @@ Specification: `specs/22-integration.md`
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from kai.brain import Brain
 from kai.config import Config
@@ -365,6 +365,59 @@ class Selector:
         if first is not None:
             yield first
         yield from stream
+
+    def stream_events(
+        self,
+        task: Task,
+        work: Callable[[Brain], Generator[Any, None, Any]],
+        *,
+        on_select: Callable[[Selection], None] | None = None,
+    ) -> Generator[Any, None, Any]:
+        """`stream`, for work that has something to say when it finishes.
+
+        Same routing and the same single retry, before the first item only, for
+        the same reason: once anything has reached the client, restarting on
+        another model delivers two beginnings of two different replies.
+
+        The difference is `next(stream, None)`. That default swallows
+        `StopIteration`, and with it the generator's return value - which is
+        fine for a stream of text and fatal for a streamed agent loop, because a
+        generation that calls a tool yields **no text at all**. The outcome
+        would be lost exactly on the turn that had the most to report.
+        """
+        selection = self.select(task)
+        if on_select is not None:
+            on_select(selection)
+
+        def start(chosen: Brain):
+            stream = work(chosen)
+            try:
+                return stream, next(stream), None
+            except StopIteration as done:
+                return stream, None, done
+
+        try:
+            stream, first, finished = start(selection.brain)
+        except KaiError as exc:
+            if selection.fell_back:
+                raise
+            log.warning(
+                "routed stream to %s failed before any output (%s); "
+                "restarting on the configured model",
+                selection.route,
+                exc,
+            )
+            selection = self._fallback(
+                f"{selection.node} failed before answering ({type(exc).__name__})"
+            )
+            if on_select is not None:
+                on_select(selection)
+            stream, first, finished = start(selection.brain)
+
+        if finished is not None:
+            return finished.value
+        yield first
+        return (yield from stream)
 
     def _fallback(self, why: str) -> Selection:
         log.info("using the configured model: %s", why)
