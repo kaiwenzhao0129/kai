@@ -34,13 +34,13 @@ def main(argv: list[str] | None = None) -> int:
     from kai.frontend.client import BackendClient
     from kai.frontend.window import MainWindow
 
-    log.info("desktop connecting to %s", config.backend.url)
+    log.info("desktop connecting to %s", config.backend.client_url)
 
     app = QApplication(sys.argv)
     app.setApplicationName("Kai")
     window = MainWindow(
         BackendClient(
-            base_url=config.backend.url,
+            base_url=config.backend.client_url,
             auth_token=config.backend.auth_token,
         )
     )

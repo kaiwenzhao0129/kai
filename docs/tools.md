@@ -129,6 +129,7 @@ argument is how a caller ends up believing it constrained something it did not �
 | `list_directory` | read |
 | `read_file` | read |
 | `read_diary` | read |
+| `recall_conversations` | read |
 | `write_file` | **write** |
 
 Registered conditionally, so they appear only where they mean something:
@@ -137,8 +138,20 @@ is a planner to draft into, `read_diary` when there is a diary. A tool that
 always answers "not configured" is noise in a registry that offers a prompt
 twelve of them.
 
-`read_diary` exists because of an answer Kai gave on 2026-09-08: asked what was
-in the diary, it said it did not have one. The diary was written nightly,
+`recall_conversations` and `read_diary` both exist because of answers Kai gave
+on 2026-09-08. Kai holds three different things about the past — **memories**
+(distilled facts, recalled automatically), **the diary** (one entry per finished
+day), and **the transcripts** — and could reach none of the last two. Asked what
+was in the diary it said it did not have one; asked what had been discussed
+before, it said it had no access.
+
+`recall_conversations` returns an **index** by default — when, how long, and the
+opening line as a handle — and turns only when given an id. That asymmetry is
+the point: "what did we talk about before" asks for a subject, not a recording,
+and a transcript is the least distilled thing here. It also excludes the current
+conversation, whose turns are already in the prompt as history.
+
+`read_diary` The diary was written nightly,
 rendered at `/diary`, and readable from a phone — the only participant who
 could not reach it was Kai. It reads days Kai wrote itself and creates nothing,
 so it is READ. It deliberately does not read conversations: a transcript is a

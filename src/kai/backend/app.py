@@ -65,6 +65,7 @@ from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
 from kai.tools.builtin import (
     builtin_tools,
+    conversation_tools,
     diary_tools,
     plan_tools,
     vision_tools,
@@ -250,6 +251,9 @@ def create_app(
                     # Kai's own diary. Read-only, and read by the one
                     # participant who could not reach it before.
                     *diary_tools(app.state.diary),
+                    # And what was actually said. Memory is already built by
+                    # this point - the interface needs it - so no reordering.
+                    *conversation_tools(app.state.memory),
                     *app.state.skills.tools(),
                 ),
                 governor=app.state.governor,
