@@ -181,7 +181,7 @@ def test_sse_reports_failure_as_an_error_event() -> None:
         def complete(self, messages, tools=()):
             raise AdapterUnavailableError("ollama is down")
 
-        def stream(self, messages):
+        def stream(self, messages, tools=()):
             raise AdapterUnavailableError("ollama is down")
             yield  # pragma: no cover
 

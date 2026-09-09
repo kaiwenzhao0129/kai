@@ -7,7 +7,7 @@ protocol, never on a concrete adapter.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from typing import Protocol, TypeGuard, runtime_checkable
 
 from kai.brain.messages import Completion, Message
@@ -54,10 +54,22 @@ class Adapter(Protocol):
 class Streaming(Protocol):
     """An adapter that can yield fragments as they are generated."""
 
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
-        """Yield text fragments as they are generated.
+    def stream(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict] = (),
+    ) -> Generator[str, None, Completion]:
+        """Yield text fragments as they are generated, then return the whole
+        completion.
 
         Raises the same errors as `complete()`.
+
+        The return value is what makes streaming and tools compatible. A
+        generator's return reaches its caller through `yield from`, so text-only
+        consumers are unchanged while a caller that needs to know whether the
+        model named a tool can read it from the same pass. Before this, `stream`
+        yielded strings and nothing else, so `/chat/stream` could not run the
+        agent loop and the two features were mutually exclusive.
         """
         ...
 
@@ -99,6 +111,14 @@ def supports_streaming(adapter: object) -> TypeGuard[Streaming]:
 
     Checked with `getattr` rather than `isinstance`, because a `runtime_checkable`
     protocol matches on method *names* and would call almost anything streamable.
+
+    **Neither check sees signatures**, and that became a real hazard when
+    `stream` gained a `tools` argument: an adapter still carrying the old
+    one-argument version passes here and then raises `TypeError` at the call,
+    which surfaces nowhere near the cause. Found exactly that way - a test
+    double with the old shape produced an empty SSE response rather than the
+    error event it was asserting. Adapters live in this repository, so the fix
+    is to update them; the trap is written down because the check cannot.
     """
     return callable(getattr(adapter, "stream", None))
 

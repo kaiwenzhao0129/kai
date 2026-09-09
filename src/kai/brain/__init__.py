@@ -16,7 +16,7 @@ Specification: `specs/01-brain.md`
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 
 from kai.brain import prompts
 from kai.brain.adapters import Adapter, build_adapter
@@ -149,22 +149,36 @@ class Brain:
             self.build_messages(prompt, system=system, history=history)
         )
 
-    def complete_stream(self, messages: Sequence[Message]) -> Iterator[str]:
-        """Stream from an already-assembled message list.
+    def complete_stream(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict] = (),
+    ) -> Generator[str, None, Completion]:
+        """Stream from an already-assembled message list, and return what was
+        generated.
 
         The counterpart to `complete()`, for callers that build their own
         messages - the backend does, because it splices in recalled memories.
+
+        `tools` are *descriptions*, exactly as in `complete()`: the model can
+        name one and cannot reach one. What the return value adds is that a
+        caller can see it did, which is what lets a streamed turn run the agent
+        loop instead of pretending tools do not exist.
+
+        The non-streaming fallback returns the same shape, so a backend that
+        cannot stream stays one code path rather than two.
         """
-        messages = self._fit(messages)
+        messages = self._fit(messages, tools)
         # Bound to a local so the capability check narrows it. `supports_*` are
         # TypeGuards over their argument, and an attribute reached through a
         # wrapper method is not the argument.
         adapter = self._adapter
         if not supports_streaming(adapter):
             log.debug("%s cannot stream; emitting one fragment", self.provider)
-            yield adapter.complete(messages).text
-            return
-        yield from adapter.stream(messages)
+            completion = adapter.complete(messages, tools)
+            yield completion.text
+            return completion
+        return (yield from adapter.stream(messages, tools))
 
     def complete(
         self, messages: Sequence[Message], tools: Sequence[dict] = ()
