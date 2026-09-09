@@ -26,10 +26,16 @@ from kai.memory.models import Conversation, Kind, Record, Turn
 
 log = get_logger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """2 added `memory_vectors`. The table is created if absent, and an absent row
 means "not embedded yet", so an existing database needs no migration - it
-simply has nothing indexed until something embeds it."""
+simply has nothing indexed until something embeds it.
+
+3 added `turns_fts`. This one *does* need a migration, and the difference is
+worth stating: an empty vector table means "nothing embedded yet" and degrades
+to keyword search, while an empty full-text index means "you said that and Kai
+cannot find it" - silently, and only for the messages that predate the index.
+So the rebuild below runs once, on the version bump."""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (
@@ -104,6 +110,30 @@ CREATE TABLE IF NOT EXISTS turns (
     created_at      TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, id);
+
+-- The same external-content arrangement for what was actually said. Memories
+-- are distilled and searchable; turns were neither, so "what did I say about
+-- the eGPU in August" had no answer - `recall_conversations` could list and
+-- read, and not find.
+--
+-- No update trigger, unlike memories: a turn is written once and never edited.
+-- Adding one for symmetry would be dead weight pretending to be careful.
+CREATE VIRTUAL TABLE IF NOT EXISTS turns_fts USING fts5(
+    content, content='turns', content_rowid='id'
+);
+
+CREATE TRIGGER IF NOT EXISTS turns_ai AFTER INSERT ON turns BEGIN
+    INSERT INTO turns_fts(rowid, content) VALUES (new.id, new.content);
+END;
+
+-- Fires on a foreign-key cascade too, so deleting a conversation takes its
+-- messages out of the index rather than leaving them findable. Verified rather
+-- than assumed, and there is a test - a search index that outlives a deletion
+-- would quietly undo the only reason anybody deletes a conversation.
+CREATE TRIGGER IF NOT EXISTS turns_ad AFTER DELETE ON turns BEGIN
+    INSERT INTO turns_fts(turns_fts, rowid, content)
+    VALUES ('delete', old.id, old.content);
+END;
 """
 
 
@@ -175,7 +205,19 @@ class Store:
         with self._lock:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA journal_mode = WAL")
+            was = self._connection.execute("PRAGMA user_version").fetchone()[0]
             self._connection.executescript(SCHEMA)
+            if was < 3:
+                # The triggers only index turns written from now on, so every
+                # message that predates the index would be silently
+                # unsearchable. `rebuild` fills it from the content table.
+                # Gated on the version rather than on whether the index looks
+                # empty, so it runs exactly once and a genuinely empty database
+                # does not pay for it on every open.
+                self._connection.execute(
+                    "INSERT INTO turns_fts(turns_fts) VALUES ('rebuild')"
+                )
+                log.info("indexed existing turns for search (schema %s -> 3)", was)
             self._connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             self._connection.commit()
 
@@ -428,6 +470,33 @@ class Store:
                 created_at=_parse(row["created_at"]),
             )
             for row in self._query(sql, tuple(params))
+        ]
+
+    def search_turns(self, query: str, limit: int) -> list[Turn]:
+        """Turns matching a full-text query, best match first.
+
+        Ranked by `bm25` alone, unlike `search_memories` which breaks ties on
+        importance. A turn has no importance and inventing one - recency, say -
+        would quietly bury the answer to "what did I say about the eGPU in
+        August", which is the question this exists for.
+        """
+        return [
+            Turn(
+                id=row["id"],
+                conversation_id=row["conversation_id"],
+                role=row["role"],
+                content=row["content"],
+                created_at=_parse(row["created_at"]),
+            )
+            for row in self._query(
+                """
+                SELECT t.* FROM turns_fts f
+                JOIN turns t ON t.id = f.rowid
+                WHERE turns_fts MATCH ?
+                ORDER BY bm25(turns_fts) LIMIT ?
+                """,
+                (query, limit),
+            )
         ]
 
     def turns_in(self, start: datetime, end: datetime) -> list[Turn]:

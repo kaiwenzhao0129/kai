@@ -145,11 +145,16 @@ day), and **the transcripts** — and could reach none of the last two. Asked wh
 was in the diary it said it did not have one; asked what had been discussed
 before, it said it had no access.
 
-`recall_conversations` returns an **index** by default — when, how long, and the
+`recall_conversations` searches with `query`, and otherwise returns an
+**index** — when, how long, and the
 opening line as a handle — and turns only when given an id. That asymmetry is
 the point: "what did we talk about before" asks for a subject, not a recording,
 and a transcript is the least distilled thing here. It also excludes the current
 conversation, whose turns are already in the prompt as history.
+
+A search returns matching **lines** with the conversation each came from, not
+whole transcripts — the answer to "what did I say about the eGPU" is a
+sentence, and the id is there if the sentence turns out not to be enough.
 
 `read_diary` The diary was written nightly,
 rendered at `/diary`, and readable from a phone — the only participant who

@@ -273,12 +273,36 @@ vectors live in their own table rather than a nullable column. Consequences:
   undo - a record that survives being deleted is not one anybody can rely on
   having removed.
 
+## Two things to search, and they answer different questions
+
+`search` looks through **memories** — what Kai distilled. `search_turns` looks
+through **turns** — what was actually said. Both are needed: a memory says *"the
+eGPU is on a PCIe 4.0 x2 link"*, a turn says what you asked about it at the time
+and how you put it.
+
+Only the first existed until 2026-09-09, so *"what did I say about the eGPU in
+August"* had no answer — `recall_conversations` could list and read, and not
+find. `turns_fts` is the same external-content FTS5 arrangement as
+`memories_fts`, with two differences worth knowing:
+
+- **No update trigger.** A turn is written once and never edited. One added for
+  symmetry would be dead weight pretending to be careful.
+- **A one-time rebuild** at schema 3. The triggers only index turns written from
+  then on, so every earlier message would be silently unsearchable. An empty
+  *vector* table degrades to keyword search; an empty *full-text* index means
+  "you said that and Kai cannot find it", which is a different kind of wrong.
+
+Deleting a conversation takes its messages out of the index, because the delete
+trigger fires on the foreign-key cascade. That is not obvious, so there is a
+test rather than an assumption: a search index outliving a deletion would
+quietly undo the only reason anybody deletes a conversation.
+
 ## Endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/memory/store` | remember something (idempotent) |
-| `POST` | `/memory/search` | keyword search |
+| `POST` | `/memory/search` | keyword search over memories |
 | `GET` | `/memory/recall` | most important memories |
 | `DELETE` | `/memory/{id}` | forget permanently |
 | `POST` | `/memory/conversations` | start one |

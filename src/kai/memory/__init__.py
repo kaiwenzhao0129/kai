@@ -494,6 +494,22 @@ class Memory:
             return []
         return self._store.search_memories(_fts_query(query), kind, limit)
 
+    def search_turns(self, query: str, *, limit: int = 10) -> list[Turn]:
+        """Find things that were actually *said*, best match first.
+
+        The counterpart to `search`, which searches what Kai distilled. Both
+        are needed and they answer different questions: a memory says "the eGPU
+        is on a PCIe 4.0 x2 link", a turn says what you asked about it at the
+        time and how it was put.
+
+        Goes through the same `_fts_query` as memories, so a question mark or a
+        bare `AND` searches for words rather than erroring - and a question made
+        entirely of common words matches nothing rather than everything.
+        """
+        if not query.strip():
+            return []
+        return self._store.search_turns(_fts_query(query), limit)
+
     def recall(self, *, kind: Kind | None = None, limit: int = 10) -> list[Record]:
         """The most important memories, no query needed.
 

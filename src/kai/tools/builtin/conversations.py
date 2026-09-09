@@ -11,6 +11,12 @@ in the previous change. The third - what was actually said - was stored, listed
 at `/memory/conversations`, rendered by the desktop client, and reachable by
 nothing the model could call.
 
+## Three ways in, in order of restraint
+
+`query` searches what was actually said and returns the matching lines with
+the conversation they came from. No argument returns an **index**. An `id`
+returns one conversation's messages.
+
 ## An index first, and a read only if asked
 
 The obvious shape is "give the model the transcript", and it is wrong. A
@@ -73,14 +79,23 @@ class RecallConversations:
 
     name = "recall_conversations"
     description = (
-        "Look back at earlier conversations with this user. With no arguments "
-        "it lists recent ones - when, how long, and how each opened - which is "
-        "usually enough to answer 'what did we talk about before'. Pass 'id' "
-        "from that list to read one. The current conversation is never "
-        "included; you already have it."
+        "Look back at earlier conversations with this user. Pass 'query' to "
+        "search what was actually said - use this for 'what did I say about "
+        "X'. With no arguments it lists recent conversations: when, how long, "
+        "and how each opened, which is usually enough for 'what did we talk "
+        "about before'. Pass 'id' from that list to read one. The current "
+        "conversation is never included; you already have it."
     )
     permission = Permission.READ
     parameters = (
+        Parameter(
+            name="query",
+            description=(
+                "Words to search for in what was said. Omit to list recent "
+                "conversations instead."
+            ),
+            required=False,
+        ),
         Parameter(
             name="id",
             description=(
@@ -108,7 +123,72 @@ class RecallConversations:
         raw_id = arguments.get("id")
         if raw_id not in (None, ""):
             return self._one(_as_int(raw_id, "id"))
+        query = str(arguments.get("query") or "").strip()
+        if query:
+            return self._search(query, arguments.get("limit"))
         return self._index(arguments.get("limit"))
+
+    # -- searching ---------------------------------------------------------
+
+    def _search(self, query: str, raw_limit: Any) -> Result:
+        """Matching lines, with the conversation each came from.
+
+        Lines rather than whole conversations, and that is the restraint that
+        makes this safe to offer: the answer to "what did I say about the eGPU"
+        is a sentence, not a transcript. The conversation id comes back beside
+        each one so the model can ask for the rest if the sentence is not
+        enough.
+        """
+        from kai.backend.interface import current_conversation
+
+        limit = (
+            DEFAULT_LIMIT if raw_limit in (None, "") else _as_int(raw_limit, "limit")
+        )
+        limit = max(1, min(limit, MAX_LIMIT))
+        here = current_conversation.get()
+
+        found = [
+            turn
+            for turn in self._memory.search_turns(query, limit=limit + MAX_TURNS)
+            if turn.conversation_id != here
+        ][:limit]
+        if not found:
+            # Said plainly, because a model told only "no results" reports that
+            # it has no access to past conversations at all - which is the
+            # sentence this whole module exists to stop it saying.
+            return Result(
+                tool=self.name,
+                ok=True,
+                output=(
+                    f"Nothing in any earlier conversation matches {query!r}. "
+                    f"Earlier conversations exist and were searched."
+                ),
+                data={"query": query, "count": 0},
+            )
+
+        lines = []
+        for turn in found:
+            when = turn.created_at.astimezone()
+            text = " ".join(turn.content.split())
+            if len(text) > TURN_CHARS:
+                text = text[:TURN_CHARS] + "..."
+            lines.append(
+                f"#{turn.conversation_id} - {when.day} {when:%B} - {turn.role}: {text}"
+            )
+        log.info("found %d turns matching %r", len(found), query)
+        return Result(
+            tool=self.name,
+            ok=True,
+            output=(
+                f"Lines matching {query!r}, best match first. Pass the id to "
+                f"read the whole conversation:\n" + "\n".join(lines)
+            ),
+            data={
+                "query": query,
+                "count": len(found),
+                "ids": sorted({turn.conversation_id for turn in found}),
+            },
+        )
 
     # -- the index ---------------------------------------------------------
 

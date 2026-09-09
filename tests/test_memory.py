@@ -292,3 +292,99 @@ def test_a_day_window_in_another_zone_still_finds_the_day() -> None:
     assert start.utcoffset() == timedelta(hours=-7), "the window must be non-UTC"
     assert len(memory.turns_between(start, end)) == 1
     memory.close()
+
+
+# -- searching what was said --------------------------------------------------
+
+
+def test_turns_can_be_searched(memory: Memory) -> None:
+    """The question `recall_conversations` could not answer: it could list and
+    read, and not find."""
+    first = memory.start_conversation()
+    memory.add_turn(first.id, "user", "is the eGPU on a thunderbolt link?")
+    memory.add_turn(first.id, "assistant", "USB4, not Thunderbolt 4.")
+    second = memory.start_conversation()
+    memory.add_turn(second.id, "user", "what should I have for lunch")
+
+    found = memory.search_turns("egpu")
+
+    assert [t.conversation_id for t in found] == [first.id]
+    assert "eGPU" in found[0].content
+
+
+def test_a_search_goes_through_the_same_escaping(memory: Memory) -> None:
+    """User words reach MATCH, and FTS5 has its own syntax. A bare `AND` or a
+    question mark must search for words rather than erroring."""
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "disks and backups?")
+
+    assert memory.search_turns("disks and backups?")
+    # An unbalanced quote is the classic way user text breaks a query language.
+    # It must come back empty-handed rather than raising.
+    assert memory.search_turns('"unbalanced') == []
+
+
+def test_a_question_of_only_common_words_matches_nothing(memory: Memory) -> None:
+    """Matching every turn containing "I" is noise by definition."""
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "what do I have")
+
+    assert memory.search_turns("what do I have") == []
+
+
+def test_an_empty_query_is_not_a_search(memory: Memory) -> None:
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "something")
+
+    assert memory.search_turns("   ") == []
+
+
+def test_deleting_a_conversation_takes_it_out_of_the_index(memory: Memory) -> None:
+    """The guarantee the whole design leans on.
+
+    A search index that outlived a deletion would quietly undo the only reason
+    anybody deletes a conversation. The delete trigger has to fire on the
+    foreign-key cascade, which is not obvious and is therefore asserted rather
+    than assumed.
+    """
+    conversation = memory.start_conversation()
+    memory.add_turn(conversation.id, "user", "the passphrase is vermilion")
+    assert memory.search_turns("vermilion")
+
+    memory.delete_conversation(conversation.id)
+
+    assert memory.search_turns("vermilion") == []
+
+
+def test_turns_written_before_the_index_are_still_found(tmp_path) -> None:
+    """The migration, and why it is not optional.
+
+    An empty vector table means "nothing embedded yet" and degrades to keyword
+    search. An empty full-text index means "you said that and Kai cannot find
+    it" - silently, and only for the messages that predate the index.
+    """
+    import sqlite3
+
+    from kai.memory.store import Store
+
+    path = tmp_path / "old.db"
+    store = Store(path)
+    conversation = store.create_conversation(None)
+    store.add_turn(conversation, "user", "the eGPU runs at gen 4 x2")
+    store.close()
+
+    # Wind the database back to before the index existed, exactly as an
+    # installation that predates this change looks on disk.
+    raw = sqlite3.connect(path)
+    raw.executescript(
+        "DROP TRIGGER turns_ai; DROP TRIGGER turns_ad; DROP TABLE turns_fts;"
+    )
+    raw.execute("PRAGMA user_version = 2")
+    raw.commit()
+    raw.close()
+
+    reopened = Store(path)
+    try:
+        assert reopened.search_turns('"egpu"', 10)
+    finally:
+        reopened.close()
