@@ -380,6 +380,10 @@ def create_app(
                 brain=app.state.brain,
                 personality=app.state.personality,
                 interface=app.state.interface,
+                # What Kai keeps becomes what Kai knows. The graph was wired
+                # into every turn and had nothing in it because nothing called
+                # `learn` - see nightly.LEARNABLE for which memories qualify.
+                knowledge=app.state.knowledge,
             )
             if brain is None
             else None

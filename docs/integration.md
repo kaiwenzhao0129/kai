@@ -85,6 +85,11 @@ all. The purest instance of *implemented but not integrated* in the system, and
 it needs **one connection**, not a redesign: something that turns what Kai
 learns into entities.
 
+> **Closed 2026-09-10.** The nightly pass now feeds distilled memories to
+> `learn`. The connection the design already anticipated: `learn` has always
+> taken a `memory_id`. Only facts, projects and decisions qualify — see
+> [`knowledge.md`](knowledge.md) for the measured reason summaries do not.
+
 ### 3. Speech works and nothing calls it
 
 `faster-whisper` is installed, `Speech.available()` is `True`, and

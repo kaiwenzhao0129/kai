@@ -21,6 +21,56 @@ Gaming PC ──contains──▶ RX 9070 XT
           ──runs──────▶ LM Studio ──serves──▶ Qwen3-14B
 ```
 
+## Where the graph comes from
+
+Nightly, from the memories distillation just kept — not from raw transcripts.
+`learn` has existed since Module 15, has always taken a `memory_id` so an edge
+can say which memory it came from, and until 2026-09-10 nothing called it that
+way. The graph held **zero entities** while every turn asked it for context.
+
+**Only some memories qualify.** Extraction is good on facts, measured against
+the live model:
+
+```
+"The eGPU is an ADT-Link UT3G enclosure connected over USB4,
+ running an RTX 3080."
+    eGPU ──contains──▶ ADT-Link UT3G enclosure
+    eGPU ──uses──────▶ USB4
+    eGPU ──runs──────▶ RTX 3080
+```
+
+and bad on the episodic:
+
+```
+"The user greeted Kai, the local-first personal assistant."
+    The user ──greeted──▶ Kai
+```
+
+That second edge is true, useless and permanent — a fact about one moment
+rather than about the world — and a graph full of them is exactly the pile of
+confident guesses this page warns about below. **An empty graph is better than
+a noisy one.**
+
+So the boundary is drawn on memory `Kind`, which already carries the
+distinction:
+
+| kind | learned | why |
+|---|---|---|
+| `fact` | yes | "something true about the world or the user" |
+| `project` | yes | a noun with relations |
+| `decision` | yes | "chose Qwen over Llama" — relational, durable |
+| `preference` | **no** | how *Kai* should behave: personality's material |
+| `summary` | **no** | "a compressed conversation" — episodic by definition |
+
+Extraction runs between the memories and the summary, because the summary is
+the mark that says a conversation is done. A crash before it leaves the
+conversation owed and re-runs all three writes, which is safe: `store`
+collapses identical content and a relation is `INSERT OR IGNORE` on
+`(subject, predicate, object)`.
+
+One conversation's extraction failing costs neither the memories nor the
+summary.
+
 ## Provenance is not optional
 
 Every relation records a `source`: `user`, `model`, or `system`. A graph
