@@ -273,6 +273,53 @@ vectors live in their own table rather than a nullable column. Consequences:
   undo - a record that survives being deleted is not one anybody can rely on
   having removed.
 
+## One fact, one memory
+
+`store` is idempotent for identical content, and since 2026-09-10 for the same
+fact worded differently. The integration audit found this pair in production,
+both recalled together on the same prompt:
+
+```
+- (fact) The user's sister is named Sam.
+- (fact) The user's sister is called Sam.
+```
+
+Deduplication was exact-match on content, so two phrasings of one fact took two
+of five recall slots — while an embedding for each had already been computed
+and was never consulted.
+
+**The threshold is 0.92, and it was measured rather than chosen.** On this
+host's embedder:
+
+| similarity | pair |
+|---|---|
+| 0.9970 | *sister is named Sam* / *sister is called Sam* |
+| 0.9423 | *The cat is named Bracket.* / *Bracket is the user's cat.* |
+| **0.8143** | *sister is named Sam* / *sister Sam lives in Boston* |
+| 0.4937 | *sister is named Sam* / *cat is named Bracket* |
+| 0.2057 | *sister is named Sam* / *the eGPU runs at gen 4 x2* |
+
+The threshold sits in the gap below 0.9423 and above 0.8143, and **which side
+that 0.8143 falls on is the whole design**: it is the same subject carrying
+something new, and merging it would delete the new part — a worse failure than
+the duplicate this fixes.
+
+Re-measure if the embedding model changes. A threshold calibrated in one vector
+space means nothing in another.
+
+Two details that are not obvious:
+
+- **The comparison uses the `document` prompt scheme, not `query`.** Both sides
+  are things being remembered. A cross-scheme similarity comes back the right
+  shape and means less, which is the kind of wrong that cannot be seen by
+  looking at it.
+- **Kind must match.** A `fact` and a `summary` can describe the same events
+  and are not the same thing. Candidates are gathered above the threshold first
+  and filtered by kind afterwards, so a genuine duplicate ranked behind a
+  higher-scoring summary is still found.
+
+With no embedder configured, behaviour is exactly as before: exact-match only.
+
 ## Two things to search, and they answer different questions
 
 `search` looks through **memories** — what Kai distilled. `search_turns` looks

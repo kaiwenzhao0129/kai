@@ -277,6 +277,24 @@ class Store:
             )
             return int(cursor.fetchone()["id"])
 
+    def touch_memory(self, memory_id: int, importance: int) -> None:
+        """Bump a memory that was just remembered again, differently worded.
+
+        The same effect the `ON CONFLICT` in `add_memory` has for an identical
+        string - higher importance wins, `updated_at` moves - reached by id
+        instead of by content, because a near-duplicate has no identical string
+        to conflict on.
+        """
+        with self._write() as connection:
+            connection.execute(
+                """
+                UPDATE memories
+                   SET importance = MAX(importance, ?), updated_at = ?
+                 WHERE id = ?
+                """,
+                (importance, _now(), memory_id),
+            )
+
     def get_memory(self, memory_id: int) -> Record | None:
         rows = self._query("SELECT * FROM memories WHERE id = ?", (memory_id,))
         return _record(rows[0]) if rows else None

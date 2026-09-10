@@ -85,6 +85,28 @@ memory with similarity 0.0 arriving at rank 3 still earns rank credit and can
 outscore a genuine match found by only one engine. The floor is deliberately
 low; it exists to exclude the unrelated, not to judge the relevant."""
 
+DUPLICATE_SIMILARITY = 0.92
+"""Above this, two memories are the same fact worded differently.
+
+Calibrated on this host's embedder (`embeddinggemma`) against the pair the
+integration audit found sitting in production, plus pairs that must *not* be
+merged:
+
+    0.9970   "sister is named Sam"        | "sister is called Sam"
+    0.9423   "The cat is named Bracket."  | "Bracket is the user's cat."
+    0.8143   "sister is named Sam"        | "sister Sam lives in Boston."   <- more
+    0.4937   "sister is named Sam"        | "cat is named Bracket."
+    0.2057   "sister is named Sam"        | "the eGPU runs at gen 4 x2"
+
+The gap between 0.8143 and 0.9423 is what the threshold sits in, and which side
+that 0.8143 falls on is the whole design: it is the *same subject with extra
+information*, and merging it would lose the extra. Recall returns five memories;
+two phrasings of one fact took two of those five, together, forever.
+
+Set from measurement rather than taste, and re-measure it if the embedding
+model changes - a threshold calibrated on one vector space means nothing in
+another."""
+
 VECTOR_CANDIDATES = 4
 """How many times `limit` to pull from each engine before fusing. Fusion can
 only reorder what it is given, so each side needs enough room to surface a
@@ -370,12 +392,63 @@ class Memory:
             )
         importance = max(1, min(5, importance))
 
+        # Embedded once, before the insert, and used twice: to ask whether this
+        # is already remembered, and as the stored vector if it is not. The
+        # write already paid for an embedding afterwards, so recognising a
+        # duplicate is free rather than an added cost.
+        #
+        # `task="document"` and not `"query"`. This compares a thing being
+        # remembered against things already remembered, so both sides must be
+        # embedded under the same prompt scheme - a cross-scheme similarity
+        # comes back the right shape and means less, which is the failure that
+        # cannot be caught by looking at it.
+        vectors = self._vectors_for([content], task="document")
+        vector = vectors[0] if vectors else None
+
+        if vector is not None:
+            already = self._same_as(vector, kind)
+            if already is not None:
+                # Treated exactly as an identical string is: the higher
+                # importance wins and the memory is touched. Storing the second
+                # phrasing would spend a second recall slot saying the first
+                # thing again.
+                self._store.touch_memory(already.id, importance)
+                refreshed = self._store.get_memory(already.id)
+                assert refreshed is not None
+                log.info("already remembered as #%s: %.60s", already.id, content)
+                return refreshed
+
         memory_id = self._store.add_memory(kind, content, subject, importance, source)
         record = self._store.get_memory(memory_id)
         assert record is not None  # just written
         log.debug("stored %s #%s: %.60s", kind.value, memory_id, content)
-        self._embed_record(record)
+        if vector is not None:
+            self._store.set_vector(record.id, self._vector_space, vector)
         return record
+
+    def _same_as(self, vector: Sequence[float], kind: Kind) -> Record | None:
+        """The memory this one would merely repeat, if there is one.
+
+        Kind has to match. A `fact` and a `summary` can describe the same
+        events and are not the same thing - one is something to know, the other
+        is a digest of a conversation - so merging across them would quietly
+        delete a distinction the schema exists to keep.
+
+        Candidates are gathered above the threshold *first* and filtered by kind
+        afterwards, rather than taking the single best vector and checking its
+        kind: the nearest neighbour may be a summary, and a genuine duplicate
+        fact ranked behind it would then never be seen.
+        """
+        near = [
+            (score, memory_id)
+            for memory_id, other in self._store.vectors(self._vector_space)
+            if (score := _similarity(vector, other)) >= DUPLICATE_SIMILARITY
+        ]
+        for _, memory_id in sorted(near, reverse=True):
+            record = self._store.get_memory(memory_id)
+            if record is not None and record.kind is kind:
+                return record
+        return None
 
     # -- vectors ----------------------------------------------------------
 
