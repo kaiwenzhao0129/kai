@@ -21,6 +21,74 @@ custom_instructions = ""
 `traits` are **adjectives** — they render as "You are X, Y.", so a verb phrase
 there produces broken English.
 
+## Three layers, placed by how fast they change
+
+`specs/phase-4.md` asks for personality to be *"more than instructions in a
+prompt"*, in three layers: stable core traits, behavioural tendencies, and
+dynamic state. The integration audit found only the first two, both rendered
+into a **513-character system prompt that is byte-identical on every turn** —
+while memory reached the same turn retrieved, ranked and different every time.
+
+The layers are separated by **volatility**, because that is what decides where
+they can physically go:
+
+| layer | example | where | why |
+|---|---|---|---|
+| core | name, role, traits, invariants | system prompt, `message[0]` | stable, so it stays in the KV cache |
+| tendencies | formality, verbosity, humour | system prompt | also stable |
+| **dynamic state** | the current mood | **context block** | changes *within* a conversation |
+
+`Brain.build_messages` reuses the cached prompt prefix only while it is
+unchanged, so anything varying per turn placed in front of the history costs a
+full prompt evaluation every turn. Dynamic state therefore rides where recalled
+memories ride — after the history, before the question — and costs nothing.
+
+**That is the general answer, not a special case for mood.** Stable identity
+belongs in `message[0]`; anything that changes belongs in the context block.
+Everything stage 3 and 4 add lands on that same rule.
+
+## The mood Kai carries
+
+Kai has *expressed* a mood since the marker existed: the model emits one, the
+backend strips it, the device renders it on the avatar's face. Nothing carried
+it back — Kai felt something and had forgotten it by the next sentence.
+
+Now `personality/mood.py` holds it, and `ContextBuilder` puts one line in front
+of the next turn:
+
+```
+A moment ago you were feeling relaxed. Let that carry into this reply if it
+still fits, and do not mention it.
+```
+
+Four decisions in that, each with a reason:
+
+- **It is not read back from the device.** The device already holds an
+  `emotion` and reading it there would be the shortest path and the wrong one.
+  Phase 4 draws the line: *the brain decides what, the companion decides how it
+  is expressed*. A feeling is brain state that the companion renders. Taking it
+  back out of the renderer makes the presentation layer the source of truth for
+  an internal one.
+- **It expires**, after `FRESH_FOR` (30 minutes). A mood from three hours ago is
+  a stale flag, not a mood; someone back from lunch should not meet a Kai still
+  annoyed about a tool failure.
+- **`neutral` clears rather than sets.** It is the model saying it has no
+  particular feeling, and carrying that forward would put an emptiness in front
+  of the model as though it were a state.
+- **It reads as continuity, not as a stage direction.** *"You are feeling
+  angry"* is an instruction and produces a performance. Saying what was true a
+  moment ago leaves the model free to have moved on, which is what carrying a
+  mood forward actually means.
+
+It is **not persisted**. A restart is a fresh start, and a feeling that survived
+one would be stranger than one that did not.
+
+### It needs `KAI_BACKEND_MOOD=true`
+
+Without markers there is no mood to carry, and this is inert. That switch used
+to buy only a face on a device nobody was looking at; it now also buys Kai a
+thread of its own state between turns.
+
 ## Seeing the effect
 
 `GET /personality` returns the profile **and the rendered system prompt**,

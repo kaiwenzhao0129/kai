@@ -30,8 +30,11 @@ from kai.personality.models import (
     Profile,
     Verbosity,
 )
+from kai.personality.mood import FRESH_FOR, Mood
 
 __all__ = [
+    "Mood",
+    "FRESH_FOR",
     "Personality",
     "Profile",
     "Formality",

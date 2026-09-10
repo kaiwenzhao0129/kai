@@ -228,6 +228,7 @@ class ContextBuilder:
         runs=None,
         planner=None,
         events=None,
+        mood=None,
         history_turns: int = HISTORY_TURNS,
         recall_limit: int = RECALL_LIMIT,
         min_tools_to_select: int = MIN_TOOLS_TO_SELECT,
@@ -238,6 +239,13 @@ class ContextBuilder:
         self._runs = runs
         self._planner = planner
         self._events = events
+        self._mood = mood
+        """What Kai last felt, if it is still current.
+
+        Here rather than in the system prompt for the reason this whole module
+        exists: a mood varies *within* a conversation, and anything that varies
+        placed in front of the history invalidates the KV cache on every single
+        turn. See `personality/mood.py`."""
         self._history_turns = history_turns
         self._recall_limit = recall_limit
         self._min_tools = min_tools_to_select
@@ -256,6 +264,14 @@ class ContextBuilder:
         blocks: list[str] = []
         recalled = 0
         degraded: list[str] = []
+
+        # First in the block, and short. It colours how the rest is read, and a
+        # feeling stated after a page of retrieved facts reads as an
+        # afterthought rather than as a state.
+        if self._mood is not None:
+            feeling = _best_effort("mood", self._mood.as_context, degraded, "")
+            if feeling:
+                blocks.append(feeling)
 
         if self._memory is not None:
             records = _best_effort(
