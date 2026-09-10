@@ -126,6 +126,38 @@ Infrastructure before features. Current priority:
 
 Do not jump to 9–11 while 2–8 are unbuilt.
 
+### What we are doing next
+
+**Read [`specs/phase-4.md`](specs/phase-4.md) before starting anything.** It is
+the owner's master plan for what comes after the web UI, and it changes what
+counts as progress.
+
+The distinction it turns on:
+
+> Having the modules **built** is not the same as having them **integrated into
+> Kai's continuous personality, decision-making and behaviour.**
+
+Modules 0-32 are built. The web console talks to the model. And Kai still
+behaves too much like a conventional chatbot. So the next phase is **not more
+modules** — it is turning what exists into one coherent companion, and
+eventually an embodied one: identity, personality that grows, emotion,
+perception, a 3D character with desktop presence, self-critique and a
+supervised upgrade loop.
+
+Two rules from that document apply to work starting today:
+
+- **Do not start another module.** The first task after the UI is an audit of
+  how identity, emotion, memory, vision and the brain/agent actually
+  communicate — what works, what is implemented but not integrated, what
+  interfaces are missing, what merely needs connecting. **Do not rebuild what
+  exists.**
+- **Brain decides WHAT; the companion layer decides HOW it is expressed.** They
+  are separated into layers, not into independent systems, and the model never
+  touches raw animation.
+
+Phase 1 of that plan — finish and stabilise the web UI — is where the work
+currently is. `/chat` streams, runs tools, and is reachable from a phone.
+
 Feature work for item 11 is specified module-by-module in [`specs/`](specs/).
 Those specs sequence *features*; this list sequences *infrastructure*. Each spec
 carries a build-order gate naming the infrastructure it needs, so read the gate
