@@ -83,6 +83,12 @@ Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
 question changes at this point.
 
+**After that comes [`phase-4.md`](phase-4.md)**, the owner's master plan for
+what follows the web UI: turning modules that are built into a companion that
+is integrated — identity, personality growth, emotion, perception, embodiment,
+self-critique and a supervised upgrade loop. It opens by saying not to start
+another module, and why.
+
 13 was built before 11 and 12 deliberately - it needed no hardware decision,
 and both halves of it were already built and merely unconnected. 11's gate was
 the network between the machines, now inspected and written down in
