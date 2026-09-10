@@ -355,7 +355,21 @@ Then determine, for each:
 **Do not rebuild what exists. Integrate and strengthen it first.** That audit
 is the foundation of the next major version.
 
-### The audit has already started, by accident
+### The audit is done — [`docs/integration.md`](../docs/integration.md)
+
+Run against the live system on 2026-09-09. Its headline answers this section's
+first question before any code is written:
+
+> **Kai's memory reaches the model through architecture. Kai's identity reaches
+> it as a 513-character constant.**
+
+Thirteen subsystems hold real data and participate. Five are built and reach
+nothing: knowledge (10 endpoints, 0 rows, no writer), skills (0 registered),
+speech (works, no caller), vision (disabled on a VRAM budget), events (inert by
+correct default). One — personality — is *reachable* but not *architectural*,
+which makes stages 2, 3 and 4 a redesign rather than a connection.
+
+### How it started, by accident
 
 Point 2 — *implemented but not integrated* — is the exact defect this project
 keeps producing, and a week of looking for it found six:

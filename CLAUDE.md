@@ -146,11 +146,13 @@ supervised upgrade loop.
 
 Two rules from that document apply to work starting today:
 
-- **Do not start another module.** The first task after the UI is an audit of
-  how identity, emotion, memory, vision and the brain/agent actually
-  communicate — what works, what is implemented but not integrated, what
-  interfaces are missing, what merely needs connecting. **Do not rebuild what
-  exists.**
+- **Do not start another module.** **That audit is done** —
+  [`docs/integration.md`](docs/integration.md), measured against the live
+  system on 2026-09-09. Read it before proposing work. Its finding:
+  Kai's memory reaches the model through architecture and Kai's *identity*
+  reaches it as a 513-character constant, so canonical identity and personality
+  are the next job and are a **redesign**, not a missing wire. **Do not rebuild
+  what already works.**
 - **Brain decides WHAT; the companion layer decides HOW it is expressed.** They
   are separated into layers, not into independent systems, and the model never
   touches raw animation.
