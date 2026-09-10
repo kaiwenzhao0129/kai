@@ -19,13 +19,14 @@ import threading
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from functools import partial
+from typing import Any
 
 from kai.backend.interface import Interface
 from kai.brain import Brain
 from kai.config import DiaryConfig, MemoryConfig
 from kai.diary import Diary, Entry, Source
 from kai.logging import get_logger
-from kai.memory import Memory
+from kai.memory import Kind, Memory
 from kai.personality import Personality
 from kai.router import Priority, TaskKind
 
@@ -155,6 +156,64 @@ def summariser_from(brain: Brain, interface: Interface | None = None):
     return summarise
 
 
+LEARNABLE: frozenset[Kind] = frozenset({Kind.FACT, Kind.PROJECT, Kind.DECISION})
+"""Which memories are worth turning into a graph, and which are not.
+
+`knowledge.learn` has existed, been tested and been exposed at
+`POST /knowledge/learn` since Module 15, and its signature takes a `memory_id`
+so a relation can say which memory it came from. Nothing ever called it that
+way, so the graph held zero entities while every turn asked it for context.
+
+Extraction is good on facts. Measured against the live model:
+
+    "The eGPU is an ADT-Link UT3G enclosure connected over USB4,
+     running an RTX 3080."
+        eGPU --contains--> ADT-Link UT3G enclosure
+        eGPU --uses------> USB4
+        eGPU --runs------> RTX 3080
+
+and bad on the episodic:
+
+    "The user greeted Kai, the local-first personal assistant."
+        The user --greeted--> Kai
+
+That second edge is the reason this set exists. It is true, useless, and
+permanent - a fact about one moment rather than about the world - and a graph
+filled with those is the *"pile of confident guesses with a diagram"* that
+`docs/knowledge.md` warns against. An empty graph is better than a noisy one.
+
+So the boundary is drawn on `Kind`, which already carries the distinction:
+
+- **fact** - "something true about the world or the user". Exactly this.
+- **project** - ongoing work. A noun with relations.
+- **decision** - "chose Qwen over Llama". Relational and durable.
+- *preference* - how Kai should behave. That is personality's material, not the
+  world's, and it belongs to the growth ladder rather than here.
+- *summary* - "a compressed conversation", episodic by definition. This is
+  where "the user greeted Kai" comes from.
+"""
+
+
+def _learn_from(knowledge: Any, records: Sequence[Any], extractor: Any) -> int:
+    """Turn the memories just kept into relations. Returns how many.
+
+    One conversation's extraction failing must not cost the rest, and must not
+    cost the summary that marks the conversation done - so this catches per
+    record and reports rather than raising.
+    """
+    learned = 0
+    for record in records:
+        if record.kind not in LEARNABLE:
+            continue
+        try:
+            learned += len(
+                knowledge.learn(record.content, extractor, memory_id=record.id)
+            )
+        except Exception:  # noqa: BLE001 - a model call, and not worth a night
+            log.exception("could not extract knowledge from memory #%s", record.id)
+    return learned
+
+
 def distil_settled(
     config: MemoryConfig,
     *,
@@ -162,6 +221,7 @@ def distil_settled(
     brain: Brain,
     now: datetime | None = None,
     interface: Interface | None = None,
+    knowledge: Any | None = None,
 ) -> int:
     """Keep what was worth keeping out of every finished conversation.
 
@@ -187,7 +247,14 @@ def distil_settled(
     done = 0
     for conversation in settled:
         try:
-            memory.distil(conversation.id, brain.ask, limit=config.distil_max)
+            kept = memory.distil(conversation.id, brain.ask, limit=config.distil_max)
+            # Between the memories and the summary on purpose. The summary is
+            # the mark that says this conversation is done, so a crash before
+            # it leaves the conversation owed and all three writes run again -
+            # which is safe, because `store` collapses duplicate content and a
+            # relation is `INSERT OR IGNORE` on (subject, predicate, object).
+            if knowledge is not None:
+                _learn_from(knowledge, kept, brain.ask)
             memory.summarize(conversation.id, summariser_from(brain, interface))
         except Exception:
             log.exception(
@@ -218,6 +285,7 @@ def start(
     brain: Brain,
     personality: Personality,
     interface: Interface | None = None,
+    knowledge: Any | None = None,
 ) -> threading.Event | None:
     """Run the nightly pass in the background. Returns its stop switch.
 
@@ -282,6 +350,7 @@ def _pass(
     brain: Brain,
     personality: Personality,
     interface: Interface | None = None,
+    knowledge: Any | None = None,
 ) -> None:
     """One nightly pass: distil, then write the diary.
 
@@ -290,7 +359,13 @@ def _pass(
     failing should not mean tomorrow re-reads every conversation from today.
     """
     try:
-        distil_settled(memory_config, memory=memory, brain=brain, interface=interface)
+        distil_settled(
+            memory_config,
+            memory=memory,
+            brain=brain,
+            interface=interface,
+            knowledge=knowledge,
+        )
     except Exception:  # pragma: no cover - defensive
         log.exception("distillation failed; those conversations stay owed")
     if not config.enabled:
