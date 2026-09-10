@@ -260,6 +260,56 @@ a bad migration, and a deleted file; it does not survive theft, fire, or a PSU
 that takes the drives with it. Off-machine replication is the obvious next step
 and is not built.
 
+## The desktop notification bridge
+
+`kai-notifications.service` reads the session bus and forwards desktop
+notifications to `POST /events`, so Kai can see what the machine was already
+telling you — Discord, Signal, mail, calendar, anything KDE Connect mirrors
+from a phone. No credentials, no third-party API, no GPU cost.
+
+It is a **user** unit and it belongs to the graphical session, because that is
+where the session bus is. Always-on hardware is not always-logged-in: at the
+login screen it starts, finds no bus, and says so.
+
+```
+sudo apt install python3-dbus python3-gi      # system packages, not wheels
+cp deploy/kai-notifications.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now kai-notifications
+```
+
+### Two allowlists, and both start empty
+
+Nothing is forwarded until you name it, in **both** places, and they guard
+different things:
+
+| | where | guards |
+|---|---|---|
+| `KAI_NOTIFY_APPS` | the unit | which applications may leave your desktop |
+| `KAI_EVENT_PRODUCERS` | `~/kai/app/.env` | which producers Kai will accept from |
+
+The first matters most: this process can see a password manager's notifications
+and a bank's. Find what your desktop actually calls each application — which is
+not what you would guess, and differs again between Flatpak, Snap and packaged
+builds of the same program:
+
+```
+dbus-monitor "interface='org.freedesktop.Notifications'"
+```
+
+Until `KAI_EVENT_PRODUCERS` contains `notifications`, the backend answers 403
+and the bridge logs which variable to set. That is the ordinary first-run
+experience rather than a fault.
+
+### Why this section exists
+
+The unit, the module, the allowlists and the prompt-injection handling were all
+built and none of it was written down here — so the only way to discover any of
+it was to read `deploy/` and guess. Worse, the unit pinned
+`KAI_BACKEND_URL=http://127.0.0.1:8765`, which stopped existing the day the
+backend bound the tailnet address, and because it was an *override* it beat the
+config that had the right answer. The bridge now follows the deployment.
+
 ## What is deliberately not here
 
 `deploy.sh` still lives only on the host. It refuses to run against a dirty
