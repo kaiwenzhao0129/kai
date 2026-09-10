@@ -27,6 +27,7 @@ from kai.observability import Recorder
 from kai.orchestrator import Runs
 from kai.outbound import Outbound
 from kai.personality import Personality
+from kai.personality.mood import Mood
 from kai.planner import Planner
 from kai.skills import Skills
 from kai.speech import Speech
@@ -53,6 +54,11 @@ def get_diary(request: Request) -> Diary:
 
 def get_device(request: Request) -> Device:
     return request.app.state.device
+
+
+def get_mood(request: Request) -> Mood:
+    """What Kai last felt. Brain state, rendered by the device, not read from it."""
+    return request.app.state.mood
 
 
 def get_tools(request: Request) -> ToolManager:
@@ -148,6 +154,7 @@ BrainDep = Annotated[Brain, Depends(get_brain)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
 DiaryDep = Annotated[Diary, Depends(get_diary)]
 DeviceDep = Annotated[Device, Depends(get_device)]
+MoodDep = Annotated[Mood, Depends(get_mood)]
 ToolsDep = Annotated[ToolManager, Depends(get_tools)]
 PersonalityDep = Annotated[Personality, Depends(get_personality)]
 PlannerDep = Annotated[Planner, Depends(get_planner)]

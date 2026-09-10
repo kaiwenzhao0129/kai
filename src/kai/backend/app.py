@@ -57,6 +57,7 @@ from kai.observability import Recorder
 from kai.orchestrator import Runs
 from kai.outbound import Outbound
 from kai.personality import Personality
+from kai.personality.mood import Mood
 from kai.planner import Planner
 from kai.router import Router, TaskKind
 from kai.skills import Skills
@@ -260,6 +261,10 @@ def create_app(
             ),
             closer=None,
         )
+        # Kai's current feeling. Brain state that the device renders, and
+        # deliberately not persisted: a restart is a fresh start, and a mood
+        # that survived one would be stranger than one that did not.
+        app.state.mood = Mood()
         app.state.personality = runtime.own(
             "personality",
             personality,

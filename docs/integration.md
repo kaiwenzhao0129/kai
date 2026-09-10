@@ -73,6 +73,13 @@ this properly already exists and personality does not use it.
 **This is the first thing to build, and it is a redesign rather than a
 connection.**
 
+> **Started 2026-09-10.** The third layer now exists: `personality/mood.py`
+> holds what Kai last felt and `ContextBuilder` carries it into the next turn.
+> The general rule it establishes is the useful part — **stable identity in
+> `message[0]`, anything that changes in the context block** — because the KV
+> cache decides where a layer can physically live. Core and tendencies are
+> still a rendered string; growth (stage 4) still has nothing.
+
 ### 2. Knowledge: ten endpoints, zero rows, and nothing that could ever write one
 
 The knowledge graph is wired into `ContextBuilder` — every turn calls

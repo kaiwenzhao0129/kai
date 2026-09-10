@@ -27,6 +27,7 @@ from kai.backend.deps import (
     InterfaceDep,
     KnowledgeDep,
     MemoryDep,
+    MoodDep,
     PersonalityDep,
     PlannerDep,
     RunsDep,
@@ -88,6 +89,7 @@ def _assemble(
     runs=None,
     planner=None,
     events=None,
+    mood=None,
 ) -> _Assembled:
     """Gather what goes in front of the model, without needing a model.
 
@@ -126,6 +128,10 @@ def _assemble(
         runs=runs,
         planner=planner,
         events=events if request.recall else None,
+        # Not gated on `recall`. Turning recall off says "do not look things
+        # up", not "stop being yourself" - and a mood is Kai's own state
+        # rather than something retrieved on the user's behalf.
+        mood=mood,
     )
     # Deliberately not folded into the system prompt: recall varies per
     # question, and anything that varies must sit behind everything stable or
@@ -264,6 +270,7 @@ def chat(
     tools: ToolsDep,
     personality: PersonalityDep,
     device: DeviceDep,
+    mood: MoodDep,
     config: ConfigDep,
     knowledge: KnowledgeDep,
     runs: RunsDep,
@@ -289,6 +296,7 @@ def chat(
         runs,
         planner,
         events,
+        mood,
     )
 
 
@@ -304,6 +312,7 @@ def _answer(
     runs,
     planner,
     events,
+    mood,
     observed: str | None = None,
 ) -> ChatResponse:
     """One turn, from an assembled request to a reply.
@@ -321,6 +330,7 @@ def _answer(
         runs,
         planner,
         events,
+        mood,
     )
     recalled = assembled.recalled
     if observed is not None:
@@ -358,6 +368,11 @@ def _answer(
     if config.backend.mood:
         felt, answer = mood_marker.split(answer)
         if felt is not None:
+            # Both, and in this order. The mood is brain state; the device is
+            # where it gets rendered. Reading it back from the device later
+            # would make the presentation layer the source of truth for an
+            # internal one - see `personality/mood.py`.
+            mood.felt(felt)
             device.update(emotion=felt)
 
     # A turn that stopped for confirmation is not an answer, so it is not
@@ -401,6 +416,7 @@ async def chat_voice(
     tools: ToolsDep,
     personality: PersonalityDep,
     device: DeviceDep,
+    mood: MoodDep,
     config: ConfigDep,
     knowledge: KnowledgeDep,
     runs: RunsDep,
@@ -463,6 +479,7 @@ async def chat_voice(
         runs,
         planner,
         events,
+        mood,
     )
     return response.model_copy(
         update={
@@ -501,6 +518,7 @@ async def chat_image(
     tools: ToolsDep,
     personality: PersonalityDep,
     device: DeviceDep,
+    mood: MoodDep,
     config: ConfigDep,
     knowledge: KnowledgeDep,
     runs: RunsDep,
@@ -557,6 +575,7 @@ async def chat_image(
         runs,
         planner,
         events,
+        mood,
         observed=f"{SEEN_PREAMBLE}{description.text}",
     )
     return response.model_copy(
@@ -587,6 +606,7 @@ def _stream_events(
     runs=None,
     planner=None,
     events=None,
+    mood=None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -603,7 +623,7 @@ def _stream_events(
     chosen: list[Selection] = []
     try:
         assembled = _assemble(
-            request, memory, want_mood, knowledge, runs, planner, events
+            request, memory, want_mood, knowledge, runs, planner, events, mood
         )
 
         question = Question(
@@ -661,6 +681,7 @@ def _stream_events(
                     if stripper.mood is not None and was is None:
                         # As early as it can be known, which is the point: the
                         # face should change as Kai starts speaking, not after.
+                        mood.felt(stripper.mood)
                         device.update(emotion=stripper.mood)
                     if not fragment:
                         continue
@@ -732,6 +753,7 @@ def chat_stream(
     memory: MemoryDep,
     personality: PersonalityDep,
     device: DeviceDep,
+    mood: MoodDep,
     config: ConfigDep,
     knowledge: KnowledgeDep,
     runs: RunsDep,
@@ -755,6 +777,7 @@ def chat_stream(
             runs,
             planner,
             events,
+            mood,
         ),
         media_type="text/event-stream",
         headers={
