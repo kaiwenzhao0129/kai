@@ -148,6 +148,15 @@ slots in a recall budget of five, and both will be recalled together forever.
 Embeddings are already computed for all 8 memories, so the means to detect this
 exists and is not used at write time. **A connection, and a cheap one.**
 
+> **Closed 2026-09-10.** `store` now recognises the same fact worded
+> differently, at a threshold measured against this host's embedder rather than
+> chosen — see [`memory.md`](memory.md). The interesting number is the 0.8143
+> that must *not* merge: same subject, new information.
+
+Existing near-duplicates already in the database are untouched. Nothing
+rewrites memories behind the user's back, and `DELETE /memory/{id}` is how one
+goes.
+
 ## The eight questions, answered
 
 **1. What already works.** Brain, memory, personality-as-prompt, diary, tools,
