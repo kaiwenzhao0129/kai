@@ -321,7 +321,22 @@ class ContextBuilder:
             # twice, once as a rule and once as a recollection, which reads as
             # two different claims.
             already = {r.id for r in wanted}
-            records = [r for r in records if r.id not in already]
+            records = [
+                r
+                for r in records
+                if r.id not in already
+                # An unconfirmed preference does not reach the model at all,
+                # and gating only the block above was not enough: `context_for`
+                # returns preferences like any other memory, so one Kai had
+                # merely inferred still arrived here rendered as
+                # "- (preference) ..." whenever it happened to be topical. Two
+                # doors, one gate, and the tests found the open one.
+                #
+                # Only preferences. An unconfirmed *fact* belongs in context -
+                # it is a recollection, offered when the question touches it,
+                # not a rule that shapes every reply.
+                and not (r.kind is Kind.PREFERENCE and not r.confirmed)
+            ]
             # Standing preferences count too. `recalled` is what a client and
             # the console are shown to answer "did memory contribute?", and a
             # turn that carried three preferences and no topical memory did not
@@ -364,7 +379,19 @@ class ContextBuilder:
         """
         if self._memory is None:
             return []
-        return list(self._memory.recall(kind=Kind.PREFERENCE, limit=PREFERENCE_LIMIT))
+        # Confirmed only. A preference shapes *every* reply, so one Kai
+        # inferred from a passing remark would quietly redefine how it behaves
+        # - and `specs/phase-4.md` forbids exactly that: "no single
+        # conversation may permanently redefine Kai". Inferred ones are stored,
+        # recalled and searchable like any other memory; what they are not is
+        # acting, until somebody says so.
+        #
+        # Asked for more than the budget and filtered afterwards, because
+        # `recall` orders by importance: taking the top five and then dropping
+        # the unconfirmed ones would let a single unconfirmed guess push a
+        # standing rule out of the block.
+        found = self._memory.recall(kind=Kind.PREFERENCE, limit=PREFERENCE_LIMIT * 4)
+        return [record for record in found if record.confirmed][:PREFERENCE_LIMIT]
 
     def inbound(self, minutes: int = 60, limit: int = 5) -> str:
         """Recent events, rendered as quotation.

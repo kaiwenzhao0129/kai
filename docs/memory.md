@@ -320,6 +320,48 @@ Two details that are not obvious:
 
 With no embedder configured, behaviour is exactly as before: exact-match only.
 
+## Kai proposes; a person confirms
+
+`specs/phase-4.md` is explicit: **no single conversation may permanently
+redefine Kai.** Two facts made that a live hazard rather than a distant one:
+distillation already proposes `preference` memories from transcripts, and a
+preference shapes *every* reply. Without a rung between them, one passing
+remark silently became a standing rule.
+
+So `confirmed_at` records when a person agreed a memory may act:
+
+| | stored | recalled and searchable | shapes replies |
+|---|---|---|---|
+| a preference you stated | yes | yes | **yes**, at once |
+| a preference Kai inferred | yes | yes | **no**, until confirmed |
+| anything else | yes | yes | as before |
+
+**Only preferences are gated, and the asymmetry is the point.** A fact is a
+recollection, surfaced when the question touches it; being wrong about one
+costs an odd answer. A preference applies to everything, so being wrong about
+one changes who Kai is.
+
+Nothing inferred is hidden. It is stored, recalled and searchable like any
+other memory, and `GET /memory/observed` lists what is waiting. What it is not
+is *acting*.
+
+Confirmation is per memory — `POST /memory/{id}/confirm`. There is no bulk
+confirm and that is not an oversight: agreeing to eleven things at once is not
+agreeing to eleven things.
+
+`inferred=True` is stated by the caller rather than guessed from the `source`
+string. The caller is the only thing that knows, and a rule depending on
+parsing `"conversation:7"` breaks the first time somebody writes a different
+source.
+
+### Two doors, one gate
+
+The first version gated the preference block and missed that `context_for`
+returns preferences like any other memory — so an inferred one still reached
+the model rendered as `- (preference) ...` whenever it happened to be topical.
+The tests found the open door. Both are closed now, and that is the sort of
+thing worth writing down rather than quietly fixing.
+
 ## A preference is not a topic
 
 `Kind` exists because "a preference should surface almost always; a decision

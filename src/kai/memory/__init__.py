@@ -379,8 +379,16 @@ class Memory:
         subject: str | None = None,
         importance: int = 1,
         source: str | None = None,
+        inferred: bool = False,
     ) -> Record:
         """Remember something. Idempotent for identical content.
+
+        `inferred=True` says Kai worked this out rather than being told it, and
+        the memory is stored **unconfirmed**. Stated by the caller rather than
+        guessed from the `source` string, because the caller is the only thing
+        that actually knows - and a rule that depends on parsing
+        `"conversation:7"` is a rule that breaks the first time somebody writes
+        a different source.
 
         Trivial content is rejected rather than stored: the cheapest way to keep
         memory useful is to not fill it with noise in the first place.
@@ -418,7 +426,9 @@ class Memory:
                 log.info("already remembered as #%s: %.60s", already.id, content)
                 return refreshed
 
-        memory_id = self._store.add_memory(kind, content, subject, importance, source)
+        memory_id = self._store.add_memory(
+            kind, content, subject, importance, source, confirmed=not inferred
+        )
         record = self._store.get_memory(memory_id)
         assert record is not None  # just written
         log.debug("stored %s #%s: %.60s", kind.value, memory_id, content)
@@ -582,6 +592,32 @@ class Memory:
         if not query.strip():
             return []
         return self._store.search_turns(_fts_query(query), limit)
+
+    def confirm(self, memory_id: int) -> Record:
+        """Agree that an inferred memory may act.
+
+        The rung the growth ladder turns on. `specs/phase-4.md` is explicit
+        that no single conversation may permanently redefine Kai, and this is
+        where a person says otherwise about one particular thing.
+        """
+        if not self._store.confirm_memory(memory_id):
+            raise MemoryNotFoundError(f"no memory with id {memory_id}")
+        record = self._store.get_memory(memory_id)
+        assert record is not None
+        log.info(
+            "confirmed %s #%s: %.60s", record.kind.value, record.id, record.content
+        )
+        return record
+
+    def observed(self, *, kind: Kind | None = None, limit: int = 20) -> list[Record]:
+        """What Kai has worked out and nobody has agreed to.
+
+        Nothing here is hidden - it is all in `recall` and searchable like any
+        other memory. What it is not is *acting*: an unconfirmed preference
+        does not shape replies. This is how a person sees what Kai would like
+        to be allowed to assume.
+        """
+        return self._store.unconfirmed(kind, limit)
 
     def recall(self, *, kind: Kind | None = None, limit: int = 10) -> list[Record]:
         """The most important memories, no query needed.
@@ -762,6 +798,10 @@ class Memory:
                         subject=proposal["subject"],
                         importance=proposal["importance"],
                         source=f"conversation:{conversation_id}",
+                        # Kai worked this out from a transcript. A preference
+                        # inferred from one passing remark must not start
+                        # shaping every reply before anybody agrees to it.
+                        inferred=True,
                     )
                 )
             except ValueError as exc:

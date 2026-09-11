@@ -8,7 +8,7 @@ because neither module is allowed to import the other.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from kai.backend.deps import InterfaceDep, MemoryDep
 from kai.backend.schemas import (
@@ -74,6 +74,39 @@ def search(request: SearchMemoryRequest, memory: MemoryDep) -> list[MemoryRecord
 )
 def recall(memory: MemoryDep, limit: int = 10) -> list[MemoryRecord]:
     return [_to_schema(record) for record in memory.recall(limit=limit)]
+
+
+@router.get(
+    "/observed",
+    response_model=list[MemoryRecord],
+    summary="What Kai worked out and you have not agreed to",
+)
+def observed(
+    memory: MemoryDep,
+    kind: Kind | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[MemoryRecord]:
+    """Nothing here is hidden - it is all recalled and searchable like any
+    other memory. What it is not is *acting*: an unconfirmed preference does
+    not shape replies. This is how you see what Kai would like to assume."""
+    return [_to_schema(r) for r in memory.observed(kind=kind, limit=limit)]
+
+
+@router.post(
+    "/{memory_id}/confirm",
+    response_model=MemoryRecord,
+    summary="Agree that an inferred memory may act",
+    responses={404: {"description": "No memory with that id"}},
+)
+def confirm(memory_id: int, memory: MemoryDep) -> MemoryRecord:
+    """The rung the growth ladder turns on.
+
+    `specs/phase-4.md` is explicit that no single conversation may permanently
+    redefine Kai. This is where a person says otherwise, about one particular
+    thing, deliberately. There is no bulk confirm and that is not an oversight:
+    agreeing to eleven things at once is not agreeing to eleven things.
+    """
+    return _to_schema(memory.confirm(memory_id))
 
 
 @router.delete("/{memory_id}", status_code=204, summary="Forget permanently")
