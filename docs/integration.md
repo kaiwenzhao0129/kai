@@ -79,6 +79,12 @@ connection.**
 > `message[0]`, anything that changes in the context block** — because the KV
 > cache decides where a layer can physically live. Core and tendencies are
 > still a rendered string; growth (stage 4) still has nothing.
+>
+> **2026-09-11.** Stated preferences now reach every turn in a block of their
+> own. They did not before: ranked against topical memories they lost every
+> time, at the highest importance there is, and lost harder as memory filled.
+> That is the channel stage 4's ladder has to write into — the writing end is
+> still missing.
 
 ### 2. Knowledge: ten endpoints, zero rows, and nothing that could ever write one
 

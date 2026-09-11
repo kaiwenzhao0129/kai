@@ -320,6 +320,32 @@ Two details that are not obvious:
 
 With no embedder configured, behaviour is exactly as before: exact-match only.
 
+## A preference is not a topic
+
+`Kind` exists because "a preference should surface almost always; a decision
+matters when its subject comes up". `context_for` promised the first half —
+*"a stated preference still applies to a question that never mentions it"* —
+and delivered it only while the search returned fewer results than the recall
+budget. Which is to say, only while memory was nearly empty. Measured:
+
+```
+12 topical facts + one preference at importance 5, budget 5
+"what is in the gaming pc?"  ->  ['fact', 'fact', 'fact', 'fact', 'fact']
+```
+
+The preference lost to topical relevance every time, at the **highest
+importance there is** — and it got worse as memory became useful, which is the
+wrong direction for a defect to move in.
+
+So preferences stopped competing. They ride in a block of their own, capped at
+`PREFERENCE_LIMIT`, stated as rules rather than recollections, and filtered out
+of the recalled list so one that also matches the question is not said twice as
+two different kinds of claim.
+
+They still count toward `recalled`: that number answers "did memory contribute
+to this turn?", and a turn carrying three preferences and no topical memory did
+not contribute nothing.
+
 ## Two things to search, and they answer different questions
 
 `search` looks through **memories** — what Kai distilled. `search_turns` looks

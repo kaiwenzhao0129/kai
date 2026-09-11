@@ -81,7 +81,10 @@ def test_long_term_memories_are_put_in_front_of_the_model(client, adapter) -> No
     recalled = messages[-2]
     assert recalled.role == "system"
     assert "Prefers concise answers" in recalled.content
-    assert "(preference)" in recalled.content
+    # A preference is labelled by its own block rather than by a `(preference)`
+    # tag on the line: it stopped riding with the memories, because ranked
+    # against them it lost to topical relevance every time.
+    assert "How this user wants you to behave" in recalled.content
     assert messages[-1].role == "user"
 
 
