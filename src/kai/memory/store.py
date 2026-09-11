@@ -26,10 +26,15 @@ from kai.memory.models import Conversation, Kind, Record, Turn
 
 log = get_logger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 """2 added `memory_vectors`. The table is created if absent, and an absent row
 means "not embedded yet", so an existing database needs no migration - it
 simply has nothing indexed until something embeds it.
+
+4 added `memories.confirmed_at`, which an existing table needs adding by
+`ALTER`: `CREATE TABLE IF NOT EXISTS` does nothing to a table that is already
+there. Backfilled to `created_at`, because everything stored before the
+distinction existed was stored by a person or by a caller acting for one.
 
 3 added `turns_fts`. This one *does* need a migration, and the difference is
 worth stating: an empty vector table means "nothing embedded yet" and degrades
@@ -38,6 +43,15 @@ cannot find it" - silently, and only for the messages that predate the index.
 So the rebuild below runs once, on the version bump."""
 
 SCHEMA = """
+-- `confirmed_at` NULL means Kai inferred this and nobody has agreed to it yet.
+-- Only preferences are gated on it: a preference shapes *every* reply, so one
+-- inferred from a passing remark would quietly redefine how Kai behaves, which
+-- `specs/phase-4.md` forbids outright. A fact is a recollection and needs no
+-- such permission.
+--
+-- Kept outside the statement on purpose: SQLite stores this text verbatim and
+-- re-parses it on ALTER TABLE ... DROP COLUMN, where an inline comment fails
+-- with "incomplete input".
 CREATE TABLE IF NOT EXISTS memories (
     id         INTEGER PRIMARY KEY,
     kind       TEXT    NOT NULL,
@@ -46,7 +60,8 @@ CREATE TABLE IF NOT EXISTS memories (
     importance INTEGER NOT NULL DEFAULT 1,
     source     TEXT,
     created_at TEXT    NOT NULL,
-    updated_at TEXT    NOT NULL
+    updated_at TEXT    NOT NULL,
+    confirmed_at TEXT
 );
 
 -- Storing the same thing twice is the main way a memory system becomes noise.
@@ -207,6 +222,22 @@ class Store:
             self._connection.execute("PRAGMA journal_mode = WAL")
             was = self._connection.execute("PRAGMA user_version").fetchone()[0]
             self._connection.executescript(SCHEMA)
+            columns = {
+                row["name"]
+                for row in self._connection.execute("PRAGMA table_info(memories)")
+            }
+            if "confirmed_at" not in columns:
+                # Checked rather than version-gated. A database can reach this
+                # line at any earlier version, and asking the table what it has
+                # is both cheaper and harder to get wrong than reasoning about
+                # which versions had which column.
+                self._connection.execute(
+                    "ALTER TABLE memories ADD COLUMN confirmed_at TEXT"
+                )
+                self._connection.execute(
+                    "UPDATE memories SET confirmed_at = created_at"
+                )
+                log.info("existing memories marked confirmed (schema %s -> 4)", was)
             if was < 3:
                 # The triggers only index turns written from now on, so every
                 # message that predates the index would be silently
@@ -258,24 +289,70 @@ class Store:
         subject: str | None,
         importance: int,
         source: str | None,
+        confirmed: bool = True,
     ) -> int:
-        """Insert, or bump an existing identical memory. Returns its id."""
+        """Insert, or bump an existing identical memory. Returns its id.
+
+        `confirmed=False` records something Kai inferred that nobody has agreed
+        to. On conflict the stored confirmation is kept rather than lowered: a
+        preference a person already agreed to does not become unconfirmed
+        because the model happened to infer it again.
+        """
         now = _now()
         with self._write() as connection:
             cursor = connection.execute(
                 """
                 INSERT INTO memories
-                    (kind, content, subject, importance, source, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (kind, content, subject, importance, source, created_at,
+                     updated_at, confirmed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (kind, content) DO UPDATE SET
                     importance = MAX(memories.importance, excluded.importance),
                     subject    = COALESCE(excluded.subject, memories.subject),
-                    updated_at = excluded.updated_at
+                    updated_at = excluded.updated_at,
+                    confirmed_at = COALESCE(
+                        memories.confirmed_at, excluded.confirmed_at
+                    )
                 RETURNING id
                 """,
-                (kind.value, content, subject, importance, source, now, now),
+                (
+                    kind.value,
+                    content,
+                    subject,
+                    importance,
+                    source,
+                    now,
+                    now,
+                    now if confirmed else None,
+                ),
             )
             return int(cursor.fetchone()["id"])
+
+    def confirm_memory(self, memory_id: int) -> bool:
+        """Agree that this may act. Returns whether there was one to agree to.
+
+        Idempotent, and never un-confirms: `COALESCE` keeps the original moment
+        of agreement, because when somebody first agreed is the interesting
+        fact and re-agreeing is not an event.
+        """
+        with self._write() as connection:
+            cursor = connection.execute(
+                "UPDATE memories SET confirmed_at = COALESCE(confirmed_at, ?) "
+                "WHERE id = ?",
+                (_now(), memory_id),
+            )
+            return cursor.rowcount > 0
+
+    def unconfirmed(self, kind: Kind | None, limit: int) -> list[Record]:
+        """What Kai inferred and nobody has agreed to, newest first."""
+        sql = "SELECT * FROM memories WHERE confirmed_at IS NULL"
+        params: list = []
+        if kind is not None:
+            sql += " AND kind = ?"
+            params.append(kind.value)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+        return [_record(row) for row in self._query(sql, tuple(params))]
 
     def touch_memory(self, memory_id: int, importance: int) -> None:
         """Bump a memory that was just remembered again, differently worded.
@@ -658,4 +735,7 @@ def _record(row: sqlite3.Row) -> Record:
         source=row["source"],
         created_at=_parse(row["created_at"]),
         updated_at=_parse(row["updated_at"]),
+        # The column is guaranteed by `Store.__init__`, which adds it to any
+        # table that predates it, so this needs no defensive lookup.
+        confirmed_at=_parse(row["confirmed_at"]) if row["confirmed_at"] else None,
     )

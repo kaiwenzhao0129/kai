@@ -83,8 +83,14 @@ connection.**
 > **2026-09-11.** Stated preferences now reach every turn in a block of their
 > own. They did not before: ranked against topical memories they lost every
 > time, at the highest importance there is, and lost harder as memory filled.
-> That is the channel stage 4's ladder has to write into — the writing end is
-> still missing.
+> That is the channel stage 4's ladder has to write into.
+>
+> **2026-09-11.** The writing end exists: `confirmed_at` gates it. Distillation
+> proposes, a person confirms, and an inferred preference does not shape
+> replies until they do — `specs/phase-4.md`'s "no single conversation may
+> permanently redefine Kai", enforced rather than intended. The remaining rungs
+> (learned → core, and personality *tendencies* as structure rather than a
+> rendered string) are still ahead.
 
 ### 2. Knowledge: ten endpoints, zero rows, and nothing that could ever write one
 

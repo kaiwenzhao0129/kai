@@ -44,6 +44,19 @@ class Record:
     source: str | None
     created_at: datetime
     updated_at: datetime
+    confirmed_at: datetime | None = None
+    """When a person agreed this may act, or `None` if Kai inferred it and
+    nobody has.
+
+    Only preferences are gated on it, and the asymmetry is the point: a fact is
+    a recollection, surfaced when the question touches it, and being wrong
+    about one costs an odd answer. A preference shapes *every* reply, so one
+    inferred from a passing remark quietly redefines how Kai behaves - which is
+    the thing `specs/phase-4.md` forbids outright."""
+
+    @property
+    def confirmed(self) -> bool:
+        return self.confirmed_at is not None
 
 
 @dataclass(frozen=True, slots=True)
