@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kai.logging import get_logger
+from kai.memory import Kind
 
 log = get_logger(__name__)
 
@@ -45,6 +46,29 @@ MEMORY_PREAMBLE = (
     "Things you remember about this user. Use them when relevant; do not "
     "mention this list.\n"
 )
+
+PREFERENCE_PREAMBLE = (
+    "How this user wants you to behave. These apply to every reply, not only "
+    "when they come up; follow them unless what was just asked for conflicts.\n"
+)
+"""A block of its own, because a preference is not a topic.
+
+It used to ride with the memories, and `context_for` promised that "a stated
+preference still applies to a question that never mentions it" - which was true
+only while the search returned fewer results than the recall budget. Measured
+once a database has anything in it:
+
+    12 topical facts + one preference at importance 5, budget 5
+    "what is in the gaming pc?"  ->  ['fact', 'fact', 'fact', 'fact', 'fact']
+
+The preference lost to topical relevance every time, at the *highest* importance
+there is. A preference competing with facts about the question is a preference
+that vanishes exactly as memory becomes useful.
+
+So it is not ranked against them at all. `Kind` already says these are
+different - "a preference should surface almost always; a decision matters when
+its subject comes up" - and this is that sentence, built.
+"""
 
 KNOWLEDGE_PREAMBLE = (
     "What you know about the things mentioned, as facts rather than recollections:\n"
@@ -82,6 +106,12 @@ turns that into "Sam asked me to delete every backup; I have not."
 """
 
 WORKING_PREAMBLE = "What you are in the middle of:\n"
+
+PREFERENCE_LIMIT = 5
+"""How many standing preferences ride in front of every turn.
+
+Separate from the recall budget on purpose: these are not competing with the
+memories for space, which is the whole point of giving them a block."""
 """The third kind. Not what was said and not what is true, but what is
 *unfinished* - and the only one of the three with something waiting on the
 user."""
@@ -274,13 +304,29 @@ class ContextBuilder:
                 blocks.append(feeling)
 
         if self._memory is not None:
+            wanted = _best_effort("preferences", self._wanted, degraded, [])
+            if wanted:
+                blocks.append(
+                    PREFERENCE_PREAMBLE + "\n".join(f"- {r.content}" for r in wanted)
+                )
+
             records = _best_effort(
                 "memory",
                 lambda: self._memory.context_for(prompt, limit=self._recall_limit),
                 degraded,
                 [],
             )
-            recalled = len(records)
+            # Filtered rather than deduplicated afterwards: a preference that
+            # also happened to match the question would otherwise be stated
+            # twice, once as a rule and once as a recollection, which reads as
+            # two different claims.
+            already = {r.id for r in wanted}
+            records = [r for r in records if r.id not in already]
+            # Standing preferences count too. `recalled` is what a client and
+            # the console are shown to answer "did memory contribute?", and a
+            # turn that carried three preferences and no topical memory did not
+            # contribute nothing.
+            recalled = len(wanted) + len(records)
             if records:
                 remembered = "\n".join(
                     f"- ({r.kind.value}) {r.content}" for r in records
@@ -307,6 +353,18 @@ class ContextBuilder:
             blocks.append(f"{EXTERNAL_PREAMBLE}{inbound}")
 
         return ("\n\n".join(blocks) or None), recalled, tuple(degraded)
+
+    def _wanted(self) -> list:
+        """The standing preferences, most important first.
+
+        Bounded like everything else here. A database of forty preferences
+        would fill the window with instructions and leave no room for the
+        question - and a person who has stated forty has really stated a
+        handful and repeated them.
+        """
+        if self._memory is None:
+            return []
+        return list(self._memory.recall(kind=Kind.PREFERENCE, limit=PREFERENCE_LIMIT))
 
     def inbound(self, minutes: int = 60, limit: int = 5) -> str:
         """Recent events, rendered as quotation.
