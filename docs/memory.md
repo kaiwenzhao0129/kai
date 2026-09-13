@@ -349,6 +349,21 @@ Confirmation is per memory — `POST /memory/{id}/confirm`. There is no bulk
 confirm and that is not an oversight: agreeing to eleven things at once is not
 agreeing to eleven things.
 
+**The console announces it**, under *"What Kai has noticed"*, next to the
+writes that are also waiting on you. A gate nothing announces is worse than the
+failure it prevents: an inferred preference sitting inert and invisible looks
+exactly like having nothing to decide.
+
+What that section shows is **a count, never the sentences**. `auth.py` lets the
+diary cookie render `/console` only while what it shows is "status and pending
+actions, never memories" — and a preference is a memory. How many are waiting
+is status; what they say is not, so the number is server-rendered and the
+sentences are fetched with the real token. The same split the approve buttons
+already make.
+
+Each one offers *Agree* and *Forget it*. Both, because offering only "agree"
+makes the quiet option "leave it there forever".
+
 `inferred=True` is stated by the caller rather than guessed from the `source`
 string. The caller is the only thing that knows, and a rule depending on
 parsing `"conversation:7"` breaks the first time somebody writes a different

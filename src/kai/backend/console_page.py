@@ -142,6 +142,19 @@ footer { color: var(--muted); font-size: .8rem; margin-top: 3rem; }
   grid-column: 2 / -1; color: var(--muted); font-size: .78rem;
 }
 .asof { color: var(--muted); font-size: .8rem; }
+.noticed {
+  border: 1px solid var(--waiting); background: rgba(181, 118, 31, 0.10);
+  border-radius: 10px; padding: 0.8rem 0.95rem; margin: 0 0 1rem;
+}
+.noticed .what { font-weight: 600; margin: 0; }
+.noticed .summary { color: var(--muted); font-size: 0.88rem; margin: 0.25rem 0 0.7rem; }
+.noticed button { margin-right: 0.4rem; }
+.noticed .item {
+  border-top: 1px solid var(--rule); padding: 0.6rem 0 0; margin: 0.7rem 0 0;
+}
+.noticed .item p { margin: 0 0 0.45rem; overflow-wrap: anywhere; }
+.noticed .item .when { color: var(--muted); font-size: 0.78rem; }
+
 label.token {
   display: block; margin: .6rem 0 0; font-size: .85rem; color: var(--muted);
 }
@@ -169,6 +182,83 @@ function token() {
 // list refuses everything - a button saying approve doing the opposite of what
 // it says. So it stays disabled until something is chosen, and refusing is its
 // own button that says so.
+// What Kai worked out and nobody agreed to. Fetched rather than rendered: the
+// count is status and may ride on the diary cookie; the sentences are memories
+// and need the real token. Same split the approve buttons make.
+async function showNoticed() {
+  const said = document.getElementById('noticed-said');
+  const list = document.getElementById('noticed-list');
+  const t = token();
+  if (!t) { said.textContent = ' paste your token first'; return; }
+  said.textContent = ' loading...';
+  let rows;
+  try {
+    const response = await fetch('/memory/observed?kind=preference', {
+      headers: {'authorization': 'Bearer ' + t},
+    });
+    if (!response.ok) {
+      said.textContent = response.status === 401
+        ? ' that token was not accepted' : ` failed (${response.status})`;
+      return;
+    }
+    rows = await response.json();
+  } catch (error) {
+    said.textContent = ' ' + error;
+    return;
+  }
+  said.textContent = '';
+  document.getElementById('show-noticed').hidden = true;
+  list.replaceChildren();
+  rows.forEach((row) => list.appendChild(noticedItem(row)));
+}
+
+function noticedItem(row) {
+  const item = document.createElement('div');
+  item.className = 'item';
+  const text = document.createElement('p');
+  text.textContent = row.content;
+  const when = document.createElement('span');
+  when.className = 'when';
+  when.textContent = row.source ? ` from ${row.source}` : '';
+  text.appendChild(when);
+  item.appendChild(text);
+
+  const yes = document.createElement('button');
+  yes.className = 'go';
+  yes.textContent = 'Agree';
+  const no = document.createElement('button');
+  no.textContent = 'Forget it';
+  const said = document.createElement('span');
+  said.className = 'said';
+  item.append(yes, no, said);
+
+  // One at a time, and no "agree to all". Agreeing to eleven things at once is
+  // not agreeing to eleven things.
+  const act = async (method, path, done) => {
+    yes.disabled = no.disabled = true;
+    said.textContent = ' ...';
+    try {
+      const response = await fetch(path, {
+        method, headers: {'authorization': 'Bearer ' + token()},
+      });
+      said.textContent = response.ok ? ` ${done}` : ` failed (${response.status})`;
+      if (!response.ok) yes.disabled = no.disabled = false;
+    } catch (error) {
+      said.textContent = ' ' + error;
+      yes.disabled = no.disabled = false;
+    }
+  };
+  yes.addEventListener('click', () =>
+    act('POST', `/memory/${row.id}/confirm`, 'agreed - this now shapes replies'));
+  no.addEventListener('click', () =>
+    act('DELETE', `/memory/${row.id}`, 'forgotten'));
+  return item;
+}
+
+document.addEventListener('click', (event) => {
+  if (event.target.id === 'show-noticed') showNoticed();
+});
+
 document.addEventListener('change', (event) => {
   const form = event.target.closest('form[data-run]');
   if (!form) return;
@@ -272,6 +362,38 @@ def _deadline(seconds: float | None) -> str:
     if seconds < 90:
         return f'<span class="soon">{int(seconds)}s left to answer</span>'
     return f'<span class="left">{int(seconds // 60)} min left to answer</span>'
+
+
+def _noticed(count: int) -> str:
+    """How many things Kai has worked out and nobody has agreed to.
+
+    **A count, and never the content.** `auth.py` lets the diary cookie render
+    this page only while what it shows is *"status and pending actions, never
+    memories"*, and a preference is a memory. How many are waiting is status;
+    what they say is not. So the number is server-rendered and the sentences
+    are fetched with the real token, the same split the approve buttons already
+    make.
+
+    This exists because the confirmation gate was built and nothing announced
+    it. An inferred preference sat inert and invisible, which is a worse
+    failure than the one the gate prevents: silently doing nothing looks
+    identical to having nothing to do.
+    """
+    if not count:
+        return (
+            '<p class="empty">Kai has not worked anything out about how you '
+            "want it to behave.</p>"
+        )
+    things = "thing" if count == 1 else "things"
+    return (
+        f'<div class="noticed"><p class="what">Kai has noticed {count} '
+        f"{things} about how you want it to behave.</p>"
+        '<p class="summary">Nothing here is shaping replies. It will not until '
+        "you agree to it, one at a time.</p>"
+        '<button class="go" id="show-noticed">Show me</button>'
+        '<span class="said" id="noticed-said"></span>'
+        '<div id="noticed-list"></div></div>'
+    )
 
 
 def _waiting(runs: list[Any], remaining: dict[int, float | None] | None = None) -> str:
@@ -389,6 +511,7 @@ def render(
     running: list[Any],
     plans: list[Any],
     activity: str = "idle",
+    noticed: int = 0,
     version: str = "",
     rendered_at: datetime | None = None,
 ) -> str:
@@ -419,6 +542,8 @@ def render(
         f"{stopped}"
         "<h2>Waiting for you</h2>"
         f"{_waiting(awaiting, remaining)}"
+        "<h2>What Kai has noticed</h2>"
+        f"{_noticed(noticed)}"
         '<label class="token" for="token">Your token, to approve anything. '
         "Held for this browser session only, never stored on the server."
         '<input id="token" type="password" autocomplete="off" '
@@ -430,7 +555,8 @@ def render(
         "<h2>Health</h2>"
         f"{_health(dashboard)}"
         f"<footer>Kai {escape(version)} &middot; this page shows status and "
-        "pending actions only &mdash; never memories, knowledge or the diary."
+        "pending actions only &mdash; never memories, knowledge or the diary. "
+        "What Kai has noticed is a count here; the sentences need your token."
         "</footer>"
         f"</main><script>{SCRIPT}</script></body></html>"
     )

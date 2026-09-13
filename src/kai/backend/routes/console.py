@@ -35,6 +35,7 @@ from kai.backend.routes.observability import dashboard as build_dashboard
 from kai.backend.routes.runs import _to_schema as run_schema
 from kai.backend.schemas import Dashboard
 from kai.logging import get_logger
+from kai.memory import Kind as MemoryKind
 from kai.orchestrator import ProposalState, RunStatus
 
 log = get_logger(__name__)
@@ -142,6 +143,17 @@ def console(
         alive = [seconds for seconds in left if seconds is not None]
         remaining[run.id] = min(alive) if left and len(alive) == len(left) else None
 
+    # A count, and deliberately not the content. `auth.py` allows the diary
+    # cookie to render this page only while what it shows is "status and
+    # pending actions, never memories" - and a preference *is* a memory. How
+    # many things are waiting is status; what they say is not, so the page
+    # fetches those with the real token.
+    noticed = _guard(
+        "noticed",
+        lambda: len(state.memory.observed(kind=MemoryKind.PREFERENCE, limit=50)),
+        0,
+    )
+
     return HTMLResponse(
         console_page.render(
             dashboard=dash,
@@ -158,6 +170,7 @@ def console(
             # Stamped so a page left open all afternoon says when it was true.
             # A console with no time on it is the same hazard as a dashboard
             # showing no failures because nothing has been checked since Tuesday.
+            noticed=noticed,
             rendered_at=datetime.now(),
         )
     )
