@@ -356,6 +356,78 @@ button**, asserted by a test. Recommending is §15, the upgrade advisor, and it
 is a separate step on purpose: noticing and proposing are different acts, and
 the gap between them is where a person still stands.
 
+## The upgrade advisor: the sentence after the finding
+
+`brain-answers failed 62 of the last 100 runs` is a measurement. `specs/phase-4.md`
+§15 wants the sentence after it — *"I noticed something"* — and that needs the
+rest of the system in view.
+
+### Where it stops
+
+§16 draws the loop and the line through it:
+
+```
+detect → analyse → recommend → explain → ask Kaiwen → approve
+       → backup → sandbox → test → deploy → monitor → roll back
+
+Never:  Kai thinks something is better → Kai changes itself
+```
+
+This is `analyse → recommend → explain`, and it stops dead at *ask Kaiwen*. A
+recommendation carries `concern`, `subject`, `recommendation`, `because` —
+**no id, no token, no endpoint.** There is nothing to press, and a test asserts
+the field set so adding one has to be deliberate.
+
+### Three rules, because this is the risky one
+
+It is the first thing that puts Kai's own findings into a model and reads the
+answer back as though it meant something. A model asked *"how could this system
+be better"* will happily invent a machine you do not own.
+
+1. **Every recommendation cites a finding.** No finding, no recommendation, and
+   **no model call at all** — not an optimisation: a model asked to improve a
+   system with no measured problems will find something, and it will be
+   invented.
+2. **Anything that does not map back to a finding is dropped**, not repaired.
+   The model can write any sentence it likes; it cannot attach one to a finding
+   that does not exist. Same trade `_parse_memories` makes.
+3. **The inventory is rendered by code** from what nodes actually reported. The
+   model is given facts and asked for a judgement, never asked what the facts
+   are.
+
+### §15's own example cannot be produced, and is not faked
+
+> *"your gaming PC has significantly more capacity — benchmark a larger model
+> there"*
+
+**Nothing records VRAM capacity.** `Node` has a name, a runtime, a status,
+latency and the models it reported; `Model.size_bytes` is how big a model is,
+not how much room there is. So the briefing says so in the imperative:
+
+```
+You do NOT know how much memory any machine has, or what hardware exists
+beyond what is listed. Never state a capacity, a speed or a price.
+```
+
+Making that example producible means recording capacity per node — a change to
+what is *collected*, the same shape as the call-kind gap that keeps latency
+drift out of the critics above.
+
+### Routed, not `brain.ask`
+
+The first version called `brain.ask` and `test_no_new_unrouted_caller_appears`
+caught it. An unrouted call is not recorded as a generation — which would have
+made the advisor's own model calls invisible to the critique that reads
+generations. It goes through `interface.text` at `REASONING` / `QUALITY`: the
+nightly pass's situation, where nobody is watching a cursor.
+
+### Asking for it
+
+`POST /observability/advice` — a POST because it costs a generation, like
+`/checks/run`, not because it changes anything. The console's findings section
+gains one control and it asks a question. Not scheduled: advice nobody asked
+for, generated nightly, is a queue that fills.
+
 ## What still cannot be reconstructed
 
 Stated plainly, because the spec asks for it.
