@@ -270,14 +270,37 @@ class ToolResult(BaseModel):
 
 
 class PersonalityProfile(BaseModel):
+    """The three persisted layers, flat, as `personality.toml` holds them.
+
+    Grouped in `PersonalityResponse.layers` rather than nested here, because a
+    `PUT` replaces the whole profile and nesting would make the body harder to
+    write by hand for no gain.
+    """
+
+    # -- identity ------------------------------------------------------------
     name: Annotated[str, Field(min_length=1, max_length=60)] = "Kai"
     role: Annotated[str, Field(min_length=1, max_length=200)] = (
         "a local-first personal assistant"
     )
+    purpose: Annotated[str, Field(default="", max_length=500)]
+    values: Annotated[list[str], Field(default_factory=list, max_length=8)]
+    relationship: Annotated[str, Field(default="", max_length=500)]
+
+    # -- character -----------------------------------------------------------
+    traits: Annotated[
+        dict[str, Annotated[float, Field(ge=0.0, le=1.0)]] | list[str],
+        Field(default_factory=dict, max_length=12),
+    ]
+    """A mapping of adjective to strength, or the bare list that shipped before
+    strengths existed - which still parses, at the default strength, so a
+    client written against v1.0 is not broken by this."""
+
+    # -- conduct -------------------------------------------------------------
     formality: Literal["casual", "neutral", "formal"] = "neutral"
     humour: Literal["none", "dry", "playful"] = "dry"
     verbosity: Literal["terse", "balanced", "detailed"] = "balanced"
-    traits: Annotated[list[str], Field(default_factory=list, max_length=12)]
+    proactivity: Literal["quiet", "responsive", "forthcoming"] = "responsive"
+    challenge: Literal["defer", "candid", "insistent"] = "candid"
     languages: Annotated[list[str], Field(default_factory=list, max_length=6)]
     custom_instructions: Annotated[str, Field(default="", max_length=4_000)]
 
@@ -287,6 +310,22 @@ class PersonalityResponse(BaseModel):
     system_prompt: str
     """What the model actually receives. Shown so the effect of a change is
     visible rather than guessed at."""
+    layers: dict[str, dict[str, object]] = {}
+    """The same fields, grouped as identity / character / conduct.
+
+    Served rather than merely documented, because `specs/phase-4.md` turns on
+    the four layers being distinct, and a distinction no caller can see is one
+    that quietly stops being true. `dynamic` is here too and is never in
+    `profile`: it is not persisted."""
+    changed_by: dict[str, str] = {}
+    """Who may change each layer. The contract the growth ladder is written
+    against, alongside the thing it constrains."""
+    acting_traits: list[str] = []
+    """The traits actually rendered into the prompt, as rendered.
+
+    A trait below the faint threshold is stored and served and does not act,
+    and the difference between "kept" and "acting" is invisible from `traits`
+    alone - which is exactly the shape of bug this project keeps finding."""
     path: str | None = None
 
 

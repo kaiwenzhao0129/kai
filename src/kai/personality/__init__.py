@@ -21,13 +21,22 @@ from kai.config import Config, PersonalityConfig
 from kai.errors import ConfigError
 from kai.logging import get_logger
 from kai.personality.models import (
+    CHALLENGE_GUIDANCE,
+    CHANGED_BY,
+    FAINT,
     FORMALITY_GUIDANCE,
     HUMOUR_GUIDANCE,
     INVARIANTS,
+    LAYER_OF,
+    PROACTIVITY_GUIDANCE,
     VERBOSITY_GUIDANCE,
+    Challenge,
     Formality,
     Humour,
+    Layer,
+    Proactivity,
     Profile,
+    Trait,
     Verbosity,
 )
 from kai.personality.mood import FRESH_FOR, Mood
@@ -37,8 +46,14 @@ __all__ = [
     "FRESH_FOR",
     "Personality",
     "Profile",
+    "Trait",
+    "Layer",
+    "LAYER_OF",
+    "CHANGED_BY",
+    "Challenge",
     "Formality",
     "Humour",
+    "Proactivity",
     "Verbosity",
     "NAME",
     "SPEC",
@@ -96,18 +111,29 @@ class Personality:
         default = Profile()
         try:
             return Profile(
+                # identity
                 name=str(raw.get("name", default.name)),
                 role=str(raw.get("role", default.role)),
+                purpose=str(raw.get("purpose", default.purpose)),
+                values=tuple(raw.get("values", default.values)),
+                relationship=str(raw.get("relationship", default.relationship)),
+                # character. `Profile.__post_init__` takes the mapping the file
+                # now writes, the list every caller wrote before strengths
+                # existed, or `Trait` objects - so an older file still parses
+                # and still renders the same.
+                traits=raw.get("traits", default.traits),
+                # conduct
                 formality=Formality(raw.get("formality", default.formality)),
                 humour=Humour(raw.get("humour", default.humour)),
                 verbosity=Verbosity(raw.get("verbosity", default.verbosity)),
-                traits=tuple(raw.get("traits", default.traits)),
+                proactivity=Proactivity(raw.get("proactivity", default.proactivity)),
+                challenge=Challenge(raw.get("challenge", default.challenge)),
                 languages=tuple(raw.get("languages", default.languages)),
                 custom_instructions=str(
                     raw.get("custom_instructions", default.custom_instructions)
                 ),
             )
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             raise ConfigError(f"invalid personality value: {exc}") from exc
 
     def save(self, path: Path | None = None) -> Path:
@@ -126,18 +152,35 @@ class Personality:
         lines = [
             "# Kai's personality. Edit freely; it is read at startup.",
             "",
+            "# Identity - who Kai is. Changed by a person editing it.",
             f"name = {_quote(profile.name)}",
             f"role = {_quote(profile.role)}",
+            f"purpose = {_quote(profile.purpose)}",
+            "values = [" + ", ".join(_quote(value) for value in profile.values) + "]",
+            f"relationship = {_quote(profile.relationship)}",
+            "",
+            "# Conduct - how Kai behaves. Changed freely.",
             f"formality = {_quote(profile.formality.value)}",
             f"humour = {_quote(profile.humour.value)}",
             f"verbosity = {_quote(profile.verbosity.value)}",
-            "traits = [" + ", ".join(_quote(trait) for trait in profile.traits) + "]",
+            f"proactivity = {_quote(profile.proactivity.value)}",
+            f"challenge = {_quote(profile.challenge.value)}",
             "languages = ["
             + ", ".join(_quote(language) for language in profile.languages)
             + "]",
             f"custom_instructions = {_quote(profile.custom_instructions)}",
             "",
+            # Last, and it has to be: a TOML table ends the top-level section,
+            # so any scalar written after this one would land inside `[traits]`
+            # and come back as a trait named `formality`.
+            "# Character - adjectives and how much of each, 0.0 to 1.0.",
+            f"# Below {FAINT} a trait is kept but does not reach the model.",
+            "[traits]",
         ]
+        lines.extend(
+            f"{_quote(trait.name)} = {trait.strength:g}" for trait in profile.traits
+        )
+        lines.append("")
         target.write_text("\n".join(lines), encoding="utf-8")
         self.path = target
         log.info("personality saved to %s", target)
@@ -146,16 +189,43 @@ class Personality:
     # -- rendering --------------------------------------------------------
 
     def system_prompt(self) -> str:
-        """The text placed in front of the model."""
+        """The text placed in front of the model.
+
+        Rendered layer by layer, in the order `Layer` declares: identity, then
+        character, then conduct. Not cosmetic - identity has to be read before
+        the traits that colour it, or "very blunt" arrives with nothing to be
+        blunt *about*.
+
+        Every layer here is stable, which is why the whole of this string sits
+        in `message[0]` and costs nothing after the first turn. Dynamic state
+        is the one layer that is not rendered here; it rides in the context
+        block. See `docs/personality.md`.
+        """
         profile = self.profile
+
+        # -- identity --------------------------------------------------------
         parts = [f"You are {profile.name}, {profile.role}."]
+        if profile.purpose.strip():
+            parts.append(profile.purpose.strip())
+        if profile.values:
+            parts.append("You hold to " + ", ".join(profile.values) + ".")
+        if profile.relationship.strip():
+            parts.append(profile.relationship.strip())
 
-        if profile.traits:
-            parts.append("You are " + ", ".join(profile.traits) + ".")
+        # -- character -------------------------------------------------------
+        # Only the traits above `FAINT`. A trait Kai has merely noticed is
+        # stored and served but does not act - the same bargain `confirmed_at`
+        # makes for preferences, for the same reason.
+        acting = [trait.rendered() for trait in profile.acting_traits()]
+        if acting:
+            parts.append("You are " + ", ".join(acting) + ".")
 
+        # -- conduct ---------------------------------------------------------
         parts.append(FORMALITY_GUIDANCE[profile.formality])
         parts.append(VERBOSITY_GUIDANCE[profile.verbosity])
         parts.append(HUMOUR_GUIDANCE[profile.humour])
+        parts.append(PROACTIVITY_GUIDANCE[profile.proactivity])
+        parts.append(CHALLENGE_GUIDANCE[profile.challenge])
 
         if profile.languages:
             parts.append("Answer in " + " or ".join(profile.languages) + ".")

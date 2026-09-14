@@ -31,7 +31,7 @@ reachable, holding nothing · **dark** = built, reaching nothing
 |---|---|---|---|---|---|---|
 | brain | 647 generations | — | — | — | — | live |
 | memory | 8 memories, 28 turns | **yes**, 899 chars | `recall_conversations` | 11 | distiller | live |
-| personality | 1 profile | **yes**, 513 chars | — | 2 | — | live, *static* |
+| personality | 1 profile, 4 layers | **yes**, ~900 chars | — | 2 | — | live, *structured* |
 | diary | 3 entries | no | `read_diary` | 5 | nightly | live |
 | tools | 8 registered | — | — | 2 | — | live |
 | orchestrator | 8 runs | when active | — | 6 | — | live |
@@ -91,6 +91,15 @@ connection.**
 > permanently redefine Kai", enforced rather than intended. The remaining rungs
 > (learned → core, and personality *tendencies* as structure rather than a
 > rendered string) are still ahead.
+>
+> **2026-09-13.** The second of those is done — Module 33. The four layers are
+> distinct in code (`LAYER_OF`), over HTTP (`GET /personality` → `layers`,
+> `changed_by`, `acting_traits`), and in the file. Identity gained `purpose`,
+> `values` and `relationship`; conduct gained `proactivity` and `challenge`,
+> which change what Kai *does* rather than how it sounds; and a trait is no
+> longer a string but a name with a **strength**, which is the thing the
+> learned → core ladder needs and could not have without this. Below 0.45 a
+> trait is kept, served, and does not act. Only the ladder itself is left.
 
 ### 2. Knowledge: ten endpoints, zero rows, and nothing that could ever write one
 

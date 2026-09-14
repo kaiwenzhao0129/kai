@@ -264,16 +264,43 @@ def _brain_answers_quickly(parts: dict[str, Any]) -> Outcome:
 
 def _personality_reaches_the_model(parts: dict[str, Any]) -> Outcome:
     """The prompt is assembled far from where it is used; this is the only
-    thing that notices when the two stop being connected."""
-    expected = "the configured personality name appears in the system prompt"
+    thing that notices when the two stop being connected.
+
+    It checks every persisted layer, not only the name. A profile has
+    identity, character and conduct fields that are each rendered by their own
+    branch, and a branch that stops firing leaves the others working - so a
+    check on one field would pass while two thirds of who Kai is went missing.
+    That is the shape of nine bugs in this repository so far.
+    """
+    expected = "every set personality layer appears in the system prompt"
     personality = parts.get("personality")
     if personality is None:
         return skipped(expected, "no personality configured")
     prompt = personality.system_prompt()
-    name = personality.profile.name
-    if name and name in prompt:
-        return passed(expected, f"{name!r} present in {len(prompt)} chars")
-    return failed(expected, f"{name!r} missing from the system prompt")
+    profile = personality.profile
+
+    missing: list[str] = []
+    if not profile.name or profile.name not in prompt:
+        missing.append(f"name {profile.name!r}")
+    if profile.purpose.strip() and profile.purpose.strip() not in prompt:
+        missing.append("purpose")
+    if profile.relationship.strip() and profile.relationship.strip() not in prompt:
+        missing.append("relationship")
+    missing.extend(f"value {v!r}" for v in profile.values if v not in prompt)
+    # Only the traits that are meant to act. One below the faint threshold is
+    # absent on purpose, and reporting it would make this check cry wolf.
+    missing.extend(
+        f"trait {t.name!r}" for t in profile.acting_traits() if t.name not in prompt
+    )
+
+    if missing:
+        return failed(expected, f"missing from the prompt: {', '.join(missing)}")
+    acting = len(profile.acting_traits())
+    return passed(
+        expected,
+        f"{profile.name!r}, {acting} of {len(profile.traits)} traits acting, "
+        f"{len(prompt)} chars",
+    )
 
 
 def _memory_recalls_what_it_stored(parts: dict[str, Any]) -> Outcome:

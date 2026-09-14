@@ -8,35 +8,104 @@ editing a text file — not a code change and a redeploy.
 ```toml
 # Kai's personality. Edit freely; it is read at startup.
 
+# Identity — who Kai is. Changed by a person editing it.
 name = "Kai"
 role = "a local-first personal assistant"
+purpose = ""                 # what Kai is for, in one sentence
+values = []                  # what Kai holds to when the answer is not obvious
+relationship = ""            # who Kai is to the person it is talking to
+
+# Conduct — how Kai behaves. Changed freely.
 formality = "neutral"        # casual | neutral | formal
 humour = "dry"               # none | dry | playful
 verbosity = "balanced"       # terse | balanced | detailed
-traits = ["direct", "candid about uncertainty"]
+proactivity = "responsive"   # quiet | responsive | forthcoming
+challenge = "candid"         # defer | candid | insistent
 languages = []               # empty = mirror whatever the user writes
 custom_instructions = ""
+
+# Character — adjectives and how much of each, 0.0 to 1.0.
+[traits]
+"direct" = 0.7
+"candid about uncertainty" = 0.7
 ```
 
 `traits` are **adjectives** — they render as "You are X, Y.", so a verb phrase
 there produces broken English.
 
-## Three layers, placed by how fast they change
+The `[traits]` table is written **last**, and has to be: a TOML table ends the
+top-level section, so a scalar after it comes back as a trait called
+`formality`, which parses happily and is wrong.
 
-`specs/phase-4.md` asks for personality to be *"more than instructions in a
-prompt"*, in three layers: stable core traits, behavioural tendencies, and
-dynamic state. The integration audit found only the first two, both rendered
-into a **513-character system prompt that is byte-identical on every turn** —
-while memory reached the same turn retrieved, ranked and different every time.
+## Traits have a strength
+
+```
+0.8 and up   rendered as "very blunt"
+0.7          rendered as "blunt" — the default, so nothing changed
+below 0.45   stored, served, and does not reach the model
+```
+
+A trait used to be a string, and a string can only be present or absent. The
+growth ladder in `specs/phase-4.md` §4 needs *repeated evidence* to move
+something gradually, and there was nowhere to put it.
+
+**Below the faint threshold a trait is kept, not dropped.** Same bargain
+`confirmed_at` makes for preferences, and for the same reason: something Kai
+noticed once is not yet part of who Kai is, and rendering it as though it were
+is how a single conversation redefines a character. The strength stays so it
+can climb.
+
+The default is 0.7 for one reason — a `traits = ["blunt"]` written before
+strengths existed must render the prompt it rendered then. A test asserts the
+two prompts are *equal*, not similar.
+
+Traits render in the order they were written. Sorting by strength would rewrite
+the sentence every time a number moved.
+
+## Two fields that change what Kai does
+
+`formality`, `humour` and `verbosity` change how Kai **sounds**.
+
+| field | values | what it decides |
+|---|---|---|
+| `proactivity` | `quiet` · `responsive` · `forthcoming` | whether Kai volunteers anything nobody asked for |
+| `challenge` | `defer` · `candid` · `insistent` | when Kai pushes back, and when it lets something go |
+
+`specs/phase-4.md` names the second one directly — *"when it should challenge
+Kaiwen, and when it should be quiet"* — and it is the clearest case of a
+personality field that changes what Kai **does** rather than how it sounds.
+
+Both default to the middle value, worded to describe what Kai already did, so
+this was not a behaviour change nobody asked for.
+
+## Four layers, placed by how fast they change
+
+`specs/phase-4.md` asks for identity, core personality, behavioural preferences
+and dynamic state to be distinct things rather than one rendered string,
+because *"keeping them apart is what makes the rest of this plan buildable"*.
 
 The layers are separated by **volatility**, because that is what decides where
 they can physically go:
 
-| layer | example | where | why |
+| layer | fields | where | changed by |
 |---|---|---|---|
-| core | name, role, traits, invariants | system prompt, `message[0]` | stable, so it stays in the KV cache |
-| tendencies | formality, verbosity, humour | system prompt | also stable |
-| **dynamic state** | the current mood | **context block** | changes *within* a conversation |
+| `identity` | name, role, purpose, values, relationship | system prompt, `message[0]` | a person editing it, and nothing else |
+| `character` | traits, with strengths | system prompt | a preference confirmed often enough to be promoted |
+| `conduct` | formality, humour, verbosity, proactivity, challenge, languages | system prompt | a person, or a confirmed preference, at any time |
+| **`dynamic`** | the current mood | **context block** | the turn that just happened; never written to disk |
+
+`LAYER_OF` is that table in code, and a test asserts it covers every field on
+`Profile` — so a field added without a layer is a failure rather than a field
+that quietly belongs to nothing. `CHANGED_BY` is the right-hand column, and it
+is the contract the growth ladder will be written against.
+
+**`Profile` stays flat.** Nesting would have read better and would have broken
+`personality.profile.name` — five call sites and a self-check, on a system that
+is running and answering. The layering has exactly two jobs: decide render
+order, and decide what may change a field. Both work on a map.
+
+`dynamic` is the layer with **no field on the profile**, and that is the point:
+nothing about a feeling is written to disk.
 
 `Brain.build_messages` reuses the cached prompt prefix only while it is
 unchanged, so anything varying per turn placed in front of the history costs a
@@ -97,10 +166,32 @@ actually receives:
 
 ```json
 {
-  "profile": {"name": "Kai", "verbosity": "terse", ...},
-  "system_prompt": "You are Kai, a local-first personal assistant.\n\n…"
+  "profile": {"name": "Kai", "traits": {"direct": 0.7, "wry": 0.2}, ...},
+  "system_prompt": "You are Kai, a local-first personal assistant.\n\n…",
+  "layers": {
+    "identity": {"name": "Kai", "purpose": "", ...},
+    "character": {"traits": {"direct": 0.7, "wry": 0.2}},
+    "conduct": {"challenge": "candid", ...},
+    "dynamic": {"mood": "relaxed"}
+  },
+  "changed_by": {"identity": "a person editing it, and nothing else", ...},
+  "acting_traits": ["direct"]
 }
 ```
+
+Three of those are new, and each answers a question the profile alone cannot:
+
+- **`layers`** — a distinction no caller can see is one that quietly stops
+  being true. `dynamic` appears here and nowhere in `profile`, which is the
+  honest rendering of a layer that is never persisted.
+- **`changed_by`** — the contract the growth ladder is written against, served
+  beside the thing it constrains.
+- **`acting_traits`** — the traits actually rendered, as rendered. `"wry": 0.2`
+  is in `traits` and is not in the prompt, and nothing in `traits` says so.
+
+That last one exists because this repository has found **nine** instances of
+*built, tested, documented, and wired to fewer places than the claim implied* —
+most recently `confirmed_at`, which gated every reply and did not cross the API.
 
 `PUT /personality` replaces the whole profile, writes it to disk, and takes
 effect on the next message — no restart. A whole-object replace rather than a
@@ -173,7 +264,13 @@ while trying to make Kai friendlier.
 - **One profile.** No per-context personas — no "terse at work, chatty at
   home".
 - **Nothing learns the profile.** Kai does not notice you always ask for
-  shorter answers and adjust; you edit the file. Memory is the closer
-  mechanism.
+  shorter answers and adjust; you edit the file, or confirm a preference.
+  A trait now has a *strength* for exactly this reason — there is somewhere
+  for repeated evidence to go — but nothing yet writes to it. That is the
+  learned → core ladder, `specs/phase-4.md` §4, and it needs a confidence
+  score that does not exist.
+- **`CHANGED_BY` is stated, not enforced.** It says a person alone may change
+  identity. Nothing today tries to, so there is nothing to stop; it is the
+  contract the ladder will be built against rather than a guard that fires.
 - **No preview.** `GET /personality` shows the prompt, but there is no way to
   try a change against a sample question before saving it.
