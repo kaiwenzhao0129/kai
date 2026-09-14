@@ -192,6 +192,12 @@ Without markers there is no mood to carry, and this is inert. That switch used
 to buy only a face on a device nobody was looking at; it now also buys Kai a
 thread of its own state between turns.
 
+**On since 2026-09-14.** Verified against the live device bus: good news
+produced `relaxed`, a report of lost work cleared it, and no marker reached a
+client. Turning it on is also what exposed the ordering fault in
+[companion.md](companion.md) — a thing that had been true since the marker
+existed and was invisible until something rendered it.
+
 ## Seeing the effect
 
 `GET /personality` returns the profile **and the rendered system prompt**,
