@@ -145,6 +145,13 @@ notification bridge that would feed it is not installed on this host.
 
 This is the one *dark* subsystem where the darkness is the correct default.
 
+> **`/health` was wrong about this, and 2026-09-12 proved it.** The audit
+> called the green light "a judgement, not a bug" — health is component
+> liveness, deliberately cheap. Then the eGPU dropped off the bus and `/health`
+> said `ok` through thirty hours of total outage while the checks failed every
+> thirty minutes. It now reports failing checks too, from one indexed read, and
+> still contacts no model.
+
 ### 7. Two schedulers, and one action in both
 
 Autonomous work runs two ways:

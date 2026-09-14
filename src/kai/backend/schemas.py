@@ -158,7 +158,29 @@ class HealthResponse(BaseModel):
 
     version: str
     failing: list[str] = []
-    """Which components are not working. Empty when `status` is `ok`."""
+    """Which runtime components are not working - the background threads,
+    mostly, which can die without anybody finding out."""
+
+    checks_failing: list[str] = []
+    """Which behavioural checks last came back failing.
+
+    A separate list because it answers a separate question. A component can be
+    perfectly alive with nothing to run against: during the eGPU outage of
+    2026-09-12 every thread was healthy and Kai could not answer anything for
+    thirty hours, while this endpoint said `ok` throughout. Both lists feed
+    `status`, so a supervisor watching only that flips either way."""
+
+    failing_since: datetime | None = None
+    """When the oldest current failure started.
+
+    The datum that turns a red light into a diagnosis: something is wrong says
+    little, and *wrong since yesterday morning* says the reboot did it."""
+
+    stale: str | None = None
+    """Set when the self-checks have themselves stopped running.
+
+    A check that has not run is not a check that passed, and frozen results
+    would report yesterday's health forever - so the watcher is watched."""
 
 
 class MemoryRecord(BaseModel):

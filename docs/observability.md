@@ -124,6 +124,51 @@ ignore red.
 A check that raises is a FAIL, not an exception. The suite exists to report on a
 system that may be broken, so it has to survive one.
 
+## `/health` knows what the checks know
+
+Two questions, and they are different: are the runtime's components alive, and
+does the assembled thing still behave. `/health` used to answer only the first,
+on the reasoning that the second costs a generation and belongs here.
+
+**An incident proved that wrong.** On 2026-09-12 the eGPU dropped off the USB4
+bus, Ollama exited, and Kai could not answer anything for thirty hours.
+`brain-answers` failed every thirty minutes throughout and ntfy delivered every
+one. `/health` returned `ok` the entire time, because no *component* had died —
+every background thread was running perfectly, with nothing to run against.
+
+`HealthResponse` already had the argument written down: *"A green light wired
+to nothing is worse than no light, because it is believed."*
+
+So it now reports both, in separate fields because they answer separate
+questions, and both feed `status`:
+
+```json
+{
+  "status": "degraded",
+  "failing": [],
+  "checks_failing": ["brain-answers", "node-present"],
+  "failing_since": "2026-09-12T10:31:07-07:00",
+  "stale": null
+}
+```
+
+It stays cheap and still contacts no model: `latest_checks` is one indexed
+query over results already on disk. And it never raises — a health check that
+500s because its own store is unavailable has answered the question in the
+least useful way possible.
+
+### Watching the watcher
+
+`stale` is set when the self-checks have themselves stopped running. A check
+that has not run is not a check that passed, and frozen results would report
+yesterday's health forever.
+
+Three times the interval, so an ordinary restart does not trip it. Having
+*never* run is not stale — a fresh install legitimately has no results, and
+reporting that as broken is how a red light gets ignored. `KAI_SELF_CHECK_MINUTES=0`
+disables the alarm with the suite, because complaining that a thing you
+switched off is not running is noise.
+
 **A check has to be able to fail.** `writes-need-confirmation` could not, for a
 while. It called a write tool with no arguments and treated any exception as
 proof, reasoning that a refusal is a refusal — but a call with no arguments is
