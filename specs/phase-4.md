@@ -236,6 +236,22 @@ LLM, the character model, the renderer and the animation system each be
 replaced without rebuilding Kai's brain — so it is worth designing slowly and
 is the first thing to get right in this half of the plan.
 
+> **Built 2026-09-14 — [Module 35](35-companion-controller.md).** The line is
+> drawn and `kai/companion/` is a pure function that imports nothing from the
+> backend, with a test asserting it — because the way this boundary dies is
+> somebody importing the device bus "just to read the current state".
+>
+> Three of the five fields above are built: `emotion`, a new `expression` that
+> is *not* the same thing, and `attention` as a **place** rather than radians.
+> `action` and `destination` are not, and deliberately: nothing walks anywhere
+> yet, and an enum with no producer and no consumer is this project's
+> characteristic defect. They arrive with the thing that moves.
+>
+> The composition that justified the module: neutral-while-thinking must not
+> look identical to neutral-while-idle, and neither end can decide that —
+> `lookUp` is a blendshape the brain has never heard of, and "is thinking" is a
+> state the renderer is not told the meaning of.
+
 ## 8 — 3D Kai
 
 ```
@@ -356,8 +372,8 @@ Both are growth. They are different systems and must stay so.
 | **1** | Finish the v1 seams | HTTPS, stalled sessions, mood, backups |
 | ~~**2**~~ | ~~Personality as structured state~~ | **done** — Module 33, 2026-09-13 |
 | ~~**3**~~ | ~~Personality growth~~ | **done** — Module 34, 2026-09-13 |
-| **4** | Companion controller API | how the brain talks to embodiment — **now the target** |
-| **5** | 3D Kai | character, rig, expressions, animation |
+| ~~**4**~~ | ~~Companion controller API~~ | **done** — Module 35, 2026-09-14 |
+| **5** | 3D Kai | character, rig, expressions, animation — **now the target** |
 | **6** | Desktop presence | Kai living on the computer |
 | **7** | Virtual world | multi-monitor movement, Kai's house |
 | **8** | Voice, lip sync, expression | making the character feel alive |

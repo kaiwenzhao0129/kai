@@ -128,10 +128,24 @@ const activity = document.getElementById("activity");
 const emotion  = document.getElementById("emotion");
 const pupil    = document.getElementById("pupil");
 const fields   = {
+  expression: document.getElementById("expression"),
+  attention: document.getElementById("attention"),
   yaw: document.getElementById("yaw"),
   pitch: document.getElementById("pitch"),
   revision: document.getElementById("revision"),
   link: document.getElementById("link"),
+};
+
+// What the named attention means, for a person reading the page. A renderer
+// uses the word; this is the only place it is turned into English, and it is
+// deliberately not in the controller - "looking at you" is a caption, not a
+// pose.
+const LOOKING = {
+  ahead: "straight ahead",
+  user: "at you",
+  screen: "at what it is working on",
+  self: "inward, at its own business",
+  away: "away",
 };
 
 // Half a turn maps to the edge of the box. Gaze is radians and small in
@@ -144,7 +158,12 @@ function draw(state) {
   activity.textContent = state.activity;
   activity.dataset.a = state.activity;
   delete activity.dataset.dead;
+  // Two lines because they are two facts. An emotion that stays `happy`
+  // while the expression moves from `happy` to `lookUp` is the whole reason
+  // the controller exists, and one merged line would hide it.
   emotion.textContent = "feeling " + state.emotion;
+  fields.expression.textContent = state.expression;
+  fields.attention.textContent = LOOKING[state.attention] || state.attention;
   fields.yaw.textContent = state.gaze.yaw.toFixed(3);
   fields.pitch.textContent = state.gaze.pitch.toFixed(3);
   fields.revision.textContent = state.revision;
@@ -193,6 +212,8 @@ def render() -> str:
 
   <div id="gazebox"><div id="pupil"></div></div>
 
+  <div class="field"><span>expression</span><span id="expression">&mdash;</span></div>
+  <div class="field"><span>looking</span><span id="attention">&mdash;</span></div>
   <div class="field"><span>yaw</span><span id="yaw">0.000</span></div>
   <div class="field"><span>pitch</span><span id="pitch">0.000</span></div>
   <div class="field"><span>revision</span><span id="revision">0</span></div>

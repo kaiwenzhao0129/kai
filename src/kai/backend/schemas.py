@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from kai.router.models import Priority, TaskKind
 
@@ -456,6 +456,18 @@ class DeviceStateResponse(BaseModel):
 
     activity: str
     emotion: str
+    expression: str = "neutral"
+    """What the face is doing this instant, as a VRM expression preset.
+
+    Derived from the emotion and the activity, never posted. An emotion changes
+    slowly; an expression changes with what Kai is busy with, and a renderer
+    given only the first cannot tell neutral-while-idle from
+    neutral-while-thinking."""
+
+    attention: str = "ahead"
+    """Where Kai is looking, named. `gaze` is the same thing in radians, and
+    both are carried because they are for different readers."""
+
     gaze: Gaze
     revision: int
     """Bumped on every accepted change, so a client that reconnects can tell
@@ -469,12 +481,30 @@ class DeviceUpdate(BaseModel):
     reports gaze and knows nothing about emotion, the voice loop reports that it
     started listening and knows nothing about gaze. `None` means "leave this
     alone" rather than "clear it" - there is no such thing as looking nowhere.
+
+    Extra fields are **refused** rather than ignored. `expression` is the one
+    that will be tried, because it is in every response and looks writable, and
+    silently dropping it would leave a caller believing it had set a face it had
+    not - which is how two components end up disagreeing about one device, the
+    failure this whole bus exists to prevent.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     activity: str | None = None
     emotion: str | None = None
+    attention: str | None = None
+    """Where to look, named. Sets the gaze through the controller, so a caller
+    says "the user" rather than writing a renderer's radians.
+
+    There is no `expression` here on purpose: it is derived, and a writer that
+    could set it directly would be a second opinion about the same face."""
+
     yaw: Annotated[float | None, Field(default=None, ge=-3.15, le=3.15)]
     pitch: Annotated[float | None, Field(default=None, ge=-3.15, le=3.15)]
+    """Raw angles, still writable and still winning over `attention` in the
+    same request. A tracker is reporting a measurement; the controller is
+    reasoning about where something probably is."""
 
 
 class StartRunRequest(BaseModel):
