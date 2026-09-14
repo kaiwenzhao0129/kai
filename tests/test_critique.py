@@ -348,16 +348,27 @@ def test_the_console_shows_findings(client) -> None:
     assert "62 failures" not in page  # the numbers are this run's, not a fixture's
 
 
-def test_the_console_offers_no_button(client) -> None:
+def test_the_console_offers_nothing_that_acts_on_a_finding(client) -> None:
     """`phase-4.md` §14 ends "it generates findings, it changes nothing". An
-    Approve next to one of these would be the first step of what §16 forbids."""
+    Approve next to one of these would be the first step of what §16 forbids.
+
+    This asserted *no button at all* until the upgrade advisor arrived, and the
+    assertion was right for as long as nothing else could be offered. Asking
+    Kai what it would suggest is not acting on a finding - §16 puts advice at
+    "recommend -> explain" and stops it before "approve" - so the test now says
+    what it always meant: exactly one control, and it asks a question.
+    """
     recorded(client, "brain", Verdict.FAIL, 40)
     recorded(client, "brain", Verdict.PASS, 60)
     page = client.get("/console", headers={"Accept": "text/html"}).text
     section = page[page.index("What Kai has noticed about itself") :]
     section = section[: section.index("<footer")] if "<footer" in section else section
-    assert "<button" not in section
+
     assert "<form" not in section
+    assert section.count("<button") == 1
+    assert 'id="show-advice"' in section
+    for acting in ("approve", "apply", "dismiss", "fix it", "accept", "ignore"):
+        assert acting not in section.lower(), acting
 
 
 def test_the_console_says_so_when_nothing_stands_out(client) -> None:

@@ -365,6 +365,26 @@ Then Kai can say *"I noticed something"*:
 > *"Vision is disabled because of VRAM pressure. I recommend routing vision
 > inference to another node."*
 
+> **Built 2026-09-14 — [Module 37](37-upgrade-advisor.md).** `analyse ->
+> recommend -> explain`, stopping dead at *ask Kaiwen*: a recommendation carries
+> no id, no token and no endpoint, and a test asserts the field set so adding
+> one has to be deliberate.
+>
+> **The example above cannot be produced, and is not faked.** Nothing records
+> VRAM capacity - a node reports its models, and a model's size is how big it
+> is rather than how much room there is. So the briefing tells the model what it
+> does not know: *"Never state a capacity, a speed or a price."* Making the
+> sentence producible means recording capacity per node, which is a change to
+> what is collected rather than to what is read - the same shape as the
+> call-kind gap that keeps latency drift out of §14.
+>
+> Three rules hold it down: every recommendation cites a finding, no finding
+> means no model call at all, and anything that does not map back to a finding
+> is dropped rather than repaired. The first version called `brain.ask` and an
+> existing guard caught it - an unrouted call is not recorded as a generation,
+> which would have made the advisor's own calls invisible to the critique that
+> reads them.
+
 ## 16 — The safety loop, which is not optional
 
 ```
@@ -406,7 +426,7 @@ Both are growth. They are different systems and must stay so.
 | **9** | Vision and perception | via routing, not via VRAM force |
 | **10** | Autonomous companion behaviour | proactive interaction |
 | ~~**11**~~ | ~~Self-critique~~ | **done** — Module 36, 2026-09-14 |
-| **12** | Upgrade advisor | recommending technical improvement — the natural next step |
+| ~~**12**~~ | ~~Upgrade advisor~~ | **done** — Module 37, 2026-09-14 |
 | **13** | Controlled self-improvement | approved changes, tested and deployed |
 
 ## The central goal

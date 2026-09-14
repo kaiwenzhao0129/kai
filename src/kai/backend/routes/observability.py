@@ -14,6 +14,7 @@ from kai.backend.deps import (
     BrainDep,
     ConfigDep,
     GovernorDep,
+    InterfaceDep,
     MemoryDep,
     NodesDep,
     PersonalityDep,
@@ -29,9 +30,12 @@ from kai.backend.schemas import (
     DashboardNode,
     GenerationRecord,
     ModelUsage,
+    Recommendation,
     TraceView,
 )
+from kai.observability.advisor import Inventory, advise
 from kai.orchestrator import RunStatus
+from kai.router import Priority, TaskKind
 
 router = APIRouter(prefix="/observability", tags=["observability"])
 
@@ -132,6 +136,61 @@ def critique(recorder: RecorderDep) -> list[CritiqueFinding]:
     stored, because a stored finding describes a window that has since moved.
     """
     return [CritiqueFinding(**f.as_dict()) for f in recorder.critique()]
+
+
+@router.post(
+    "/advice",
+    response_model=list[Recommendation],
+    summary="What Kai would suggest, given what it has noticed",
+)
+def advice(
+    recorder: RecorderDep,
+    interface: InterfaceDep,
+    brain: BrainDep,
+    nodes: NodesDep,
+    tools: ToolsDep,
+    config: ConfigDep,
+) -> list[Recommendation]:
+    """`specs/phase-4.md` §15, and it stops at "ask Kaiwen".
+
+    A `POST` because it costs a generation, like `/checks/run` - not because it
+    changes anything. Nothing here writes, and the response carries no id to
+    approve: §16 forbids "Kai thinks something is better -> Kai changes itself",
+    and the way that stays forbidden is that there is nothing to press.
+
+    Returns an empty list, without calling the model, when `/critique` found
+    nothing. A model asked to find improvements in a system with no measured
+    problems will find some, and they will be invented.
+    """
+    known = nodes.list()
+    inventory = Inventory(
+        model=brain.model,
+        provider=brain.provider,
+        nodes=tuple(
+            f"{n.name} ({'reachable' if n.present else 'not answering'})" for n in known
+        ),
+        # Reported by the nodes themselves, deduplicated. A model somebody
+        # believes is installed and a model a node listed are different claims.
+        models=tuple(sorted({m.name for n in known for m in n.models})),
+        tools_enabled=tools.enabled,
+        vision_model=config.vision.model,
+    )
+    found = recorder.critique()
+
+    # Through the interface, not `brain.ask`. `test_no_new_unrouted_caller_
+    # appears` caught the first version of this line and was right to: an
+    # unrouted call is not recorded as a generation, which would have made the
+    # advisor's own model calls invisible to the critique that reads them.
+    #
+    # `REASONING` and `QUALITY` because this is the nightly pass's situation -
+    # nobody is watching a cursor, and reasoning about your own machine is
+    # exactly what the slower, stronger model is for.
+    def advisor(prompt: str) -> str:
+        return interface.text(
+            prompt, kind=TaskKind.REASONING, priority=Priority.QUALITY
+        )
+
+    return [Recommendation(**r.as_dict()) for r in advise(found, inventory, advisor)]
 
 
 @router.post("/checks/run", response_model=list[CheckOutcome], summary="Evaluate now")

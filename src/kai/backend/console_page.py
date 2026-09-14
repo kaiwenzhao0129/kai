@@ -340,9 +340,57 @@ function candidateItem(row) {
   return item;
 }
 
+// What Kai would suggest about what it noticed. A POST because it costs a
+// generation, not because it changes anything - there is nothing in the reply
+// to approve, and that is `specs/phase-4.md` §16 rather than an omission.
+async function showAdvice() {
+  const said = document.getElementById('advice-said');
+  const list = document.getElementById('advice-list');
+  const button = document.getElementById('show-advice');
+  const t = token();
+  if (!t) { said.textContent = ' paste your token first'; return; }
+  button.disabled = true;
+  said.textContent = ' thinking, this takes a few seconds...';
+  let rows;
+  try {
+    const response = await fetch('/observability/advice', {
+      method: 'POST', headers: {'authorization': 'Bearer ' + t},
+    });
+    if (!response.ok) {
+      said.textContent = response.status === 401
+        ? ' that token was not accepted' : ` failed (${response.status})`;
+      button.disabled = false;
+      return;
+    }
+    rows = await response.json();
+  } catch (error) {
+    said.textContent = ' ' + error;
+    button.disabled = false;
+    return;
+  }
+  button.hidden = true;
+  said.textContent = rows.length ? '' : ' nothing to suggest';
+  list.replaceChildren();
+  rows.forEach((row) => {
+    const item = document.createElement('div');
+    item.className = 'item';
+    const text = document.createElement('p');
+    text.textContent = row.recommendation;
+    const why = document.createElement('span');
+    why.className = 'when';
+    // The measurement travels with the advice. A recommendation on its own is
+    // an opinion; this one is meant to be arguable.
+    why.textContent = ' \u00b7 because ' + row.because;
+    text.appendChild(why);
+    item.appendChild(text);
+    list.appendChild(item);
+  });
+}
+
 document.addEventListener('click', (event) => {
   if (event.target.id === 'show-noticed') showNoticed();
   if (event.target.id === 'show-candidates') showCandidates();
+  if (event.target.id === 'show-advice') showAdvice();
 });
 
 document.addEventListener('change', (event) => {
@@ -546,6 +594,15 @@ def _critique(findings: list[Any]) -> str:
         "so a light that is green now can still appear here. Nothing acts on "
         "these.</p>"
         f"{items}</div>"
+        # Not rendered with the findings, because asking costs a generation and
+        # this page renders on every load. `specs/phase-4.md` §16 puts advice at
+        # "recommend -> explain" and stops before "approve", so this button asks
+        # for an opinion and there is still nothing anywhere that applies one.
+        '<div class="noticed"><p class="summary">Kai can suggest what to '
+        "consider about these. It takes a few seconds and changes nothing.</p>"
+        '<button class="go" id="show-advice">Ask for advice</button>'
+        '<span class="said" id="advice-said"></span>'
+        '<div id="advice-list"></div></div>'
     )
 
 

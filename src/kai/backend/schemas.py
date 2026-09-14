@@ -327,6 +327,21 @@ class CritiqueFinding(BaseModel):
     person has to trust."""
 
 
+class Recommendation(BaseModel):
+    """One thing Kai would suggest considering, and the measurement behind it.
+
+    `specs/phase-4.md` §16 puts this at `recommend -> explain` and stops it
+    there: there is no approve, no apply, and no id to act on. It is prose for a
+    person, and `because` travels with it so the advice can never be read
+    without the measurement that produced it.
+    """
+
+    concern: str
+    subject: str
+    recommendation: str
+    because: str
+
+
 class PersonalityProfile(BaseModel):
     """The three persisted layers, flat, as `personality.toml` holds them.
 
