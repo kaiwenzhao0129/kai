@@ -1,403 +1,378 @@
 # Phase 4 — The Companion
 
-> The master plan for what comes after the web UI, from the owner's post-UI
-> document (2026-09-09). Individual module specs are written when each module
+> The master plan for what comes after v1.0.0, from the owner's post-v1
+> document (2026-09-13). Individual module specs are written when each module
 > is started, in the workflow [`README.md`](README.md) describes; this file
 > exists so the sequence and its reasoning survive between sessions, exactly as
 > [`phase-3.md`](phase-3.md) does for Modules 22-31.
 
-## The change of question, again
+## Revised 2026-09-13, and the revision is the point
 
-Phase 3 asked whether the subsystems could work together to produce an actual
-Kai experience. They can: Modules 0-32 are built, and `/chat` is a surface a
-person uses from a phone.
+This document said, four days ago, that Kai had *"a bunch of modules that need
+to be integrated"*. [`docs/integration.md`](../docs/integration.md) went and
+measured that against the running system, and the description no longer fits.
 
-Phase 4 asks something harder.
+> **Kai v1.0.0 has an integrated operating system. What it does not yet have is
+> a fully developed character and embodiment on top of it.**
 
-> **The web console can talk to the AI, but Kai still behaves too much like a
-> conventional LLM chatbot.**
+The hard integration work is done. Thirteen subsystems hold real data and
+participate; the three that were dark are dark for reasons, not by oversight.
+So the next phase is not another integration pass and certainly not another
+module-building phase. It is:
 
-There is a distinction this phase turns on, and it is the same one that has
-produced nearly every real defect found this week:
+```
+Integration → Character → Growth → Embodiment → Autonomy → Self-improvement
+```
 
-- having the modules **built**, and
-- having those modules **integrated into Kai's continuous personality,
-  decision-making and behaviour**.
+That is a better position to be in than the one this file described on Tuesday,
+and the change came from measurement rather than from planning harder.
 
-So the next phase is not more modules. It is turning the modules that exist
-into one coherent companion.
+## Where v1.0.0 actually stands
 
-## The goal, stated plainly
-
-Kai should feel less like *"a website where I talk to an AI"* and more like
-*"an AI companion that lives alongside me"* — one that knows who it is,
-understands who Kaiwen is, perceives its environment, holds a consistent
-personality, expresses emotion, remembers, develops over time, and can help
-manage and improve its own system.
-
-**A persistent character, not a prompt wrapped around an LLM.**
-
-## A note on the numbering
-
-The source document numbers its own stages Phase 1-16. This repository already
-uses "Phase 3" to mean Modules 22-31, so those stage numbers are kept as
-*section* headings below rather than promoted to repository phases. When a
-stage becomes real work it gets a module number and a spec, like everything
-else.
-
-## The architectural principle, and the thing not to get wrong
-
-**Do not read "AI brain" and "visual companion" as two independent systems.**
-They are strongly integrated, and separated only into layers with clean
-interfaces.
-
-| Layer | Owns |
+| | |
 |---|---|
-| **Brain** | reasoning, decisions, understanding the user, context, memory retrieval, personality, identity, emotion, planning, agent actions, vision *interpretation* — deciding what Kai wants to do |
-| **Companion** | rendering, animation, facial expression, body language, movement, positioning, desktop presence, lip-sync, effects — how that intention is expressed |
+| 33 modules, 0&ndash;32 | built |
+| 121 merged pull requests | 1,459 tests, 0 failing |
+| 28,000 lines of Python | 27 documents, 37 specs |
+| `qwen3:14b` on the RTX 3080 | 65&ndash;115 tok/s, 10.2 of 12 GB |
+| memory, personality, mood, diary | live |
+| knowledge graph | live, and now has a writer |
+| router, orchestrator, agent loop, context | connected |
+| voice | works; blocked on HTTPS for a browser microphone |
+| vision | exists, disabled &mdash; a VRAM decision |
+| multi-device, reliability, console | live |
+| self-improvement infrastructure | exists, currently blocked by stalled sessions |
 
-> **The brain decides WHAT. The companion decides HOW it is expressed.**
+## 1 — Finish the remaining v1 seams
 
-The brain decides *"I'm pleased Kaiwen finished the project."* The companion
-turns that into a smile, brighter eyes, a voice tone, perhaps walking toward
-the screen Kaiwen is using.
+Before any major new functionality. Four things, and the ordering matters
+because the third and fourth affect what it is safe to build next.
 
-It runs both ways. A camera sees something, the vision system interprets it,
-the brain receives a perception and decides what it means, and the companion
-reacts. **Architecturally separate, functionally integrated.**
+1. **HTTPS on the tailnet.** Unlocks browser microphone access and therefore
+   makes the voice interface usable at all. *Blocked on the Tailscale admin
+   console — `CertDomains: None`.*
+2. **The stalled task sessions.** Orphaned runs hold the concurrency cap, and
+   the self-improvement loop is one of the things being blocked. **Fix this
+   before building more automation** — there is no sense adding to a queue that
+   cannot drain. *Blocked on the /tasks UI.*
+3. **Enable the mood layer.** `KAI_BACKEND_MOOD`. The system exists and is
+   dormant; turn it on and verify the actual effect on behaviour.
+4. **Off-machine backups.** Both disks are in the same machine. Infrastructure
+   protection rather than an AI feature, and it should be done *before* Kai
+   becomes more autonomous. *Needs a destination.*
 
-## The stages
+## 2 — Structured personality
 
-### 1 — Finish and stabilise the UI ← *we are here*
+The biggest missing piece, and the first major post-v1 feature.
 
-The web console is the development and control interface while the deeper
-companion system is built. Finish it; do not prematurely replace it.
+Personality today is a rendered string plus a mood. That works and it is not
+enough. **Extend the existing system; do not replace it.**
 
-Chat, agent controls, conversation history, status, error handling, module
-communication, configuration, debugging, API stability, clean frontend/backend
-separation.
+### Identity ≠ Personality ≠ Mood
 
-### 2 — Identity integration
+They interact and they are not the same thing, and keeping them apart is what
+makes the rest of this plan buildable.
 
-Audit what exists before rebuilding. Answer *who is Kai?* once, canonically:
-name, purpose, values, personality foundation, the relationship with Kaiwen,
-communication style, temperament, boundaries, preferences, goals, principles,
-self-concept — what Kai believes it is and what it wants to become.
+**Core identity** — name, purpose, self-concept, core values, the relationship
+with Kaiwen, fundamental behavioural principles, long-term goals.
 
-Persistent. Kai must not reinvent its personality every conversation, and the
-identity should reach the model **through the architecture** rather than as one
-enormous static prompt.
+**Core personality** — traits that change very slowly: curiosity, humour,
+patience, confidence, empathy, seriousness, playfulness, independence.
 
-### 3 — Personality system
+**Behavioural preferences** — how Kai tends to behave: communication style, how
+proactive it is, how it explains things, how it handles mistakes, how it
+approaches problems, **when it should challenge Kaiwen, and when it should be
+quiet**.
 
-Personality is more than instructions in a prompt. Three layers, kept apart:
+**Dynamic state** — mood, energy, focus, excitement, frustration, curiosity,
+attention.
 
-- **Core personality** — stable. Curious, playful, calm, caring, analytical,
-  independent, honest.
-- **Behavioural tendencies** — how Kai normally acts. How it explains, how it
-  reacts to mistakes, how proactive it is, how it jokes, how it shows concern.
-- **Dynamic state** — mood, energy, excitement, focus, frustration, curiosity.
+> *Already built:* the dynamic layer (`personality/mood.py`) and one slice of
+> behavioural preferences (confirmed preferences reaching every turn). Identity
+> and core personality are still the rendered string.
 
-Recognisable, and still alive.
+### Where each layer can live
 
-### 4 — Personality growth
+Decided by volatility, because that is what the KV cache dictates: stable
+identity belongs in `message[0]`, anything that changes belongs in the context
+block. See [`docs/personality.md`](../docs/personality.md).
 
-Its own subsystem, and **not** random drift. The core stays stable while the
-personality develops through experience, the way a long relationship does.
+## 3 — Personality should act, not merely be described
 
-Kai can learn Kaiwen's preferences, communication style, humour, working
-habits, what Kaiwen dislikes and appreciates. A ladder, with the rungs kept
-distinct:
+The fundamental goal, and the distinction the whole phase turns on.
 
-```
-observed behaviour → learned preference → confirmed preference → core personality
-```
+Not *"here is Kai's personality prompt, follow these rules"* but **Kai has an
+internal representation of who Kai is, and that representation influences
+decisions** — word choice, tone, initiative, reactions, emotional expression,
+decision-making, interaction style.
 
-**No single conversation may permanently redefine Kai.** Major changes need
-approval. The goal is continuity *plus* development — the same Kai, grown.
+The model still generates the response. The Kai state becomes part of the
+context that informs it. That is the difference between **role-playing a
+character** and **consistently behaving as that character**.
 
-### 5 — Memory + personality + emotion, connected
+## 4 — Personality growth
 
-The modules stop existing independently and start being used together:
-
-```
-memory → personality → relationship → emotional context
-emotion → behaviour
-identity → decision-making
-vision → perception → reasoning
-interaction → memory → future behaviour
-```
-
-The worked example from the brief: Kaiwen once said he dislikes unnecessary
-automatic changes. Later Kai finds a possible optimisation and says *"I found
-something, but I won't change it automatically. Here's why I think it's
-useful."* That is the difference between an agent and a personalised one.
-
-### 6 — Companion controller
-
-The embodiment layer. It receives structured state — `emotion`, `mood`,
-`energy`, `attention`, `intent`, `action`, `speech`, `expression`, `movement`,
-`location`, `interaction_target` — and turns it into animation, expression, eye
-movement, idle behaviour, positioning, voice and lip-sync.
-
-**The model never touches raw animation coordinates.** Brain → high-level
-intent → controller → animation. *"Walk to monitor 2"* becomes path, movement,
-walk cycle, arrival, status. That is what lets the model change later without
-rebuilding the character.
-
-### 7 — The 3D character
+Allow Kai to become *more Kai* over time. Not random change; not rewriting the
+identity every day.
 
 ```
-design → modelling → rigging → facial rig / blendshapes → animation
-      → real-time renderer → companion controller → brain
+Observation
+    ↓
+Candidate preference or trait
+    ↓
+Repeated evidence
+    ↓
+Confidence increases
+    ↓
+Proposed personality change
+    ↓
+Kaiwen confirms
+    ↓
+Becomes learned personality
 ```
 
-Blender, VRM workflows, Unity, Unreal, Godot or similar. Engine chosen on
-performance, Linux/Windows support, transparency, multi-monitor, animation and
-VRM support, complexity, GPU cost.
+> *Already built:* observation (distillation proposes), the confirmation rung
+> (`confirmed_at`, per-memory, no bulk agree), and the console surface that
+> announces it. **Not built:** repeated evidence, confidence, and the promotion
+> of a confirmed preference into core personality.
 
-**The GPU renders; the model thinks.** Rendering is never the LLM's job.
+### Learned → core
 
-### 8 — Desktop presence
-
-Kai exists on the desktop rather than only in a chat window: transparent
-always-on-top character, idle behaviour, walking, sitting, looking around,
-sleeping, reacting to events, approaching the active application. Present
-without the chat window open.
-
-### 9 — A virtual home
-
-The computer as a small world. Kai's room, main monitor, second monitor, the
-gaming PC, the AI server, the music area, work area, chat area, notification
-area. Logical locations mapped to monitors, windows, applications and regions —
-not necessarily 3D rooms. Then *"go check the AI server"* means something.
-
-### 10 — Multi-computer presence
-
-The AI server does inference, memory and reasoning. The gaming PC does heavy or
-additional models. A companion device eventually carries camera, microphone,
-display and sensors. They talk over a secure network, and Kai stays **one
-companion** regardless of which machine a part of it runs on.
-
-### 11 — Vision as perception
-
-First-class, not a toy:
+A preference confirmed repeatedly should become part of who Kai is, rather than
+staying a line in a list.
 
 ```
-camera / screen → vision → perception → brain → reasoning → decision → action
+Observed    Kaiwen prefers concise technical explanations
+Repeated    seen across many conversations
+Candidate   proposed as a trait rather than a preference
+Confirmed   Kaiwen agrees
+Learned     behaviour adapts automatically
+Eventually  part of how Kai understands communicating with Kaiwen
 ```
 
-What application is open, what is happening on screen, objects, user activity,
-visual events, its own surroundings — feeding real tasks.
+This is what creates continuity — the same Kai, grown.
 
-### 12 — Voice and expression
+## 5 — One behaviour loop
 
-Speech-to-text, text-to-speech, voice personality, lip-sync, facial expression,
-emotional modulation, body language. Communication stops being text → text and
-becomes perception → reasoning → emotion → speech + expression + movement.
-
-### 13 — Autonomous behaviour
-
-Notice something, remind, check status, observe, suggest, react, keep routines,
-prepare information before being asked. **Controlled**, with the ladder kept
-explicit:
+The modules stop being neighbours and start being a circuit:
 
 ```
-observe → recommend → ask permission → execute
+Experience → Memory → Context → Identity → Personality → Mood
+          → Reasoning → Response/Action → New experience
 ```
 
-### 14 — Self-critique
+## 6 — The companion layer
 
-Separate from personality growth. It asks *"how well am I functioning?"* —
-response quality, errors, tool failures, latency, memory failures, repeated
-mistakes, resource use, model performance, reliability, module health, hardware
-utilisation, configuration.
-
-### 15 — Upgrade advisor
-
-Separate again, and asking a different question — *"how should Kai's technology
-improve?"* A better model, a better fit for this hardware, an underused GPU, a
-memory bottleneck, slow inference, an outdated dependency, a broken module, a
-better vision/speech/embedding model.
-
-> *"The current model is not fully using the GPU. Qwen3-20B may reason better
-> and still fit in VRAM. Shall I benchmark it?"*
-
-### 16 — The loop
+Where the project stops being an AI agent and becomes an AI companion. **Not a
+separate application** — Kai's embodiment.
 
 ```
-experience → memory → self-critique → identify problem → propose improvement
-          → test → user approval → deploy → observe → learn
+                 KAI BRAIN
+                     │
+        ┌────────────┼────────────┐
+        ↓            ↓            ↓
+     Memory      Personality    Emotion
+        └────────────┼────────────┘
+                     ↓
+                 Decision
+                     ↓
+              Companion API
+                     ↓
+        ┌────────────┼────────────┐
+        ↓            ↓            ↓
+    Expression    Movement      Voice
+                     ↓
+             3D KAI CHARACTER
 ```
 
-Applied to both Kai's behaviour and Kai's technology, which remain
-conceptually separate.
-
-## The critical rule: self-upgrade must be safe
-
-**Kai does not silently rewrite itself.**
+And in the other direction, because perception is not a side feature:
 
 ```
-detect → analyse → propose → explain why → estimate risk → ask
-       → approve → checkpoint → sandbox → validate → deploy → monitor → roll back
+Vision / camera → Perception → KAI BRAIN → Decision → Companion
 ```
 
-Low-risk upgrades may become more automated later, but versioning, backups,
-logs, rollback, testing and permission boundaries stay. Self-improvement *with*
-human oversight, never uncontrolled self-modification.
+## 7 — The companion controller, before any 3D
 
-This is the same trade the tool system already makes, and it is holding: every
-write stops for a person, the confirmation token is the whole of the
-permission, and refusing destroys it.
+Define the interface first. The brain produces high-level intent:
 
-## Two kinds of evolution, never conflated
+```
+emotion      = happy
+expression   = smile
+action       = walk
+destination  = secondary_monitor
+attention    = screen
+```
+
+The controller turns that into animation. This is the decision that lets the
+LLM, the character model, the renderer and the animation system each be
+replaced without rebuilding Kai's brain — so it is worth designing slowly and
+is the first thing to get right in this half of the plan.
+
+## 8 — 3D Kai
+
+```
+design → 3D model → rig → facial rig/blendshapes → animation
+      → real-time renderer → companion controller → Kai
+```
+
+Blender in the creation pipeline; an appropriate real-time engine at runtime.
+
+**Do not tie Kai's identity to the 3D model.** Kai remains Kai if the character
+is replaced.
+
+## 9 — Desktop presence
+
+Exist on the desktop: idle, walk, look around, react to notifications, react to
+Kaiwen, move between screens, express emotion, speak, sleep, and perform small
+autonomous behaviours. This is when Kai stops feeling like a web application.
+
+## 10 — Kai's house
+
+The computer environment as a formal concept — logical locations the companion
+understands, not a simulated building:
+
+```
+Kai's world
+├── Main monitor  — chat area, work area, game area
+├── Second monitor — media area, utility area
+├── AI server
+├── Gaming PC
+└── Physical companion device
+```
+
+Then *"go check the AI server"* becomes an actual behaviour.
+
+## 11 — Multi-computer Kai
+
+Module 29's infrastructure already puts this partly in place. The MS-01 carries
+memory, agent work and heavy inference; the gaming PC adds compute and
+graphics; a future device carries camera, microphone, display and sensors.
+
+All of it is **one Kai**, not several.
+
+## 12 — Vision, solved by routing rather than by force
+
+The current constraint is hardware: `qwen3:14b` holds 10.2 of 12 GB.
+
+**Do not force vision onto the 3080 because the module exists.** Use the
+architecture already built:
+
+```
+Router → node selection → vision-capable compute → vision model → Kai context
+```
+
+This is exactly where multi-device earns its place, and it means the language
+model does not have to be replaced to make the companion work.
+
+## 13 — Voice
+
+Once HTTPS is fixed:
+
+```
+microphone → speech recognition → Kai brain → response
+          → TTS → voice → lip sync → 3D character
+```
+
+Emotion should eventually influence the voice as well.
+
+## 14 — Self-critique
+
+Kai periodically asks *"is something wrong with how I am functioning?"* —
+errors, failed tools, slow responses, memory failures, repeated mistakes, model
+performance, GPU and VRAM, module health, scheduler health, vision and voice
+availability, user feedback.
+
+**It generates findings. It changes nothing.**
+
+## 15 — Upgrade advisor
+
+Then Kai can say *"I noticed something"*:
+
+> *"The current model is using most of the available VRAM, but your gaming PC
+> has significantly more capacity. I recommend benchmarking a larger model
+> there."*
+
+> *"Vision is disabled because of VRAM pressure. I recommend routing vision
+> inference to another node."*
+
+## 16 — The safety loop, which is not optional
+
+```
+detect → analyse → recommend → explain → ask Kaiwen → approve
+       → backup → sandbox → test → deploy → monitor → roll back
+```
+
+Never:
+
+```
+Kai thinks something is better → Kai changes itself
+```
+
+At least not by default. This is the same trade the tool system already makes
+and holds: every write stops for a person, the confirmation token is the whole
+of the permission, and refusing destroys it.
+
+## 17 — Two kinds of growth, permanently distinct
 
 | | Personality growth | Self-upgrade |
 |---|---|---|
-| changes | preferences, tendencies, communication style, relationship, emotional patterns | models, software, hardware use, architecture, performance, tools, algorithms |
-| asks | **who is Kai becoming?** | **how can Kai work better?** |
+| asks | **who am I becoming?** | **how can my system be better?** |
+| changes | personality, preferences, communication style, relationship, traits | models, code, hardware allocation, tools, architecture, performance |
 
-## The long-term architecture
+Both are growth. They are different systems and must stay so.
 
-```
-                              ┌──────────────────┐
-                              │       USER       │
-                              └────────┬─────────┘
-                                       ▼
-                              ┌──────────────────┐
-                              │    PERCEPTION    │
-                              │ vision / audio   │
-                              └────────┬─────────┘
-                                       ▼
-    ┌──────────────────────────────────────────────────────────────┐
-    │                          KAI BRAIN                            │
-    │   identity ── personality ── emotion ── memory                │
-    │                          reasoning                            │
-    │                       agent / planning                        │
-    └───────────────┬──────────────────────────┬───────────────────┘
-                    ▼                          ▼
-        ┌───────────────────────┐   ┌──────────────────────┐
-        │   COMPANION LAYER     │   │  SELF-IMPROVEMENT    │
-        │ animation, movement,  │   │ self-critique,       │
-        │ expression, voice,    │   │ upgrade advisor,     │
-        │ desktop world         │   │ benchmarking,        │
-        └───────────┬───────────┘   │ testing, rollback    │
-                    ▼               └──────────────────────┘
-        ┌───────────────────────┐
-        │   3D KAI CHARACTER    │
-        └───────────────────────┘
-```
+## Priority order
 
-Perception feeds the brain, the brain drives the companion, and the companion
-feeds back.
+| | | |
+|---|---|---|
+| **1** | Finish the v1 seams | HTTPS, stalled sessions, mood, backups |
+| **2** | Personality as structured state | the immediate major target |
+| **3** | Personality growth | the learned → core ladder |
+| **4** | Companion controller API | how the brain talks to embodiment |
+| **5** | 3D Kai | character, rig, expressions, animation |
+| **6** | Desktop presence | Kai living on the computer |
+| **7** | Virtual world | multi-monitor movement, Kai's house |
+| **8** | Voice, lip sync, expression | making the character feel alive |
+| **9** | Vision and perception | via routing, not via VRAM force |
+| **10** | Autonomous companion behaviour | proactive interaction |
+| **11** | Self-critique | noticing its own weaknesses |
+| **12** | Upgrade advisor | recommending technical improvement |
+| **13** | Controlled self-improvement | approved changes, tested and deployed |
 
-## Hardware philosophy
+## The central goal
 
-**Do not design Kai around needing an enormous model.** The current
-`qwen3:14b` is enough to begin this integration work. The intelligence model
-must be upgradeable independently of the companion:
-
-```
-qwen3:14b  →  same brain interface  →  same companion
-larger model →  same brain interface  →  same companion
-```
-
-The character is not rebuilt because the LLM changed, and the character does
-not decide which LLM Kai uses.
-
-## Development philosophy: build vertically
-
-Not *"finish every module first"* but *"connect the modules into one complete
-experience"*. One whole vertical slice:
-
-```
-Kaiwen speaks → audio perception → Kai understands → memory retrieved
-  → identity applied → personality shapes the response → emotion generated
-  → brain decides → voice generated → expression changes → character speaks
-  → the interaction is remembered
-```
-
-**That single slice is worth more than ten disconnected modules.**
-
-## Priority order, after the UI
-
-1. Audit and integrate what exists — identity, memory, emotion, brain, vision
-2. Canonical identity and personality — make Kai behave consistently like Kai
-3. Personality growth
-4. Companion controller
-5. The 3D character
-6. Desktop presence
-7. Virtual world and multi-monitor movement
-8. Voice, expression, lip-sync
-9. Vision and environment integration
-10. Autonomous behaviour
-11. Self-critique
-12. Upgrade advisor
-13. Controlled self-improvement
-
-## The most important next step
-
-**Do not start another module.** Once the web UI is finished, the first task is
-an audit of Modules 0-32: how do identity, emotion, memory, vision, brain/agent
-and the rest actually communicate today?
-
-Then determine, for each:
-
-1. what already works
-2. what is implemented but **not integrated**
-3. what interfaces exist
-4. what interfaces are missing
-5. what belongs in the core runtime
-6. what stays an independent service
-7. what needs redesigning
-8. what merely needs connecting
-
-**Do not rebuild what exists. Integrate and strengthen it first.** That audit
-is the foundation of the next major version.
-
-### The audit is done — [`docs/integration.md`](../docs/integration.md)
-
-Run against the live system on 2026-09-09. Its headline answers this section's
-first question before any code is written:
-
-> **Kai's memory reaches the model through architecture. Kai's identity reaches
-> it as a 513-character constant.**
-
-Thirteen subsystems hold real data and participate. Five are built and reach
-nothing: knowledge (10 endpoints, 0 rows, no writer), skills (0 registered),
-speech (works, no caller), vision (disabled on a VRAM budget), events (inert by
-correct default). One — personality — is *reachable* but not *architectural*,
-which makes stages 2, 3 and 4 a redesign rather than a connection.
-
-### How it started, by accident
-
-Point 2 — *implemented but not integrated* — is the exact defect this project
-keeps producing, and a week of looking for it found six:
-
-| found | what it was |
-|---|---|
-| the orphaned router | Module 12 built, no caller |
-| `Interface.from_audio` / `from_image` | exposed nowhere, still |
-| the diary | written nightly, unreadable **by Kai** |
-| conversation transcripts | stored, listed, unreachable by Kai |
-| `delete_conversation` | in the store, tested, no route |
-| the notification bridge | module, unit and allowlist — undocumented, pinned to a dead address |
-
-A crude sweep for public callables with no caller elsewhere in `src/` returned
-115 candidates. Most are false positives — FastAPI handlers, `Depends` getters,
-Qt overrides — but the technique works, and the audit should start there rather
-than from a blank page.
-
-## Core philosophy
-
-> Don't just make Kai smarter. Make Kai more like Kai.
+> Kai should not merely follow a personality prompt. Kai should have a
+> persistent identity, personality, emotional state, memories, experiences and
+> learned characteristics that influence how Kai behaves.
 >
-> Don't just give Kai modules. Give those modules a shared identity and purpose.
+> Kai should not merely appear in a chat window. Kai should have an embodiment
+> that can see, speak, move, express itself and exist within the user's digital
+> environment.
 >
-> Don't just make Kai respond. Make Kai perceive, remember, feel, decide,
-> express, grow, and improve.
+> Kai should not merely execute tasks. Kai should understand its own
+> capabilities, notice its weaknesses and proactively recommend improvements.
+>
+> **And Kai should remain recognisably Kai while growing over time.**
 
-Kai is **one continuous companion**, even though its intelligence, perception,
-memory, embodiment and infrastructure are separate modules and services. The
-architecture therefore prioritises integration, modularity, persistence, safety
-and long-term evolution.
+That is the transition from **v1.0.0, an integrated AI system**, to **v2, a
+genuine personalised AI companion**.
+
+## What the last three weeks say about how to build it
+
+One pattern produced nearly every real defect, and none of them were caught by
+what is now 1,459 tests:
+
+> **Built, tested, documented, and wired to fewer places than the claim
+> implied.**
+
+Nine of them: the orphaned router, `from_audio` exposed nowhere, a diary Kai
+could not read, transcripts it could not reach, a `delete_conversation` with no
+route, a notification bridge pinned to a dead address, a knowledge graph with
+no writer, a confirmation check that could not fail, and a confirmation gate
+that nothing announced.
+
+Every one surfaced within minutes of somebody *using* the thing. That is the
+argument for finishing a vertical slice before starting the next one — and for
+the `/health` correction of 2026-09-13, where a green light stayed green
+through thirty hours of total outage because it was wired to components rather
+than to behaviour.

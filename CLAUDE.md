@@ -137,22 +137,33 @@ The distinction it turns on:
 > Having the modules **built** is not the same as having them **integrated into
 > Kai's continuous personality, decision-making and behaviour.**
 
-Modules 0-32 are built. The web console talks to the model. And Kai still
-behaves too much like a conventional chatbot. So the next phase is **not more
-modules** — it is turning what exists into one coherent companion, and
-eventually an embodied one: identity, personality that grows, emotion,
-perception, a 3D character with desktop presence, self-critique and a
-supervised upgrade loop.
+**Revised 2026-09-13, after the audit measured it.** The plan used to say Kai
+had modules that needed integrating. That description no longer fits:
+
+> Kai v1.0.0 has an integrated operating system. What it does not yet have is a
+> fully developed character and embodiment on top of it.
+
+So the next phase is **not another integration pass and not more modules**:
+
+```
+Integration → Character → Growth → Embodiment → Autonomy → Self-improvement
+```
+
+The immediate target is **personality as structured state** — identity, core
+personality, behavioural preferences and dynamic state kept distinct, with a
+growth ladder from observation to learned trait. Then the companion controller,
+and only then anything 3D.
 
 Two rules from that document apply to work starting today:
 
-- **Do not start another module.** **That audit is done** —
-  [`docs/integration.md`](docs/integration.md), measured against the live
-  system on 2026-09-09. Read it before proposing work. Its finding:
-  Kai's memory reaches the model through architecture and Kai's *identity*
-  reaches it as a 513-character constant, so canonical identity and personality
-  are the next job and are a **redesign**, not a missing wire. **Do not rebuild
-  what already works.**
+- **Do not start another module.** The audit is done —
+  [`docs/integration.md`](docs/integration.md). Read it before proposing work.
+  Its finding: Kai's memory reaches the model through architecture and Kai's
+  *identity* reaches it as a rendered string, so structured personality is the
+  next job and is a **redesign**, not a missing wire. **Do not rebuild what
+  already works.**
+- **Finish the v1 seams first**, and the stalled task sessions before any new
+  automation — there is no sense adding to a queue that cannot drain.
 - **Brain decides WHAT; the companion layer decides HOW it is expressed.** They
   are separated into layers, not into independent systems, and the model never
   touches raw animation.
