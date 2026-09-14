@@ -192,6 +192,15 @@ class MemoryRecord(BaseModel):
     source: str | None = None
     created_at: str
     updated_at: str
+    confirmed_at: str | None = None
+    """When a person agreed this may act, or `null` if Kai inferred it and
+    nobody has.
+
+    Only preferences are gated on it, and without it over HTTP a client could
+    not tell a preference that shapes every reply from one that is merely
+    stored - including `/memory/observed`, whose entire purpose is to list the
+    unconfirmed ones. The field existed in the domain, was tested, gated
+    behaviour, and was invisible to every caller."""
 
 
 class StoreMemoryRequest(BaseModel):

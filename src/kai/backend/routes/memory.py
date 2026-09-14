@@ -41,6 +41,7 @@ def _to_schema(record: Record) -> MemoryRecord:
         source=record.source,
         created_at=record.created_at.isoformat(),
         updated_at=record.updated_at.isoformat(),
+        confirmed_at=(record.confirmed_at.isoformat() if record.confirmed_at else None),
     )
 
 
