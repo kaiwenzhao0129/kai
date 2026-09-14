@@ -235,6 +235,25 @@ class Store:
             ).fetchall()
         return [self._to_check(row) for row in rows]
 
+    def check_names_seen(self) -> builtins.list[str]:
+        """Every check name that appears in the record.
+
+        From the data rather than from the registry, and that is the whole
+        point of having it: a check deleted from `BUILTIN`, or one that has
+        started throwing before it can report, is exactly the case worth
+        noticing - and a registry cannot notice its own absence.
+        """
+        return [
+            row["name"]
+            for row in self._query_checks(
+                "SELECT DISTINCT name FROM check_results ORDER BY name"
+            )
+        ]
+
+    def _query_checks(self, sql: str) -> builtins.list[sqlite3.Row]:
+        with self._lock:
+            return self._connection.execute(sql).fetchall()
+
     def latest_checks(self) -> list[CheckResult]:
         """The most recent result for each check. What a dashboard shows."""
         with self._lock:

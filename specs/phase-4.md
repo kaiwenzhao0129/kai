@@ -334,6 +334,26 @@ availability, user feedback.
 
 **It generates findings. It changes nothing.**
 
+> **Built 2026-09-14 — [Module 36](36-self-critique.md).** Inside observability
+> rather than as a new module, because observability already owns "what Kai
+> records about its own behaviour" and this reads that record back.
+>
+> The gap it closes, measured on the host the day it was written: `/health` said
+> `ok` while `brain-answers` had failed 62 of its last 100 runs and
+> `brain-answers-quickly` had been unable to look at all in 63 of them. A
+> verdict says nothing about the run before it, and no number of extra checks
+> fixes that.
+>
+> Seven critics, thresholds measured rather than guessed. **Latency drift is
+> deliberately absent**: the recorded durations mix a two-token probe with a
+> full answer, so a window comparison would be a random number generator with a
+> severity attached. It needs a call *kind* in the schema, which is a change to
+> what is recorded rather than to what is read.
+>
+> Nothing is stored and there is no write in the file, so "changes nothing" is
+> asserted by a test rather than promised. Severity orders a list and does
+> nothing else.
+
 ## 15 — Upgrade advisor
 
 Then Kai can say *"I noticed something"*:
@@ -385,8 +405,8 @@ Both are growth. They are different systems and must stay so.
 | **8** | Voice, lip sync, expression | making the character feel alive |
 | **9** | Vision and perception | via routing, not via VRAM force |
 | **10** | Autonomous companion behaviour | proactive interaction |
-| **11** | Self-critique | noticing its own weaknesses |
-| **12** | Upgrade advisor | recommending technical improvement |
+| ~~**11**~~ | ~~Self-critique~~ | **done** — Module 36, 2026-09-14 |
+| **12** | Upgrade advisor | recommending technical improvement — the natural next step |
 | **13** | Controlled self-improvement | approved changes, tested and deployed |
 
 ## The central goal

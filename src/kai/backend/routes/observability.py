@@ -24,6 +24,7 @@ from kai.backend.deps import (
 from kai.backend.schemas import (
     CheckFailure,
     CheckOutcome,
+    CritiqueFinding,
     Dashboard,
     DashboardNode,
     GenerationRecord,
@@ -111,6 +112,26 @@ def checks(
     limit: int = Query(default=100, ge=1, le=1000),
 ) -> list[CheckOutcome]:
     return [_check(c) for c in recorder.checks(name=name, limit=limit)]
+
+
+@router.get(
+    "/critique",
+    response_model=list[CritiqueFinding],
+    summary="What Kai has noticed about how it is functioning",
+)
+def critique(recorder: RecorderDep) -> list[CritiqueFinding]:
+    """`specs/phase-4.md` §14, and it changes nothing.
+
+    Distinct from `/checks` and from `/health`, which both answer "is this true
+    right now". This answers "what has been going wrong lately", which no
+    single verdict can say - and that gap is not theoretical here. During the
+    thirty-hour outage of 2026-09-13 a green light stayed green because nothing
+    was looking at how often it had been red.
+
+    Cheap: it reads recorded history and runs no check and no model. Nothing is
+    stored, because a stored finding describes a window that has since moved.
+    """
+    return [CritiqueFinding(**f.as_dict()) for f in recorder.critique()]
 
 
 @router.post("/checks/run", response_model=list[CheckOutcome], summary="Evaluate now")

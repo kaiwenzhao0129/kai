@@ -158,6 +158,12 @@ def console(
     # is and which conversations produced it are memories.
     candidates = _guard("candidates", lambda: len(state.memory.candidates(limit=50)), 0)
 
+    # Reads recorded history; runs no check and no model, so it is cheap enough
+    # to render on every page load. Guarded like everything else here: a
+    # console that will not render because one view raised is worse than a
+    # console missing one section.
+    findings = _guard("critique", recorder.critique, [])
+
     return HTMLResponse(
         console_page.render(
             dashboard=dash,
@@ -176,6 +182,7 @@ def console(
             # showing no failures because nothing has been checked since Tuesday.
             noticed=noticed,
             candidates=candidates,
+            findings=findings,
             rendered_at=datetime.now(),
         )
     )

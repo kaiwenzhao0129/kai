@@ -513,6 +513,42 @@ def _candidates(count: int) -> str:
     )
 
 
+def _critique(findings: list[Any]) -> str:
+    """What Kai has noticed about itself.
+
+    Server-rendered in full, unlike `_noticed` and `_candidates` above, and the
+    difference is not an inconsistency. Those two are *memories* - sentences
+    about the person - and `auth.py` lets the diary cookie render this page only
+    while it shows "status and pending actions, never memories". A finding is a
+    statement about Kai's own machinery, which is exactly what this page is for.
+
+    Nothing here is actionable, and there is deliberately no button.
+    `specs/phase-4.md` §14 ends "it generates findings, it changes nothing", and
+    an Approve next to one of these would be the first step of the thing that
+    sentence forbids.
+    """
+    if not findings:
+        return (
+            '<p class="empty">Nothing stands out in how Kai has been '
+            "running lately.</p>"
+        )
+    items = "".join(
+        f'<div class="item"><p>{escape(f.summary)}'
+        f'<span class="when"> &middot; {escape(f.evidence)}</span></p>'
+        f'<span class="said">{escape(f.severity.value)}</span></div>'
+        for f in findings
+    )
+    count = len(findings)
+    return (
+        f'<div class="noticed"><p class="what">Kai has noticed {count} thing'
+        f"{'' if count == 1 else 's'} about how it has been running.</p>"
+        '<p class="summary">Read from its own records, not from this moment - '
+        "so a light that is green now can still appear here. Nothing acts on "
+        "these.</p>"
+        f"{items}</div>"
+    )
+
+
 def _waiting(runs: list[Any], remaining: dict[int, float | None] | None = None) -> str:
     if not runs:
         return (
@@ -630,6 +666,7 @@ def render(
     activity: str = "idle",
     noticed: int = 0,
     candidates: int = 0,
+    findings: list[Any] | None = None,
     version: str = "",
     rendered_at: datetime | None = None,
 ) -> str:
@@ -674,6 +711,8 @@ def render(
         f"{_usage(dashboard.models)}"
         "<h2>Health</h2>"
         f"{_health(dashboard)}"
+        "<h2>What Kai has noticed about itself</h2>"
+        f"{_critique(findings or [])}"
         f"<footer>Kai {escape(version)} &middot; this page shows status and "
         "pending actions only &mdash; never memories, knowledge or the diary. "
         "What Kai has noticed is a count here; the sentences need your token."
