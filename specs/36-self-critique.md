@@ -91,6 +91,13 @@ noise.
 SKIPPED on every run, and was found by accident — *"nobody looked"*, in
 `checks.py`'s own words.
 
+Every finding carries `detail` — the most recent non-passing `observed`, which
+is where the diagnosis lives. Counting told us *that* something was wrong and
+threw the *what* away, and it showed: given only "62 failures in the last 100
+runs" the advisor's first live run replied *"investigate why brain-answers is
+failing frequently"*, which is the finding restated. Given "the check said:
+every registered node is offline" it has somewhere to point.
+
 `stopped-running` measures against the newest result of **any** check rather
 than against the clock. A backend that has been off all week has not stopped
 running any particular check, and saying so nine times would bury the one fact

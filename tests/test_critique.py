@@ -384,3 +384,88 @@ def test_a_finding_is_escaped_on_the_page(client) -> None:
     page = client.get("/console", headers={"Accept": "text/html"}).text
     assert "<script>x</script>" not in page
     assert "&lt;script&gt;" in page
+
+
+# -- the diagnosis, not just the count -----------------------------------------
+
+
+def said(name: str, verdict: Verdict, observed: str, *, n: int, start=0):
+    return [
+        CheckResult(
+            id=start + i,
+            at=NOW - timedelta(minutes=30 * (n - i)),
+            name=name,
+            verdict=verdict,
+            expected="e",
+            observed=observed,
+            duration_ms=1.0,
+        )
+        for i in range(n)
+    ]
+
+
+def test_a_finding_carries_what_the_check_said() -> None:
+    """Counting told us *that* something is wrong and threw away *what*.
+
+    Measured on the first live run of the upgrade advisor: given "62 failures
+    in the last 100 runs" it replied "investigate why brain-answers is failing
+    frequently", which is the finding restated as a suggestion. The checks
+    already write a diagnosis - "every registered node is offline" - and the
+    first version of this module aggregated all of it away.
+    """
+    history = said("node", Verdict.FAIL, "every registered node is offline", n=40)
+    history += said("node", Verdict.PASS, "local", n=60, start=1000)
+    finding = next(f for f in review(history, now=NOW) if f.concern == "fails-often")
+    assert finding.detail == "every registered node is offline"
+    assert finding.as_dict()["detail"] == "every registered node is offline"
+
+
+def test_the_newest_reason_wins() -> None:
+    """A check that failed for two reasons this week is best described by the
+    one still happening."""
+    history = said("x", Verdict.FAIL, "old reason", n=20)
+    history += said("x", Verdict.FAIL, "current reason", n=20, start=1000)
+    # Passes too, or `never-passed` describes it instead - which is correct and
+    # not what this test is about.
+    history += said("x", Verdict.PASS, "fine", n=60, start=2000)
+    finding = next(f for f in review(history, now=NOW) if f.concern == "fails-often")
+    assert finding.detail == "current reason"
+
+
+def test_a_skipped_check_reports_why_it_could_not_look() -> None:
+    history = said("q", Verdict.SKIPPED, "2 in a row are needed to call it", n=63)
+    history += said("q", Verdict.PASS, "84 tok/s", n=37, start=1000)
+    finding = next(f for f in review(history, now=NOW) if f.concern == "could-not-look")
+    assert "2 in a row are needed" in finding.detail
+
+
+def test_a_finding_with_nothing_to_add_says_nothing() -> None:
+    history = said("x", Verdict.FAIL, "", n=40) + said(
+        "x", Verdict.PASS, "", n=60, start=1000
+    )
+    finding = next(f for f in review(history, now=NOW) if f.concern == "fails-often")
+    assert finding.detail == ""
+
+
+def test_the_detail_reaches_the_console_and_the_api(client) -> None:
+    store = client.app.state.recorder._store  # noqa: SLF001
+    for _ in range(40):
+        store.add_check(
+            name="node-present",
+            verdict=Verdict.FAIL,
+            expected="e",
+            observed="every registered node is offline",
+            duration_ms=1.0,
+        )
+    for _ in range(60):
+        store.add_check(
+            name="node-present",
+            verdict=Verdict.PASS,
+            expected="e",
+            observed="local",
+            duration_ms=1.0,
+        )
+    body = client.get("/observability/critique").json()
+    assert body[0]["detail"] == "every registered node is offline"
+    page = client.get("/console", headers={"Accept": "text/html"}).text
+    assert "every registered node is offline" in page

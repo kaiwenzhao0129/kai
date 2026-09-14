@@ -326,6 +326,13 @@ class CritiqueFinding(BaseModel):
     """The numbers behind it. A finding a person cannot check is a finding a
     person has to trust."""
 
+    detail: str = ""
+    """What the check last said when it was not passing, verbatim.
+
+    The counting told us *that* something is wrong and threw away *what*.
+    "every registered node is offline" is where to look; "62 failures" is only
+    a reason to."""
+
 
 class Recommendation(BaseModel):
     """One thing Kai would suggest considering, and the measurement behind it.

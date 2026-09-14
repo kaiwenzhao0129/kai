@@ -582,7 +582,11 @@ def _critique(findings: list[Any]) -> str:
         )
     items = "".join(
         f'<div class="item"><p>{escape(f.summary)}'
-        f'<span class="when"> &middot; {escape(f.evidence)}</span></p>'
+        f'<span class="when"> &middot; {escape(f.evidence)}'
+        # The check's own words. "every registered node is offline" is where to
+        # look; the count is only a reason to.
+        + (f" &middot; {escape(f.detail)}" if f.detail else "")
+        + "</span></p>"
         f'<span class="said">{escape(f.severity.value)}</span></div>'
         for f in findings
     )

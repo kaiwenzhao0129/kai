@@ -231,6 +231,11 @@ def advise(
     known = {_identify(f): f for f in findings}
     described = "\n".join(
         f"- id: {key}\n  finding: {f.summary}\n  evidence: {f.evidence}"
+        # The check's own words, which is where the diagnosis lives: "every
+        # registered node is offline" is actionable and "62 failures" is not.
+        # Without this the advice came back as "investigate why it is failing",
+        # measured on the first live run.
+        + (f"\n  the check said: {f.detail}" if f.detail else "")
         for key, f in known.items()
     )
     prompt = f"{BRIEFING}{inventory.as_briefing()}\n\nFindings:\n{described}\n"
