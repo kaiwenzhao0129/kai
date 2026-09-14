@@ -277,6 +277,85 @@ The value is not in any single run. It is in the row before it: one FAIL says
 something is wrong, and yesterday's PASS says when it broke. That is why results
 are stored rather than printed.
 
+## Self-critique: reading the record, not the moment
+
+A check asks *"does this hold right now?"* — one assertion, one verdict, this
+instant. It has one blind spot no number of extra checks can close: **a verdict
+says nothing about the run before it.**
+
+Run against this host's real history on the day it was written, all of these
+were true at once:
+
+```
+/health                  ok, nothing failing
+brain-answers            failed 62 of the last 100 runs
+node-present             failed 62 of the last 100 runs
+brain-answers-quickly    skipped 63 of the last 100 runs
+```
+
+The first line is what the console showed. The rest are the thirty hours of
+2026-09-13, and a check that had spent most of two days unable to look at all.
+
+This is the same lesson as the `/health` correction below, applied to history
+rather than to wiring.
+
+### The critics
+
+| concern | says |
+|---|---|
+| `could-not-look` | mostly SKIPPED — a check that cannot look is not a check that passed |
+| `never-passed` | zero passes in the window — probably *wrong*, rather than broken |
+| `fails-often` | failed ≥20% of the window, **whatever it says at this moment** |
+| `flapping` | verdicts keep changing — unreliable rather than broken |
+| `long-broken` | failing over a day — a decision, not an incident |
+| `stopped-running` | no longer evaluated while the others carried on |
+| `generations-failing` | model calls failing outright, per model |
+
+`could-not-look` has a documented incident behind it: `_memory_recalls_what_it_stored`
+called a method that never existed, reported SKIPPED every run, and was found by
+accident.
+
+`stopped-running` measures against the newest result of **any** check, not the
+clock — a backend off all week has not stopped running any particular check, and
+saying so nine times would bury the fact that matters.
+
+### Thresholds, measured
+
+- **`WINDOW = 100` runs, not all-time.** `tools-reachable` has skipped 454 of
+  786 all-time and passed every one of the last hundred — tools were off for a
+  stretch. All-time reports a problem that was fixed, which is the fastest way
+  to teach somebody to stop reading findings.
+- **`ENOUGH = 20`.** A check that ran twice today has told us nothing.
+- **`FLAPPING = 6` verdict changes.** Real faults arrive in *blocks*; measured
+  here, the worst any check managed was **two** changes in sixty runs.
+
+### Latency drift is deliberately absent
+
+`specs/phase-4.md` §14 lists "slow responses". Across 807 recorded generations
+the per-hundred median runs `950, 1002, 23, 23, 61, 321, 25, 24 ms` — because
+`generations` mixes a two-token self-check probe with a full answer and carries
+nothing to tell them apart. Comparing windows of that is a random number
+generator with a severity attached.
+
+It needs a call **kind** in the schema, which is a change to what is *recorded*
+rather than to what is read. Written down rather than shipped noisy.
+
+### It changes nothing, and that is checkable
+
+Findings are computed on demand — a stored finding is a stale finding, and it
+would be a second source of truth about one history. So there is **no write
+anywhere in `critique.py`**, and a test reads the source to assert it.
+
+Severity (`serious | worth-looking | noted`) orders a list and does nothing
+else. `phase-4.md` §16 is emphatic that *"Kai thinks something is better → Kai
+changes itself"* must never be the shape, and a severity that triggered
+something would be the first step of it.
+
+`GET /observability/critique` returns them; the console shows them **with no
+button**, asserted by a test. Recommending is §15, the upgrade advisor, and it
+is a separate step on purpose: noticing and proposing are different acts, and
+the gap between them is where a person still stands.
+
 ## What still cannot be reconstructed
 
 Stated plainly, because the spec asks for it.

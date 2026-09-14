@@ -40,6 +40,7 @@ from kai.config import Config, MemoryConfig
 from kai.logging import get_logger
 from kai.observability import trace
 from kai.observability.checks import BUILTIN, Check, Outcome
+from kai.observability.critique import WINDOW, Finding, review
 from kai.observability.models import CheckResult, Generation, Verdict
 from kai.observability.store import Store
 
@@ -160,6 +161,32 @@ class Recorder:
 
     def latest_checks(self) -> list[CheckResult]:
         return self._store.latest_checks()
+
+    def critique(self, *, generations: int = 200) -> list[Finding]:
+        """What Kai can say about how it has been functioning lately.
+
+        Reads only. `specs/phase-4.md` §14 is explicit that this stage
+        generates findings and changes nothing, and the way that stays true is
+        that `critique.py` contains no write at all - this method gathers the
+        history and hands it over.
+
+        Fetched per check name rather than as one flat page, because the checks
+        do not run at the same rate and a shared limit would silently judge a
+        frequent check on a hundred runs and a rare one on four.
+        """
+        checks: list[CheckResult] = []
+        failing: dict[str, datetime] = {}
+        for name in self._store.check_names_seen():
+            checks.extend(self._store.checks(name=name, limit=WINDOW))
+            when = self._store.failing_since(name)
+            if when is not None:
+                failing[name] = when
+        return review(
+            checks,
+            self._store.generations(limit=generations),
+            failing_since=failing,
+            now=datetime.now(UTC),
+        )
 
     def health(self) -> dict[str, Any]:
         """The tally, and how long anything has been broken.

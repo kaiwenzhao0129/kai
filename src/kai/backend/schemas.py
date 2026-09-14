@@ -304,6 +304,29 @@ class ToolResult(BaseModel):
     data: dict[str, object] = {}
 
 
+class CritiqueFinding(BaseModel):
+    """One thing Kai noticed about how it has been functioning.
+
+    A finding, never an action. `specs/phase-4.md` §14 is explicit that this
+    stage generates findings and changes nothing, so there is nothing here to
+    approve, dismiss or acknowledge - and adding one would be the first step of
+    the thing that section forbids.
+    """
+
+    concern: str
+    """A stable slug, so a reader can tell two findings apart without parsing
+    English."""
+
+    subject: str
+    severity: Literal["serious", "worth-looking", "noted"]
+    """Ordering only. Nothing branches on it."""
+
+    summary: str
+    evidence: str
+    """The numbers behind it. A finding a person cannot check is a finding a
+    person has to trust."""
+
+
 class PersonalityProfile(BaseModel):
     """The three persisted layers, flat, as `personality.toml` holds them.
 

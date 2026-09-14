@@ -81,6 +81,7 @@ Prioritize long-term maintainability over quick solutions.
 | 33 | [Personality as Structured State](33-structured-personality.md) | 9 |
 | 34 | [Personality Growth](34-personality-growth.md) | 5, 9, 33 |
 | 35 | [The Companion Controller](35-companion-controller.md) | 4 |
+| 36 | [Self-Critique](36-self-critique.md) | 20 |
 
 Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the
