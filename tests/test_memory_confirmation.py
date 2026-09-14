@@ -193,3 +193,35 @@ def test_memories_that_predate_the_column_are_confirmed(tmp_path) -> None:
         assert all(r.confirmed for r in reopened.recall(limit=10))
     finally:
         reopened.close()
+
+
+# -- visible to a caller -------------------------------------------------------
+
+
+def test_confirmation_state_crosses_the_api(client) -> None:
+    """It gates behaviour and was invisible over HTTP.
+
+    Without it a client cannot tell a preference that shapes every reply from
+    one that is merely stored - including `/memory/observed`, whose whole
+    purpose is to list the unconfirmed ones. Found by a verification sweep that
+    read the field, got `None` for everything, and went looking for the
+    inconsistency that was not there.
+    """
+    stated = client.post(
+        "/memory/store",
+        json={"content": "Prefers metric units", "kind": "preference"},
+    ).json()
+    assert stated["confirmed_at"] is not None
+
+    inferred = client.app.state.memory.store(
+        "Prefers imperial units on Tuesdays",
+        kind=Kind.PREFERENCE,
+        inferred=True,
+    )
+
+    waiting = client.get("/memory/observed").json()
+    assert [r["id"] for r in waiting] == [inferred.id]
+    assert waiting[0]["confirmed_at"] is None
+
+    agreed = client.post(f"/memory/{inferred.id}/confirm").json()
+    assert agreed["confirmed_at"] is not None
