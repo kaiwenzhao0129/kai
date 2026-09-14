@@ -157,6 +157,24 @@ class Finding:
     person has to trust, and this file is asking for attention rather than
     granting permission - so it shows its working."""
 
+    detail: str = ""
+    """What the check last said when it was not passing, verbatim.
+
+    Counting told us *that* something is wrong and threw away *what*. The
+    difference, measured on the first live run of the upgrade advisor:
+
+        62 failures in the last 100 runs
+            -> "investigate why brain-answers is failing frequently"
+
+        62 failures; last said: every registered node is offline
+            -> something a person can act on
+
+    The checks already write a diagnosis into `observed` - "inference is
+    usually falling back to the CPU when this fires; check `ollama ps`" - and
+    the first version of this module aggregated all of it away. A count is a
+    reason to look; this is where to look.
+    """
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "concern": self.concern,
@@ -164,6 +182,7 @@ class Finding:
             "severity": self.severity.value,
             "summary": self.summary,
             "evidence": self.evidence,
+            "detail": self.detail,
         }
 
 
@@ -184,6 +203,15 @@ def _by_name(results: Sequence[CheckResult]) -> dict[str, list[CheckResult]]:
 # adding a critic dies of noise.
 
 
+def _last_said(runs: Sequence[CheckResult], verdict: Verdict) -> str:
+    """The most recent thing this check said while in that state.
+
+    Newest rather than most common: a check that failed for two different
+    reasons this week is best described by the one still happening.
+    """
+    return next((r.observed for r in runs if r.verdict is verdict and r.observed), "")
+
+
 def _could_not_look(name: str, runs: Sequence[CheckResult]) -> Finding | None:
     if len(runs) < ENOUGH:
         return None
@@ -199,6 +227,7 @@ def _could_not_look(name: str, runs: Sequence[CheckResult]) -> Finding | None:
             "cannot look is not a check that passed."
         ),
         evidence=f"skipped {skipped} of the last {len(runs)} runs",
+        detail=_last_said(runs, Verdict.SKIPPED),
     )
 
 
@@ -221,6 +250,7 @@ def _never_passed(name: str, runs: Sequence[CheckResult]) -> Finding | None:
             "worked is usually wrong about what it is asking."
         ),
         evidence=f"0 passes in the last {len(runs)} runs",
+        detail=_last_said(runs, Verdict.FAIL),
     )
 
 
@@ -242,6 +272,7 @@ def _fails_often(name: str, runs: Sequence[CheckResult]) -> Finding | None:
             "says at this moment."
         ),
         evidence=f"{failed} failures in the last {len(runs)} runs",
+        detail=_last_said(runs, Verdict.FAIL),
     )
 
 
@@ -288,6 +319,7 @@ def _long_broken(
             "At that age it is a decision rather than an incident."
         ),
         evidence=f"failing since {since.isoformat(timespec='minutes')}",
+        detail=_last_said(runs, Verdict.FAIL),
     )
 
 

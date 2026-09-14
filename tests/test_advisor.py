@@ -34,13 +34,14 @@ INVENTORY = Inventory(
 )
 
 
-def finding(concern="fails-often", subject="brain-answers") -> Finding:
+def finding(concern="fails-often", subject="brain-answers", detail="") -> Finding:
     return Finding(
         concern=concern,
         subject=subject,
         severity=Severity.SERIOUS,
         summary=f"{subject} has failed 62% of the time recently.",
         evidence="62 failures in the last 100 runs",
+        detail=detail,
     )
 
 
@@ -317,3 +318,22 @@ def test_the_console_offers_advice_but_nothing_to_approve(client) -> None:
     assert 'id="show-advice"' in page
     assert "changes nothing" in page
     assert "showAdvice" in page
+
+
+def test_the_briefing_carries_what_the_check_said() -> None:
+    """The difference between advice and a restatement.
+
+    Measured on the first live run: given only "62 failures in the last 100
+    runs" the model replied "investigate why brain-answers is failing
+    frequently". The checks write a diagnosis - "every registered node is
+    offline" - and it was being aggregated away before it got here.
+    """
+    advisor, seen = replying([])
+    advise([finding(detail="every registered node is offline")], INVENTORY, advisor)
+    assert "the check said: every registered node is offline" in seen[0]
+
+
+def test_a_finding_with_no_detail_adds_no_empty_line() -> None:
+    advisor, seen = replying([])
+    advise([finding()], INVENTORY, advisor)
+    assert "the check said:" not in seen[0]

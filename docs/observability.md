@@ -315,6 +315,27 @@ rather than to wiring.
 called a method that never existed, reported SKIPPED every run, and was found by
 accident.
 
+### A finding carries what the check said
+
+Counting told us *that* something is wrong and threw away *what*. The checks
+already write a diagnosis into `observed` — *"inference is usually falling back
+to the CPU when this fires; check `ollama ps`"* — and the first version of this
+aggregated all of it away.
+
+Measured on the first live run of the advisor below:
+
+```
+62 failures in the last 100 runs
+   → "investigate why brain-answers is failing frequently"
+
+62 failures; the check said: every registered node is offline
+   → something a person can act on
+```
+
+`Finding.detail` is the most recent non-passing `observed`. Newest rather than
+most common: a check that failed for two reasons this week is best described by
+the one still happening. A count is a reason to look; this is where to look.
+
 `stopped-running` measures against the newest result of **any** check, not the
 clock — a backend off all week has not stopped running any particular check, and
 saying so nine times would bury the fact that matters.
