@@ -265,3 +265,129 @@ def test_the_pose_is_serialisable() -> None:
         emotion="happy", expression="happy", yaw=0.0, pitch=0.05, activity="speaking"
     )
     assert pose.as_dict()["gaze"] == {"yaw": 0.0, "pitch": 0.05}
+
+
+# -- the order the frames arrive in -------------------------------------------
+
+
+class Recording:
+    """A device that keeps every state it published.
+
+    The bug this catches is invisible in the *final* state - the face ends up
+    right either way. It is only visible in the sequence, which is what a
+    renderer actually consumes.
+    """
+
+    def __init__(self):
+        from kai.backend.device import Device
+
+        self._device = Device()
+        self.frames: list[tuple[str, str, str]] = []
+
+    def __getattr__(self, name):
+        return getattr(self._device, name)
+
+    def update(self, **kwargs):
+        state = self._device.update(**kwargs)
+        frame = (state.activity, state.emotion, state.expression)
+        if not self.frames or self.frames[-1] != frame:
+            self.frames.append(frame)
+        return state
+
+    def busy(self, activity: str = "thinking", **kwargs):
+        import contextlib
+
+        from kai.companion import Attention
+
+        @contextlib.contextmanager
+        def held():
+            self.update(
+                activity=activity,
+                attention=kwargs.get("attention", Attention.USER.value),
+            )
+            try:
+                yield
+            finally:
+                self.update(
+                    activity="idle",
+                    attention=Attention.AHEAD.value,
+                    expect_activity=activity,
+                )
+
+        return held()
+
+
+def moody_client(tmp_path, adapter, memory, tools, planner, speech, diary):
+    """An app with the mood layer on, which is what makes the marker real."""
+
+    from kai.backend import create_app
+    from kai.brain import Brain
+    from kai.config import load_config
+    from kai.personality import Personality, Profile
+
+    app = create_app(
+        config=load_config(
+            environ={"KAI_BRAIN_PROVIDER": "echo", "KAI_BACKEND_MOOD": "true"}
+        ),
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        tools=tools,
+        personality=Personality(Profile(), tmp_path / "personality.toml"),
+        planner=planner,
+        speech=speech,
+        diary=diary,
+    )
+    return app
+
+
+def test_the_face_never_returns_to_rest_before_it_brightens(
+    tmp_path, adapter, memory, tools, planner, speech, diary
+) -> None:
+    """`backend/mood.py`: "an expression that arrives a beat late is worse than
+    none: it reads as a delayed reaction rather than a feeling."
+
+    Setting the mood after `busy()` released did exactly that. Watched on the
+    live bus, one turn published `thinking/neutral`, then `idle/neutral`, then
+    `idle/relaxed` - so a renderer that animates transitions played the return
+    to rest *before* the feeling, which is a visible flinch.
+
+    Asserted on the sequence, because the final state is correct either way.
+    """
+    from fastapi.testclient import TestClient
+
+    adapter.reply = "<relaxed> All quiet."
+    app = moody_client(tmp_path, adapter, memory, tools, planner, speech, diary)
+    recording = Recording()
+    with TestClient(app) as client:
+        client.app.state.device = recording
+        answered = client.post("/chat", json={"prompt": "how are things?"})
+
+    assert answered.status_code == 200
+    # The marker never reaches a client.
+    assert "<relaxed>" not in answered.text
+    assert answered.json()["text"].strip() == "All quiet."
+
+    activities = [a for a, _, _ in recording.frames]
+    emotions = [e for _, e, _ in recording.frames]
+    assert "relaxed" in emotions, recording.frames
+    # The feeling must land before the activity goes back to idle. Not "at the
+    # end" - `idle` appearing before `relaxed` is the whole bug.
+    assert emotions.index("relaxed") < activities.index("idle"), recording.frames
+
+
+def test_the_expression_follows_the_feeling_not_the_activity(
+    tmp_path, adapter, memory, tools, planner, speech, diary
+) -> None:
+    """Once a mood arrives, `lookUp` gives way: a Kai that is thinking and
+    pleased should look pleased."""
+    from fastapi.testclient import TestClient
+
+    adapter.reply = "<happy> Done."
+    app = moody_client(tmp_path, adapter, memory, tools, planner, speech, diary)
+    recording = Recording()
+    with TestClient(app) as client:
+        client.app.state.device = recording
+        client.post("/chat", json={"prompt": "did it work?"})
+
+    assert ("thinking", "neutral", "lookUp") in recording.frames
+    assert ("thinking", "happy", "happy") in recording.frames

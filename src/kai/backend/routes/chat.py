@@ -359,21 +359,37 @@ def _answer(
                 priority=Priority(request.priority),
             )
         )
+
+        # The marker never leaves the server: clients predate it and cannot be
+        # expected to strip something they were not written to expect.
+        #
+        # Inside the block, and that is not tidiness. `backend/mood.py` argues
+        # that "an expression that arrives a beat late is worse than none: it
+        # reads as a delayed reaction rather than a feeling" - and setting this
+        # after `busy()` released did exactly that. Watched on the live bus, one
+        # turn published three frames:
+        #
+        #     thinking  neutral  lookUp
+        #     idle      neutral  neutral   <- the face returns to rest
+        #     idle      relaxed  relaxed   <- and only then brightens
+        #
+        # A renderer that animates transitions plays the return to neutral
+        # before the feeling, which is a visible flinch. The streaming path
+        # never had this: it sets the mood the instant the marker is parsed,
+        # mid-generation, and says so.
+        answer = result.text
+        if config.backend.mood:
+            felt, answer = mood_marker.split(answer)
+            if felt is not None:
+                # Both, and in this order. The mood is brain state; the device
+                # is where it gets rendered. Reading it back from the device
+                # later would make the presentation layer the source of truth
+                # for an internal one - see `personality/mood.py`.
+                mood.felt(felt)
+                device.update(emotion=felt)
+
     completion, selection = result.completion, result.selection
     used, pending, stopped = result.executed, result.pending, result.stopped
-
-    # The marker never leaves the server: clients predate it and cannot be
-    # expected to strip something they were not written to expect.
-    answer = result.text
-    if config.backend.mood:
-        felt, answer = mood_marker.split(answer)
-        if felt is not None:
-            # Both, and in this order. The mood is brain state; the device is
-            # where it gets rendered. Reading it back from the device later
-            # would make the presentation layer the source of truth for an
-            # internal one - see `personality/mood.py`.
-            mood.felt(felt)
-            device.update(emotion=felt)
 
     # A turn that stopped for confirmation is not an answer, so it is not
     # recorded as one.

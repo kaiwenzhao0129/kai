@@ -55,8 +55,14 @@ because the third and fourth affect what it is safe to build next.
    the self-improvement loop is one of the things being blocked. **Fix this
    before building more automation** — there is no sense adding to a queue that
    cannot drain. *Blocked on the /tasks UI.*
-3. **Enable the mood layer.** `KAI_BACKEND_MOOD`. The system exists and is
-   dormant; turn it on and verify the actual effect on behaviour.
+3. ~~**Enable the mood layer.**~~ **Done 2026-09-14.** `KAI_BACKEND_MOOD=true`
+   on the host. Verified on the live device bus rather than asserted: good news
+   produced `relaxed`, a report of lost work cleared it, and no marker reached a
+   client. Turning it on also found a real fault - on non-streaming `/chat` the
+   mood was applied *after* `busy()` released, so the face returned to rest
+   before it brightened, which is the delayed reaction `backend/mood.py`
+   explicitly argues is worse than none. It needed the companion controller to
+   be visible at all.
 4. **Off-machine backups.** Both disks are in the same machine. Infrastructure
    protection rather than an AI feature, and it should be done *before* Kai
    becomes more autonomous. *Needs a destination.*
@@ -369,7 +375,7 @@ Both are growth. They are different systems and must stay so.
 
 | | | |
 |---|---|---|
-| **1** | Finish the v1 seams | HTTPS, stalled sessions, mood, backups |
+| **1** | Finish the v1 seams | HTTPS, stalled sessions, ~~mood~~, backups |
 | ~~**2**~~ | ~~Personality as structured state~~ | **done** — Module 33, 2026-09-13 |
 | ~~**3**~~ | ~~Personality growth~~ | **done** — Module 34, 2026-09-13 |
 | ~~**4**~~ | ~~Companion controller API~~ | **done** — Module 35, 2026-09-14 |

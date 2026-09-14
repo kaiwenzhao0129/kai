@@ -101,13 +101,35 @@ the disagreement the bus exists to prevent.
 ## What a turn looks like
 
 ```
-enter busy()   activity=thinking  attention=user   expression follows the mood
-mood marker    emotion=happy                       expression=happy
-exit busy()    activity=idle      attention=ahead  expression=neutral
+enter busy()   activity=thinking  emotion=neutral  expression=lookUp   looking=user
+mood marker    activity=thinking  emotion=happy    expression=happy    looking=user
+exit busy()    activity=idle      emotion=happy    expression=happy    looking=ahead
 ```
 
 Attention returns with the activity. A face still fixed on somebody a minute
 after the answer finished reads as staring.
+
+### The mood must land before the activity does
+
+`backend/mood.py` states the rule: *"an expression that arrives a beat late is
+worse than none: it reads as a delayed reaction rather than a feeling."*
+
+Non-streaming `/chat` broke it. The mood was applied **after** `busy()`
+released, and watched on the live bus one turn published:
+
+```
+thinking  neutral  lookUp
+idle      neutral  neutral    ← the face returns to rest
+idle      relaxed  relaxed    ← and only then brightens
+```
+
+A renderer that animates transitions plays the return to neutral *before* the
+feeling — a visible flinch. The streaming path never had this: it sets the mood
+the instant the marker is parsed, mid-generation.
+
+Fixed by moving the split inside the block. The final state was correct either
+way, which is why the regression test asserts the **sequence** — the only thing
+a renderer actually consumes.
 
 ## What is not here
 
