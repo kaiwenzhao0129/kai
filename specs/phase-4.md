@@ -87,9 +87,17 @@ quiet**.
 **Dynamic state** — mood, energy, focus, excitement, frustration, curiosity,
 attention.
 
-> *Already built:* the dynamic layer (`personality/mood.py`) and one slice of
-> behavioural preferences (confirmed preferences reaching every turn). Identity
-> and core personality are still the rendered string.
+> **Built 2026-09-13 — [Module 33](33-structured-personality.md).** All four
+> layers are now distinct in code (`LAYER_OF`), in the file, and over HTTP.
+> Identity gained `purpose`, `values` and `relationship`. Core personality is
+> no longer a tuple of strings: a trait is a name and a **strength**, and below
+> 0.45 it is kept, served, and does not reach the model — the same bargain
+> `confirmed_at` makes for preferences. Behavioural preferences gained
+> `proactivity` and `challenge`, which change what Kai *does*. Dynamic state
+> needed nothing and was left alone.
+>
+> The strength is the load-bearing part: §4 needs *repeated evidence* to move
+> something gradually, and a string has nowhere to put "seen four times".
 
 ### Where each layer can live
 
@@ -132,9 +140,12 @@ Becomes learned personality
 ```
 
 > *Already built:* observation (distillation proposes), the confirmation rung
-> (`confirmed_at`, per-memory, no bulk agree), and the console surface that
-> announces it. **Not built:** repeated evidence, confidence, and the promotion
-> of a confirmed preference into core personality.
+> (`confirmed_at`, per-memory, no bulk agree), the console surface that
+> announces it, and — since Module 33 — somewhere for confidence to *go*
+> (`Trait.strength`) and a stated rule about what may move it (`CHANGED_BY`).
+> **Not built:** repeated evidence, the confidence score itself, and the
+> promotion of a confirmed preference into a trait. This is now the next rung,
+> and it is the first one with nothing missing underneath it.
 
 ### Learned → core
 
@@ -326,8 +337,8 @@ Both are growth. They are different systems and must stay so.
 | | | |
 |---|---|---|
 | **1** | Finish the v1 seams | HTTPS, stalled sessions, mood, backups |
-| **2** | Personality as structured state | the immediate major target |
-| **3** | Personality growth | the learned → core ladder |
+| ~~**2**~~ | ~~Personality as structured state~~ | **done** — Module 33, 2026-09-13 |
+| **3** | Personality growth | the learned → core ladder — **now the target** |
 | **4** | Companion controller API | how the brain talks to embodiment |
 | **5** | 3D Kai | character, rig, expressions, animation |
 | **6** | Desktop presence | Kai living on the computer |
