@@ -7,13 +7,24 @@ question is not what the fields say but what the model actually receives.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from dataclasses import replace
 
-from kai.backend.deps import MoodDep, PersonalityDep
-from kai.backend.schemas import PersonalityProfile, PersonalityResponse
+from fastapi import APIRouter, HTTPException, Request
+
+from kai.backend.deps import MemoryDep, MoodDep, PersonalityDep
+from kai.backend.schemas import (
+    PersonalityProfile,
+    PersonalityResponse,
+    PromoteTraitRequest,
+)
+from kai.errors import MemoryNotFoundError
+from kai.logging import get_logger
+from kai.memory import EVIDENCE_TO_PROMOTE, Kind
 from kai.personality import Personality
-from kai.personality.models import CHANGED_BY, Layer
+from kai.personality.models import CHANGED_BY, Layer, Trait
 from kai.personality.mood import Mood
+
+log = get_logger(__name__)
 
 router = APIRouter(prefix="/personality", tags=["personality"])
 
@@ -60,4 +71,100 @@ def put_personality(
         updated.save()
     # Replace it on app.state so the next chat uses it without a restart.
     request.app.state.personality = updated
+    return _response(updated, mood)
+
+
+@router.post(
+    "/traits",
+    response_model=PersonalityResponse,
+    summary="Promote a repeatedly observed preference into a trait",
+    responses={
+        404: {"description": "No memory with that id"},
+        409: {"description": "That memory is not a candidate"},
+    },
+)
+def promote(
+    request: PromoteTraitRequest,
+    http: Request,
+    personality: PersonalityDep,
+    memory: MemoryDep,
+    mood: MoodDep,
+) -> PersonalityResponse:
+    """The last rung of `specs/phase-4.md` §4, and the only one a person walks.
+
+        Observed -> Repeated -> Candidate -> Kaiwen confirms -> Learned
+
+    Three things have to be true, and each is checked here rather than assumed
+    by whoever calls it:
+
+    - it is a **preference**, because a fact is a recollection and has no
+      business becoming a trait;
+    - it is **confirmed**, so it is already allowed to shape a reply — a
+      preference not trusted with one turn is not trusted with every turn;
+    - it has been arrived at from at least `EVIDENCE_TO_PROMOTE` **distinct
+      sources**, so that no single conversation can put it here. That sentence
+      is `phase-4.md`'s, and this is the line that keeps it.
+
+    `CHANGED_BY` says character changes by "a preference confirmed often enough
+    to be promoted". This is that, and it is the only door: `PUT /personality`
+    can still write any trait by hand, deliberately, because a person editing
+    their assistant directly is not the thing this gate exists to stop.
+
+    The adjective comes from the caller. A preference is a sentence and a trait
+    is an adjective; turning one into the other is a judgement, and neither
+    module involved is allowed to reason.
+    """
+    try:
+        record = memory.get(request.memory_id)
+    except MemoryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if record.kind is not Kind.PREFERENCE:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"memory {record.id} is a {record.kind.value}, and only a "
+                "preference can become a trait"
+            ),
+        )
+    if not record.confirmed:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"memory {record.id} has not been agreed to, so it does not "
+                "shape a single reply yet - confirm it before promoting it"
+            ),
+        )
+    if record.evidence < EVIDENCE_TO_PROMOTE:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"memory {record.id} has been arrived at from "
+                f"{record.evidence} source(s); {EVIDENCE_TO_PROMOTE} distinct "
+                "sources are needed, so that no one conversation decides this"
+            ),
+        )
+
+    name = request.trait.strip()
+    # Replaced rather than appended if it is already there, so promoting the
+    # same preference twice raises a strength instead of rendering "You are
+    # concise, concise."
+    kept = tuple(t for t in personality.profile.traits if t.name != name)
+    updated = Personality(
+        replace(
+            personality.profile,
+            traits=(*kept, Trait(name, request.strength)),
+        ),
+        personality.path,
+    )
+    if updated.path is not None:
+        updated.save()
+    http.app.state.personality = updated
+    log.info(
+        "promoted memory #%s to trait %r at %.2f (%d sources)",
+        record.id,
+        name,
+        request.strength,
+        record.evidence,
+    )
     return _response(updated, mood)

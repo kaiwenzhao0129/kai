@@ -26,8 +26,20 @@ from kai.memory.models import Conversation, Kind, Record, Turn
 
 log = get_logger(__name__)
 
-SCHEMA_VERSION = 4
-"""2 added `memory_vectors`. The table is created if absent, and an absent row
+UNATTRIBUTED = "unknown"
+"""Where a memory stored with no source is recorded as having come from.
+
+All of them collapse to this one row, so unattributed repeats cannot be
+shown to be independent and do not count as though they were."""
+
+SCHEMA_VERSION = 5
+"""5 added `memory_evidence` and the `memories.evidence` count it summarises.
+Both need backfilling: every memory that already exists was observed at least
+once, and a count that started at zero for them would say the opposite of what
+is true. Backfilled from each memory's own `source`, which is exactly the one
+observation that is known to have happened.
+
+2 added `memory_vectors`. The table is created if absent, and an absent row
 means "not embedded yet", so an existing database needs no migration - it
 simply has nothing indexed until something embeds it.
 
@@ -61,7 +73,8 @@ CREATE TABLE IF NOT EXISTS memories (
     source     TEXT,
     created_at TEXT    NOT NULL,
     updated_at TEXT    NOT NULL,
-    confirmed_at TEXT
+    confirmed_at TEXT,
+    evidence   INTEGER NOT NULL DEFAULT 1
 );
 
 -- Storing the same thing twice is the main way a memory system becomes noise.
@@ -102,6 +115,30 @@ CREATE TABLE IF NOT EXISTS memory_vectors (
     created_at TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS memory_vectors_model ON memory_vectors (model);
+
+-- How many *distinct* occasions produced this memory.
+--
+-- The count, not the rows, is what anything reads, and it is recomputed from
+-- this table on every write rather than incremented - so it cannot drift from
+-- the thing it summarises.
+--
+-- A source appears at most once, and that is the whole safety property.
+-- `Memory.distil` is idempotent only "in practice": distilling one
+-- conversation twice produces near-duplicates when the model rephrases, and a
+-- naive counter would let a single conversation climb to the promotion
+-- threshold on its own. `specs/phase-4.md` forbids exactly that - "no single
+-- conversation may permanently redefine Kai" - so the primary key enforces it
+-- instead of a caller remembering to.
+--
+-- A memory stored with no source collapses to one row under 'unknown'. An
+-- unattributed repeat cannot be shown to be independent, so it does not count
+-- as though it were.
+CREATE TABLE IF NOT EXISTS memory_evidence (
+    memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    source    TEXT    NOT NULL,
+    first_at  TEXT    NOT NULL,
+    PRIMARY KEY (memory_id, source)
+) WITHOUT ROWID;
 
 -- Editing a memory's text invalidates its vector. Without this, recall would
 -- keep matching the words the memory used to contain - a bug that would look
@@ -238,6 +275,37 @@ class Store:
                     "UPDATE memories SET confirmed_at = created_at"
                 )
                 log.info("existing memories marked confirmed (schema %s -> 4)", was)
+            if "evidence" not in columns:
+                # Asked of the table rather than version-gated, for the reason
+                # `confirmed_at` gives above.
+                self._connection.execute(
+                    "ALTER TABLE memories ADD COLUMN evidence "
+                    "INTEGER NOT NULL DEFAULT 1"
+                )
+            if was < SCHEMA_VERSION:
+                # Every existing memory was observed at least once, from its
+                # own source. Seeding that is not cosmetic: an empty evidence
+                # table would say each of them had been observed zero times,
+                # and `evidence` is recomputed from this table on every write -
+                # so the first touch of an old memory would *lower* its count
+                # to one from whatever the column said.
+                self._connection.execute(
+                    """
+                    INSERT OR IGNORE INTO memory_evidence
+                        (memory_id, source, first_at)
+                    SELECT id, COALESCE(source, 'unknown'), created_at
+                      FROM memories
+                    """
+                )
+                self._connection.execute(
+                    """
+                    UPDATE memories SET evidence = (
+                        SELECT COUNT(*) FROM memory_evidence
+                         WHERE memory_evidence.memory_id = memories.id
+                    )
+                    """
+                )
+                log.info("seeded evidence for existing memories (schema %s -> 5)", was)
             if was < 3:
                 # The triggers only index turns written from now on, so every
                 # message that predates the index would be silently
@@ -353,6 +421,94 @@ class Store:
         sql += " ORDER BY created_at DESC LIMIT ?"
         params.append(limit)
         return [_record(row) for row in self._query(sql, tuple(params))]
+
+    def record_evidence(self, memory_id: int, source: str | None) -> int:
+        """Note that this memory was arrived at again, and from where.
+
+        Returns the number of *distinct* sources it has now. The count is
+        recomputed from `memory_evidence` rather than incremented, so it is a
+        summary of the rows and cannot disagree with them - which matters
+        because the promotion threshold reads the column and the safety
+        argument lives in the rows.
+
+        A repeat from a source already recorded changes nothing, by primary
+        key. That is what makes one conversation worth one piece of evidence
+        however many times it is distilled.
+        """
+        with self._write() as connection:
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO memory_evidence (memory_id, source, first_at)
+                VALUES (?, ?, ?)
+                """,
+                (memory_id, source or UNATTRIBUTED, _now()),
+            )
+            cursor = connection.execute(
+                """
+                UPDATE memories SET evidence = (
+                    SELECT COUNT(*) FROM memory_evidence
+                     WHERE memory_evidence.memory_id = ?
+                )
+                WHERE id = ?
+                RETURNING evidence
+                """,
+                (memory_id, memory_id),
+            )
+            row = cursor.fetchone()
+            return int(row["evidence"]) if row else 0
+
+    def evidence_for(self, memory_id: int) -> list[str]:
+        """The distinct sources this memory has been arrived at from.
+
+        Served so that "seen three times" can be answered with *which three*.
+        A count on its own is a number a person has to trust; the sources are
+        the thing that makes it checkable.
+        """
+        return [
+            row["source"]
+            for row in self._query(
+                "SELECT source FROM memory_evidence WHERE memory_id = ? "
+                "ORDER BY first_at",
+                (memory_id,),
+            )
+        ]
+
+    def repeated(self, kind: Kind | None, minimum: int, limit: int) -> list[Record]:
+        """Memories observed from at least `minimum` distinct sources.
+
+        Confirmed only. A preference that is not yet allowed to shape a single
+        reply has no business becoming part of who Kai is, however often it has
+        been noticed - the two gates are deliberately in series.
+        """
+        sql = "SELECT * FROM memories WHERE evidence >= ? AND confirmed_at IS NOT NULL"
+        params: list = [minimum]
+        if kind is not None:
+            sql += " AND kind = ?"
+            params.append(kind.value)
+        sql += " ORDER BY evidence DESC, importance DESC LIMIT ?"
+        params.append(limit)
+        return [_record(row) for row in self._query(sql, tuple(params))]
+
+    def evidence_disagrees(self) -> list[tuple[int, int, int]]:
+        """Memories whose `evidence` column is not what the rows say.
+
+        Should always be empty. It exists because the column is a cache, and a
+        cache nothing checks is a cache that is wrong for a week before anybody
+        notices - which is the story of every entry in this repository's list
+        of nine.
+        """
+        return [
+            (row["id"], row["evidence"], row["actual"])
+            for row in self._query(
+                """
+                SELECT m.id, m.evidence,
+                       (SELECT COUNT(*) FROM memory_evidence e
+                         WHERE e.memory_id = m.id) AS actual
+                  FROM memories m
+                 WHERE m.evidence != actual
+                """
+            )
+        ]
 
     def touch_memory(self, memory_id: int, importance: int) -> None:
         """Bump a memory that was just remembered again, differently worded.
@@ -738,4 +894,5 @@ def _record(row: sqlite3.Row) -> Record:
         # The column is guaranteed by `Store.__init__`, which adds it to any
         # table that predates it, so this needs no defensive lookup.
         confirmed_at=_parse(row["confirmed_at"]) if row["confirmed_at"] else None,
+        evidence=row["evidence"],
     )

@@ -43,6 +43,7 @@ __all__ = [
     "Summariser",
     "Distiller",
     "Embedder",
+    "EVIDENCE_TO_PROMOTE",
     "NAME",
     "SPEC",
 ]
@@ -84,6 +85,20 @@ relationship to the question at all. Under fusion that is actively harmful: a
 memory with similarity 0.0 arriving at rank 3 still earns rank credit and can
 outscore a genuine match found by only one engine. The floor is deliberately
 low; it exists to exclude the unrelated, not to judge the relevant."""
+
+EVIDENCE_TO_PROMOTE: Final[int] = 3
+"""Distinct sources a confirmed preference needs before it is a candidate for
+becoming a trait.
+
+Three, and the number is stated rather than measured because there is nothing
+here to measure yet. The argument for it: one is the observation itself and
+says nothing; two is a coincidence and is the number a single re-run of
+distillation could reach if sources were not counted; three is the smallest
+number that means "this keeps happening" - and a trait is the most permanent
+thing in this system, so the threshold should be the one that is hard to reach
+by accident rather than the one that promotes soonest.
+
+Sources, not occasions. See `memory_evidence` in `store.py`."""
 
 DUPLICATE_SIMILARITY = 0.92
 """Above this, two memories are the same fact worded differently.
@@ -421,14 +436,26 @@ class Memory:
                 # phrasing would spend a second recall slot saying the first
                 # thing again.
                 self._store.touch_memory(already.id, importance)
+                seen = self._store.record_evidence(already.id, source)
                 refreshed = self._store.get_memory(already.id)
                 assert refreshed is not None
-                log.info("already remembered as #%s: %.60s", already.id, content)
+                log.info(
+                    "already remembered as #%s (%d source%s): %.60s",
+                    already.id,
+                    seen,
+                    "" if seen == 1 else "s",
+                    content,
+                )
                 return refreshed
 
         memory_id = self._store.add_memory(
             kind, content, subject, importance, source, confirmed=not inferred
         )
+        # Both branches of `add_memory` land here - a fresh insert and an
+        # identical string that conflicted - and both are an observation. The
+        # first gives the memory its evidence of one; the second is a genuine
+        # repeat if it came from somewhere new and nothing if it did not.
+        self._store.record_evidence(memory_id, source)
         record = self._store.get_memory(memory_id)
         assert record is not None  # just written
         log.debug("stored %s #%s: %.60s", kind.value, memory_id, content)
@@ -618,6 +645,44 @@ class Memory:
         to be allowed to assume.
         """
         return self._store.unconfirmed(kind, limit)
+
+    def evidence_disagrees(self) -> list[tuple[int, int, int]]:
+        """Memories whose evidence count is not what the recorded sources say.
+
+        Always empty in a healthy database - `record_evidence` recomputes the
+        count rather than incrementing it, so there is no arithmetic to get
+        wrong. Exposed anyway, because the number gates promotion into
+        personality and a cache nothing checks is a cache that is wrong for a
+        week before anybody notices.
+        """
+        return self._store.evidence_disagrees()
+
+    def evidence_for(self, memory_id: int) -> list[str]:
+        """Which distinct sources produced this memory.
+
+        `Record.evidence` is the count; this is what it counted. A number a
+        person is asked to act on should be checkable.
+        """
+        return self._store.evidence_for(memory_id)
+
+    def candidates(self, *, limit: int = 10) -> list[Record]:
+        """Confirmed preferences seen often enough to be worth becoming a trait.
+
+        The top of `specs/phase-4.md` §4's ladder, and the rung this method
+        exists to make reachable:
+
+            Observed -> Repeated -> Candidate -> Kaiwen confirms -> Learned
+
+        **Two gates in series, not one.** `confirmed_at` says a preference may
+        shape replies; being a candidate says it may become part of who Kai is.
+        A preference that is not allowed to act once has no business being
+        promoted however often it has been noticed, so this asks for both.
+
+        Nothing here promotes anything. It reports what is ready, and a person
+        does the rest - which is the same trade every write in this system
+        makes.
+        """
+        return self._store.repeated(Kind.PREFERENCE, EVIDENCE_TO_PROMOTE, limit)
 
     def recall(self, *, kind: Kind | None = None, limit: int = 10) -> list[Record]:
         """The most important memories, no query needed.

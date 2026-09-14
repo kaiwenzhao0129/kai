@@ -79,6 +79,7 @@ Prioritize long-term maintainability over quick solutions.
 | 31 | [Kai v1 Release](31-release.md) | all |
 | 32 | [The Console](32-console.md) | 13, 19, 20 |
 | 33 | [Personality as Structured State](33-structured-personality.md) | 9 |
+| 34 | [Personality Growth](34-personality-growth.md) | 5, 9, 33 |
 
 Modules 0-21 built the subsystems. From 22 the phase is integration rather than
 more subsystems — see [`phase-3.md`](phase-3.md) for Modules 22-31 and why the

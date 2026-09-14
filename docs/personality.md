@@ -62,6 +62,40 @@ two prompts are *equal*, not similar.
 Traits render in the order they were written. Sorting by strength would rewrite
 the sentence every time a number moved.
 
+## Where a trait comes from
+
+A trait can be written by hand. It can also be **grown**, and that path has
+gates on it — `specs/phase-4.md` §4, built as
+[Module 34](../specs/34-personality-growth.md):
+
+```
+Kai notices a preference          distillation, from a transcript
+    ↓                             stored unconfirmed; shapes nothing
+You agree to it                   confirmed_at — now it shapes replies
+    ↓
+It keeps coming up                three *distinct* conversations
+    ↓                             /memory/candidates
+You give it a word                POST /personality/traits
+    ↓
+It is part of who Kai is          a trait in personality.toml
+```
+
+**Two gates in series.** A preference not trusted with one reply is not trusted
+with every reply, however often it has been noticed.
+
+**The adjective is yours.** A preference is a sentence and a trait is an
+adjective; going from one to the other is a judgement, and it is the one piece
+of judgement in the whole ladder that a person keeps.
+
+**Three distinct sources**, counted by conversation and not by occasion —
+because distilling one conversation twice produces near-duplicates, and a
+naive count would let a single conversation put a trait into who Kai is. That
+is the one thing `phase-4.md` says must never happen.
+
+`PUT /personality` still writes any trait directly. That is not an
+inconsistency: the gate stops *Kai* changing itself off one conversation, not
+you editing your own assistant.
+
 ## Two fields that change what Kai does
 
 `formality`, `humour` and `verbosity` change how Kai **sounds**.
@@ -263,14 +297,14 @@ while trying to make Kai friendlier.
 
 - **One profile.** No per-context personas — no "terse at work, chatty at
   home".
-- **Nothing learns the profile.** Kai does not notice you always ask for
-  shorter answers and adjust; you edit the file, or confirm a preference.
-  A trait now has a *strength* for exactly this reason — there is somewhere
-  for repeated evidence to go — but nothing yet writes to it. That is the
-  learned → core ladder, `specs/phase-4.md` §4, and it needs a confidence
-  score that does not exist.
-- **`CHANGED_BY` is stated, not enforced.** It says a person alone may change
-  identity. Nothing today tries to, so there is nothing to stop; it is the
-  contract the ladder will be built against rather than a guard that fires.
+- **No trait strength moves on its own.** A promoted trait lands where the
+  person put it and stays there. Further evidence does not raise it: drift with
+  no decision in it is what the ladder is shaped to avoid.
+- **No provenance.** The file records that Kai is concise, not which memory
+  made it so. *"Why am I like this?"* is a real question and needs a nested
+  TOML shape the file does not have.
+- **`CHANGED_BY` is stated for identity, enforced for character.** Promotion
+  goes through one gate that checks all three conditions; nothing yet tries to
+  change identity, so there is nothing to stop there.
 - **No preview.** `GET /personality` shows the prompt, but there is no way to
   try a change against a sample question before saving it.

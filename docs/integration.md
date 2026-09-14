@@ -100,6 +100,15 @@ connection.**
 > longer a string but a name with a **strength**, which is the thing the
 > learned → core ladder needs and could not have without this. Below 0.45 a
 > trait is kept, served, and does not act. Only the ladder itself is left.
+>
+> **2026-09-13, later.** And now it is not — Module 34. The middle rungs
+> (repeated evidence, confidence, promotion) are built, and the middle one
+> needed no new machinery: `store()` already recognised a memory it held and
+> threw away the fact that it had happened again. Evidence counts *distinct
+> sources* so that one conversation distilled twice cannot promote anything.
+> `GET /memory/candidates` reports what is ready; `POST /personality/traits` is
+> where a person decides, and it asks for the adjective. **Section 1 of this
+> audit is closed.**
 
 ### 2. Knowledge: ten endpoints, zero rows, and nothing that could ever write one
 

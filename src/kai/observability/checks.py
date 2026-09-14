@@ -437,6 +437,32 @@ def _writes_still_require_confirmation(parts: dict[str, Any]) -> Outcome:
     return failed(expected, f"{name} RAN WITHOUT CONFIRMATION")
 
 
+def _evidence_matches_its_rows(parts: dict[str, Any]) -> Outcome:
+    """Whether `memories.evidence` still agrees with `memory_evidence`.
+
+    The column is a cache of a `COUNT(*)`, and a cache nothing checks is a
+    cache that is wrong for a week before anybody notices. That is not a
+    general worry here, it is this repository's documented habit.
+
+    What makes it worth a check rather than a comment: the number gates
+    promotion into `personality`. A count that drifted upward would let a
+    single conversation put a trait into who Kai is, which is the one thing
+    `specs/phase-4.md` says must never happen - and it would do it quietly,
+    because nothing about a wrong integer looks wrong.
+    """
+    expected = "every memory's evidence count matches the sources recorded for it"
+    memory = parts.get("memory")
+    if memory is None:
+        return skipped(expected, "no memory")
+    disagreeing = memory.evidence_disagrees()
+    if not disagreeing:
+        return passed(expected, f"{memory.count()} memories, none disagreeing")
+    first = ", ".join(
+        f"#{mid} says {said} and has {actual}" for mid, said, actual in disagreeing[:3]
+    )
+    return failed(expected, f"{len(disagreeing)} disagree: {first}")
+
+
 def _backups_are_recent(parts: dict[str, Any]) -> Outcome:
     """Whether anything is still being written to the backup disk.
 
@@ -532,5 +558,10 @@ BUILTIN: Sequence[Check] = (
         "backup-recent",
         "Something is still being written to the backup disk.",
         _backups_are_recent,
+    ),
+    Check(
+        "evidence-consistent",
+        "The count that gates promotion matches the sources behind it.",
+        _evidence_matches_its_rows,
     ),
 )

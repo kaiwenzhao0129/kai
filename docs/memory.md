@@ -377,6 +377,66 @@ the model rendered as `- (preference) ...` whenever it happened to be topical.
 The tests found the open door. Both are closed now, and that is the sort of
 thing worth writing down rather than quietly fixing.
 
+## How often, and from where
+
+`store()` has always recognised a memory it already holds and bumped it. What
+it did not do was record that it had happened **again** — so the signal
+`specs/phase-4.md` §4 calls *repeated evidence* was being produced and thrown
+away on every duplicate.
+
+`Record.evidence` is how many **distinct sources** arrived at a memory. One
+means observed once, which is every memory at the moment it is written.
+
+### Sources, not occasions, and that is the whole design
+
+`distil()` is idempotent *in practice* — it collapses identical content, and
+produces near-duplicates when the model rephrases. So a naive counter would let
+**one conversation** climb to the promotion threshold by being distilled twice,
+which is precisely what `phase-4.md` forbids: *no single conversation may
+permanently redefine Kai.*
+
+So evidence is a table keyed on `(memory_id, source)`. The primary key enforces
+the property instead of a caller remembering to.
+
+```
+store(pref, source="conversation:1")   evidence 1
+store(pref, source="conversation:1")   evidence 1   ← same conversation
+store(pref, source="conversation:2")   evidence 2
+```
+
+A memory stored with **no source** collapses to one row under `unknown`. An
+unattributed repeat cannot be shown to be independent, and this number decides
+what becomes permanent, so it is not counted as though it were.
+
+`memories.evidence` is a cache of that table's `COUNT(*)`, **recomputed** on
+every write rather than incremented, so there is no arithmetic to drift. The
+`evidence-consistent` self-check verifies it anyway — the number gates what
+becomes permanent, and nothing about a wrong integer looks wrong.
+
+### There is no confidence score
+
+§4 asks for confidence to increase. It does: `evidence` is the number. A
+separate float would be a monotone function of an integer — two numbers saying
+one thing — and a threshold is easier to argue with when it reads as a count of
+conversations.
+
+### Candidates
+
+`EVIDENCE_TO_PROMOTE = 3`. One is the observation itself; two is a coincidence,
+and is what a single re-run of distillation could reach if sources were not
+counted; three is the smallest number that means *this keeps happening*.
+
+`GET /memory/candidates` lists confirmed preferences that have reached it, with
+the sources behind each — a count on its own is a number a person has to trust.
+Reading it promotes nothing. `POST /personality/traits` is where a person
+decides, and it asks for an adjective, because a preference is a sentence and a
+trait is not. See [personality.md](personality.md).
+
+**Two gates in series.** A preference that is not yet allowed to shape a single
+reply has no business becoming part of who Kai is, however often it has been
+noticed. And a **fact** is never a candidate: being reminded of a recollection
+often does not make it part of a character.
+
 ## A preference is not a topic
 
 `Kind` exists because "a preference should surface almost always; a decision
@@ -434,6 +494,9 @@ quietly undo the only reason anybody deletes a conversation.
 | `POST` | `/memory/store` | remember something (idempotent) |
 | `POST` | `/memory/search` | keyword search over memories |
 | `GET` | `/memory/recall` | most important memories |
+| `GET` | `/memory/observed` | inferred, not yet agreed to |
+| `POST` | `/memory/{id}/confirm` | agree that one may act |
+| `GET` | `/memory/candidates` | agreed to, and seen often enough to promote |
 | `DELETE` | `/memory/{id}` | forget permanently |
 | `POST` | `/memory/conversations` | start one |
 | `POST` | `/memory/conversations/{id}/turns` | record a turn |
@@ -465,5 +528,8 @@ writer.
   today (above).
 - **No consolidation.** Near-duplicates ("likes concise answers" versus
   "prefers concise replies") both survive; only exact matches deduplicate.
+- **Evidence is never forgotten.** A preference observed three times in March
+  is still a candidate in September. There is no decay, and an argument for one
+  would need to say what a preference stopping is evidence *of*.
 - **`limit` on history is a turn count, not a token count.** A long conversation
   can still exceed the model's context.

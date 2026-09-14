@@ -154,6 +154,10 @@ def console(
         0,
     )
 
+    # Same rule, one rung up: how many are ready is status, which preference it
+    # is and which conversations produced it are memories.
+    candidates = _guard("candidates", lambda: len(state.memory.candidates(limit=50)), 0)
+
     return HTMLResponse(
         console_page.render(
             dashboard=dash,
@@ -171,6 +175,7 @@ def console(
             # A console with no time on it is the same hazard as a dashboard
             # showing no failures because nothing has been checked since Tuesday.
             noticed=noticed,
+            candidates=candidates,
             rendered_at=datetime.now(),
         )
     )

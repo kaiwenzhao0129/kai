@@ -13,6 +13,7 @@ from fastapi import APIRouter, Query
 from kai.backend.deps import InterfaceDep, MemoryDep
 from kai.backend.schemas import (
     AddTurnRequest,
+    Candidate,
     ConversationResponse,
     MemoryRecord,
     SearchMemoryRequest,
@@ -42,6 +43,7 @@ def _to_schema(record: Record) -> MemoryRecord:
         created_at=record.created_at.isoformat(),
         updated_at=record.updated_at.isoformat(),
         confirmed_at=(record.confirmed_at.isoformat() if record.confirmed_at else None),
+        evidence=record.evidence,
     )
 
 
@@ -91,6 +93,31 @@ def observed(
     other memory. What it is not is *acting*: an unconfirmed preference does
     not shape replies. This is how you see what Kai would like to assume."""
     return [_to_schema(r) for r in memory.observed(kind=kind, limit=limit)]
+
+
+@router.get(
+    "/candidates",
+    response_model=list[Candidate],
+    summary="Preferences ready to become part of who Kai is",
+)
+def candidates(
+    memory: MemoryDep, limit: int = Query(default=10, ge=1, le=50)
+) -> list[Candidate]:
+    """The top of `specs/phase-4.md` §4's ladder, reported and not acted on.
+
+    Two gates in series, and both must be open: the preference has been agreed
+    to (so it is allowed to shape replies at all), and it has been arrived at
+    from at least three distinct sources (so no one conversation put it here).
+
+    Nothing is promoted by reading this. `POST /personality/traits` is where a
+    person decides, and it asks for the adjective - because a preference is a
+    sentence and a trait is an adjective, and turning one into the other is a
+    judgement rather than a transformation.
+    """
+    return [
+        Candidate(memory=_to_schema(record), sources=memory.evidence_for(record.id))
+        for record in memory.candidates(limit=limit)
+    ]
 
 
 @router.post(
