@@ -59,7 +59,7 @@ def get_device(device: DeviceDep) -> DeviceStateResponse:
     "",
     response_model=DeviceStateResponse,
     summary="Change what the device is doing",
-    responses={422: {"description": "Unknown activity or emotion"}},
+    responses={422: {"description": "Unknown activity, emotion or attention"}},
 )
 def post_device(update: DeviceUpdate, device: DeviceDep) -> DeviceStateResponse:
     """Change some fields, leaving the rest alone.
@@ -73,6 +73,7 @@ def post_device(update: DeviceUpdate, device: DeviceDep) -> DeviceStateResponse:
     state = device.update(
         activity=update.activity,
         emotion=update.emotion,
+        attention=update.attention,
         yaw=update.yaw,
         pitch=update.pitch,
     )

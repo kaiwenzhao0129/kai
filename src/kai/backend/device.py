@@ -48,12 +48,20 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
+from kai.companion import Attention, Controller, Intent
 from kai.logging import get_logger
 
 log = get_logger(__name__)
 
 Activity = Literal["idle", "listening", "thinking", "speaking"]
 Emotion = Literal["neutral", "happy", "sad", "angry", "relaxed", "surprised"]
+
+CONTROLLER: Final[Controller] = Controller()
+"""The one thing that knows both vocabularies.
+
+Stateless, so a module-level instance is a convenience rather than shared
+state. It is here because this is where intent becomes something a renderer
+can draw, and `kai/companion/` is forbidden to know that a renderer exists."""
 
 ACTIVITIES: Final[frozenset[str]] = frozenset(
     {"idle", "listening", "thinking", "speaking"}
@@ -69,6 +77,11 @@ an emotion to a blendshape without a translation table, and a model downloaded
 from anywhere already speaks it. A richer set would have to be invented, agreed,
 and then implemented twice.
 """
+
+ATTENTIONS: Final[frozenset[str]] = frozenset(a.value for a in Attention)
+"""Taken from `kai/companion/`, not restated. A second list here would be a
+second thing to keep in step, which is how a renderer ends up with an attention
+it cannot place."""
 
 HEARTBEAT_SECONDS: Final[float] = 15.0
 """How long a subscriber waits before being sent a comment frame.
@@ -98,6 +111,22 @@ class DeviceState:
     activity: Activity = "idle"
     emotion: Emotion = "neutral"
 
+    expression: str = "neutral"
+    """What the face is doing this instant, as a VRM expression preset.
+
+    Derived from the emotion and the activity by `kai/companion/`, never posted
+    directly. An emotion changes slowly and an expression changes with what Kai
+    is busy with, and a renderer given only the first cannot tell the
+    difference between neutral-while-idle and neutral-while-thinking."""
+
+    attention: str = Attention.AHEAD.value
+    """Where Kai is looking, named rather than measured.
+
+    The gaze below is this, in radians. Both are carried because they are for
+    different readers: a renderer needs the angles, and anything reasoning about
+    what Kai is doing needs the word. `specs/phase-4.md` §10's "Kai's house",
+    at the smallest scale that has something to produce it."""
+
     yaw: float = 0.0
     """Where the device is looking, left-negative, in radians."""
 
@@ -115,6 +144,8 @@ class DeviceState:
         return {
             "activity": self.activity,
             "emotion": self.emotion,
+            "expression": self.expression,
+            "attention": self.attention,
             "gaze": {"yaw": self.yaw, "pitch": self.pitch},
             "revision": self.revision,
         }
@@ -155,6 +186,7 @@ class Device:
         *,
         activity: str | None = None,
         emotion: str | None = None,
+        attention: str | None = None,
         yaw: float | None = None,
         pitch: float | None = None,
         expect_activity: str | None = None,
@@ -183,16 +215,40 @@ class Device:
             raise ValueError(f"activity must be one of {sorted(ACTIVITIES)}")
         if emotion is not None and emotion not in EMOTIONS:
             raise ValueError(f"emotion must be one of {sorted(EMOTIONS)}")
+        if attention is not None and attention not in ATTENTIONS:
+            raise ValueError(f"attention must be one of {sorted(ATTENTIONS)}")
 
         with self._lock:
             if expect_activity is not None and self._state.activity != expect_activity:
                 return self._state
+
+            # Intent first, then the pose it implies, then anything posted
+            # raw. A face tracker still writes `yaw` and `pitch` directly and
+            # still wins, because it is reporting a measurement and the
+            # controller is only reasoning - "look at the user" is a guess
+            # about where the user is until something has actually looked.
+            intent = Intent(
+                feeling=emotion if emotion is not None else self._state.emotion,
+                activity=activity if activity is not None else self._state.activity,
+                attention=Attention(
+                    attention if attention is not None else self._state.attention
+                ),
+            )
+            pose = CONTROLLER.pose(intent)
 
             changes: dict[str, Any] = {}
             if activity is not None and activity != self._state.activity:
                 changes["activity"] = activity
             if emotion is not None and emotion != self._state.emotion:
                 changes["emotion"] = emotion
+            if attention is not None and attention != self._state.attention:
+                changes["attention"] = attention
+                # Only when the *intent* moved. Recomputing gaze on every
+                # update would stamp the controller's idea over a tracker's
+                # measurement thirty times a second.
+                changes["yaw"], changes["pitch"] = pose.yaw, pose.pitch
+            if pose.expression != self._state.expression:
+                changes["expression"] = pose.expression
             if yaw is not None and yaw != self._state.yaw:
                 changes["yaw"] = yaw
             if pitch is not None and pitch != self._state.pitch:
@@ -212,8 +268,16 @@ class Device:
         return current
 
     @contextlib.contextmanager
-    def busy(self, activity: str = "thinking") -> Iterator[None]:
+    def busy(
+        self, activity: str = "thinking", *, attention: str = Attention.USER.value
+    ) -> Iterator[None]:
         """Hold an activity for the duration of a block, then let it go.
+
+        `attention` defaults to the person, because the overwhelming majority
+        of busy blocks are a turn somebody asked for. Kai's own business - a
+        scheduled task, a nightly pass - passes `self`, and the difference is
+        the point: "Kai is thinking" and "Kai is thinking about something you
+        said" are different things for a face to show.
 
         Sets `activity` on entry and returns to `idle` on exit - but only if
         nothing else has claimed it meanwhile. The device owns `speaking`,
@@ -226,11 +290,19 @@ class Device:
         forever is worse than one that simply fails, because the device is then
         lying about what it is doing and nothing will ever correct it.
         """
-        self.update(activity=activity)
+        self.update(activity=activity, attention=attention)
         try:
             yield
         finally:
-            self.update(activity="idle", expect_activity=activity)
+            # Attention returns with the activity. A face still fixed on
+            # somebody a minute after the answer finished reads as staring,
+            # and the resting pose is `ahead` rather than `away` because
+            # looking straight ahead is attentive and looking off is not.
+            self.update(
+                activity="idle",
+                attention=Attention.AHEAD.value,
+                expect_activity=activity,
+            )
 
     async def subscribe(
         self, *, heartbeat: float = HEARTBEAT_SECONDS

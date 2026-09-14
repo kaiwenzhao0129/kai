@@ -37,6 +37,7 @@ IMPLEMENTED = (
     "vision",
     "speech",
     "diary",
+    "companion",
 )
 
 PENDING: tuple[str, ...] = ()

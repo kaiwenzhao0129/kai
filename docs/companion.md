@@ -1,0 +1,121 @@
+# The companion controller
+
+Intent in, pose out. One pure function, and it is the only thing in Kai that
+knows both vocabularies.
+
+## The line
+
+```
+Intent        what Kai decided          feeling, activity, attention
+  │
+  ▼           kai/companion/ — and nothing else
+Pose          what a renderer draws     emotion, expression, gaze
+```
+
+An intent says **look at the person I am talking to**. A pose says
+`yaw = 0.0, pitch = 0.05`.
+
+The brain must never write the second — those are a renderer's units, and a
+brain that wrote them would be tied to one body. A renderer must never guess the
+first — *"the person"* is not a fact a blendshape knows.
+
+`specs/phase-4.md` §7 asks for this **before any 3D**, because it is the
+decision that lets the model, the character, the renderer and the animation
+system each be replaced without rebuilding Kai's brain.
+
+## Emotion is not expression
+
+| | changes | example |
+|---|---|---|
+| `emotion` | slowly — what Kai feels | `neutral` |
+| `expression` | this instant — what the face does | `lookUp` |
+
+Neutral-while-thinking must not look identical to neutral-while-idle. A face
+that holds still through eight seconds of silence reads as frozen; one that
+looks up reads as working something out.
+
+That decision belongs to **neither end**. `lookUp` is a blendshape the brain has
+never heard of; *"is thinking"* is a state the renderer is not told the meaning
+of. So it lives in the one place that knows both.
+
+A *felt* emotion survives thinking — thinking and pleased should look pleased,
+because the feeling is the rarer signal and the one a person reads. Only
+`neutral` gives way.
+
+## Attention is a place
+
+```
+ahead   nothing in particular — the resting pose, not an absence of one
+user    the person Kai is talking to
+screen  what is being worked on
+self    Kai's own business — a scheduled task, a nightly pass
+away    disengaged
+```
+
+`ahead` and `away` are two values on purpose: straight ahead reads as
+attentive, off to the side reads as not listening, and a companion needs both.
+
+The smallest honest piece of §10's *"Kai's house"*. A second monitor and a
+physical device are named there and are not here, because nothing can tell Kai
+it is at one yet.
+
+The bus carries the word **and** the angles. They are for different readers: a
+renderer needs the angles; anything reasoning about what Kai is doing needs the
+word. A page showing `yaw = -0.4` cannot say whether that is a glance or a
+stare.
+
+## A tracker wins over the controller
+
+`update()` applies the intent first and raw `yaw`/`pitch` second, and it only
+recomputes the gaze when the **attention itself moved**.
+
+An attention is a guess about where something probably is. Raw angles are a
+measurement. A face tracker at thirty frames a second must not be fought by a
+controller that has never looked at anything.
+
+```python
+device.update(attention="user", yaw=-0.4)  # yaw wins: -0.4
+device.update(activity="speaking")  # yaw stays -0.4
+```
+
+## Who writes what
+
+| field | produced by |
+|---|---|
+| `feeling` | the mood marker the model emits — **live** |
+| `activity` | `device.busy()` on every turn — **live** |
+| `attention` = `user` / `ahead` | `device.busy()` enter and exit — **live** |
+| `attention` = `screen` / `self` / `away` | `POST /device`; nothing in-tree yet |
+| `expression` | derived. **No writer, on purpose** |
+
+The last two rows are stated rather than glossed. The bus has always been an
+interface for writers that do not exist yet — there is no face tracker either —
+and "the controller is fully wired" would not be true.
+
+**`expression` has no writer** because a writer would be a second opinion about
+one face. `POST /device` **refuses** extra fields rather than ignoring them:
+`expression` is in every response and looks writable, and silently dropping it
+would leave a caller believing it had set a face it had not — which is exactly
+the disagreement the bus exists to prevent.
+
+## What a turn looks like
+
+```
+enter busy()   activity=thinking  attention=user   expression follows the mood
+mood marker    emotion=happy                       expression=happy
+exit busy()    activity=idle      attention=ahead  expression=neutral
+```
+
+Attention returns with the activity. A face still fixed on somebody a minute
+after the answer finished reads as staring.
+
+## What is not here
+
+- **No action or destination.** §7 sketches `action = walk`,
+  `destination = secondary_monitor`. Nothing walks anywhere yet, and an enum
+  with no producer and no consumer is the defect this project keeps finding.
+- **No lip sync.** `speaking` picks no viseme. Visemes follow audio, not a state
+  flag.
+- **No state.** The controller holds nothing, so it cannot become a second place
+  the current pose lives. There is one already — the bus — and two would
+  disagree, which is the "box of parts" failure `docs/device.md` is about.

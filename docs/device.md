@@ -20,11 +20,24 @@ So there is one state, and everything reads from it.
 ## The state
 
 ```
-activity  idle | listening | thinking | speaking
-emotion   neutral | happy | sad | angry | relaxed | surprised
-gaze      { yaw, pitch }   radians, left-negative and down-negative
-revision  bumped on every accepted change
+activity    idle | listening | thinking | speaking
+emotion     neutral | happy | sad | angry | relaxed | surprised
+expression  a VRM expression preset — derived, never posted
+attention   ahead | user | screen | self | away
+gaze        { yaw, pitch }   radians, left-negative and down-negative
+revision    bumped on every accepted change
 ```
+
+`expression` and `attention` arrive from the **companion controller**, which is
+the only thing that knows both Kai's vocabulary and a renderer's. An emotion is
+what Kai feels and an expression is what the face is doing this instant; an
+attention is a place and a gaze is that place in radians. See
+[companion.md](companion.md) — the argument for the split is that it is what
+lets the renderer be replaced without touching the brain.
+
+`expression` has no writer, on purpose: a writer would be a second opinion about
+one face. `POST /device` refuses extra fields rather than ignoring them, so a
+caller that tries hears about it.
 
 The emotions are the **VRM standard expression presets**, which is not a
 coincidence. Taking the format's vocabulary means an avatar maps an emotion
