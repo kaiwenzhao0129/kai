@@ -139,13 +139,30 @@ Kaiwen confirms
 Becomes learned personality
 ```
 
-> *Already built:* observation (distillation proposes), the confirmation rung
-> (`confirmed_at`, per-memory, no bulk agree), the console surface that
-> announces it, and — since Module 33 — somewhere for confidence to *go*
-> (`Trait.strength`) and a stated rule about what may move it (`CHANGED_BY`).
-> **Not built:** repeated evidence, the confidence score itself, and the
-> promotion of a confirmed preference into a trait. This is now the next rung,
-> and it is the first one with nothing missing underneath it.
+**Two gates, in series.** `confirmed_at` says a preference may shape replies;
+being a candidate says it may become part of who Kai is. A preference not
+trusted with one reply is not trusted with every reply, however often it has
+been noticed.
+
+> **Built 2026-09-13 — [Module 34](34-personality-growth.md).** The whole
+> ladder now runs. The middle rung turned out to need no new machinery: its raw
+> material was already being produced and discarded, because `store()`
+> recognised a memory it held and forgot that it had happened again.
+>
+> Evidence counts **distinct sources**, not occasions, and that is the design
+> rather than a detail. `distil()` is idempotent only *in practice*, so one
+> conversation distilled twice produces near-duplicates — and a naive counter
+> would let a single conversation reach the threshold on its own, which is the
+> one thing this document forbids. A primary key on `(memory_id, source)`
+> enforces it instead of a caller remembering to.
+>
+> There is no separate confidence score, and there should not be: it would be a
+> monotone function of an integer. `EVIDENCE_TO_PROMOTE = 3` — one is the
+> observation, two is a coincidence, three means it keeps happening.
+>
+> The adjective comes from a person. A preference is a sentence and a trait is
+> an adjective; that is a judgement, and it is the one piece of judgement in the
+> ladder that stays with Kaiwen.
 
 ### Learned → core
 
@@ -338,8 +355,8 @@ Both are growth. They are different systems and must stay so.
 |---|---|---|
 | **1** | Finish the v1 seams | HTTPS, stalled sessions, mood, backups |
 | ~~**2**~~ | ~~Personality as structured state~~ | **done** — Module 33, 2026-09-13 |
-| **3** | Personality growth | the learned → core ladder — **now the target** |
-| **4** | Companion controller API | how the brain talks to embodiment |
+| ~~**3**~~ | ~~Personality growth~~ | **done** — Module 34, 2026-09-13 |
+| **4** | Companion controller API | how the brain talks to embodiment — **now the target** |
 | **5** | 3D Kai | character, rig, expressions, animation |
 | **6** | Desktop presence | Kai living on the computer |
 | **7** | Virtual world | multi-monitor movement, Kai's house |

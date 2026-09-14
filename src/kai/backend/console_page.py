@@ -255,8 +255,94 @@ function noticedItem(row) {
   return item;
 }
 
+// The rung above. Same split for the same reason: the count rode on the
+// cookie, the sentences need the real token.
+async function showCandidates() {
+  const said = document.getElementById('candidates-said');
+  const list = document.getElementById('candidates-list');
+  const t = token();
+  if (!t) { said.textContent = ' paste your token first'; return; }
+  said.textContent = ' loading...';
+  let rows;
+  try {
+    const response = await fetch('/memory/candidates', {
+      headers: {'authorization': 'Bearer ' + t},
+    });
+    if (!response.ok) {
+      said.textContent = response.status === 401
+        ? ' that token was not accepted' : ` failed (${response.status})`;
+      return;
+    }
+    rows = await response.json();
+  } catch (error) {
+    said.textContent = ' ' + error;
+    return;
+  }
+  said.textContent = '';
+  document.getElementById('show-candidates').hidden = true;
+  list.replaceChildren();
+  rows.forEach((row) => list.appendChild(candidateItem(row)));
+}
+
+function candidateItem(row) {
+  const item = document.createElement('div');
+  item.className = 'item';
+  const text = document.createElement('p');
+  text.textContent = row.memory.content;
+  const when = document.createElement('span');
+  when.className = 'when';
+  // The sources, not just the count. A number a person is asked to act on
+  // should be checkable.
+  when.textContent = ` \u00b7 seen in ${row.sources.join(', ')}`;
+  text.appendChild(when);
+  item.appendChild(text);
+
+  // An adjective, because a preference is a sentence and a trait is not. No
+  // default is offered: guessing the word would be the one piece of judgement
+  // this whole ladder exists to leave with a person.
+  const word = document.createElement('input');
+  word.type = 'text';
+  word.placeholder = 'one adjective, e.g. concise';
+  const go = document.createElement('button');
+  go.className = 'go';
+  go.textContent = 'Make this a trait';
+  const said = document.createElement('span');
+  said.className = 'said';
+  item.append(word, go, said);
+
+  go.addEventListener('click', async () => {
+    const trait = word.value.trim();
+    if (!trait) { said.textContent = ' give it a word first'; return; }
+    go.disabled = true;
+    said.textContent = ' ...';
+    try {
+      const response = await fetch('/personality/traits', {
+        method: 'POST',
+        headers: {
+          'authorization': 'Bearer ' + token(),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({memory_id: row.memory.id, trait: trait}),
+      });
+      if (response.ok) {
+        said.textContent = ` \u00b7 Kai is now ${trait}`;
+        word.disabled = true;
+      } else {
+        const body = await response.json().catch(() => ({}));
+        said.textContent = ' ' + (body.detail || `failed (${response.status})`);
+        go.disabled = false;
+      }
+    } catch (error) {
+      said.textContent = ' ' + error;
+      go.disabled = false;
+    }
+  });
+  return item;
+}
+
 document.addEventListener('click', (event) => {
   if (event.target.id === 'show-noticed') showNoticed();
+  if (event.target.id === 'show-candidates') showCandidates();
 });
 
 document.addEventListener('change', (event) => {
@@ -396,6 +482,37 @@ def _noticed(count: int) -> str:
     )
 
 
+def _candidates(count: int) -> str:
+    """How many preferences are ready to become part of who Kai is.
+
+    A count, for the reason `_noticed` gives: the number is status, the
+    sentence is a memory. Bound by the same rule and fetched the same way.
+
+    This is the top of `specs/phase-4.md` §4's ladder, and it gets a section
+    for the reason the rung below it did: the confirmation gate was built and
+    nothing announced it, so inferred preferences sat inert and invisible for a
+    week. A promotion nobody is told about would be the same failure one rung
+    higher - and this one is quieter still, because a candidate that is never
+    promoted looks exactly like having no candidates.
+    """
+    if not count:
+        return (
+            '<p class="empty">Nothing has been noticed often enough yet to be '
+            "worth making part of who Kai is.</p>"
+        )
+    things = "preference" if count == 1 else "preferences"
+    return (
+        f'<div class="noticed"><p class="what">{count} {things} '
+        "you have agreed to keep coming up.</p>"
+        '<p class="summary">They already shape replies. Making one a trait '
+        "changes who Kai is, which is more permanent - so it asks you for a "
+        "word, and nothing happens until you give one.</p>"
+        '<button class="go" id="show-candidates">Show me</button>'
+        '<span class="said" id="candidates-said"></span>'
+        '<div id="candidates-list"></div></div>'
+    )
+
+
 def _waiting(runs: list[Any], remaining: dict[int, float | None] | None = None) -> str:
     if not runs:
         return (
@@ -512,6 +629,7 @@ def render(
     plans: list[Any],
     activity: str = "idle",
     noticed: int = 0,
+    candidates: int = 0,
     version: str = "",
     rendered_at: datetime | None = None,
 ) -> str:
@@ -544,6 +662,8 @@ def render(
         f"{_waiting(awaiting, remaining)}"
         "<h2>What Kai has noticed</h2>"
         f"{_noticed(noticed)}"
+        "<h2>Ready to become part of who Kai is</h2>"
+        f"{_candidates(candidates)}"
         '<label class="token" for="token">Your token, to approve anything. '
         "Held for this browser session only, never stored on the server."
         '<input id="token" type="password" autocomplete="off" '

@@ -54,6 +54,20 @@ class Record:
     inferred from a passing remark quietly redefines how Kai behaves - which is
     the thing `specs/phase-4.md` forbids outright."""
 
+    evidence: int = 1
+    """How many *distinct* sources this memory has been arrived at from.
+
+    One means it was observed once, which is every memory at the moment it is
+    written. It climbs when something Kai already remembers is arrived at again
+    from somewhere else - a different conversation, a different tool call - and
+    it does **not** climb when the same conversation is distilled twice, which
+    is the whole reason it counts sources rather than occasions.
+
+    This is the "repeated evidence" rung of `specs/phase-4.md` §4. There is no
+    separate confidence score: a monotone function of this integer would be a
+    second number saying the same thing, and the threshold is easier to argue
+    with when it is a count of conversations."""
+
     @property
     def confirmed(self) -> bool:
         return self.confirmed_at is not None

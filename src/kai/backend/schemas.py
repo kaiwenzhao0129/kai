@@ -202,6 +202,41 @@ class MemoryRecord(BaseModel):
     unconfirmed ones. The field existed in the domain, was tested, gated
     behaviour, and was invisible to every caller."""
 
+    evidence: int = 1
+    """How many distinct sources arrived at this memory.
+
+    One means observed once. It climbs when something already remembered is
+    arrived at again from somewhere new, and does not climb when the same
+    conversation is distilled twice - it counts sources, not occasions. This is
+    the "repeated evidence" rung of `specs/phase-4.md` §4, and it is here
+    rather than only in the database because the promotion threshold is a
+    number a person is asked to act on."""
+
+
+class Candidate(BaseModel):
+    """A confirmed preference observed often enough to be worth becoming part
+    of who Kai is."""
+
+    memory: MemoryRecord
+    sources: list[str]
+    """Which distinct occasions produced it. The count on its own is a number a
+    person has to trust; this is what makes it checkable."""
+
+
+class PromoteTraitRequest(BaseModel):
+    """Turn a repeatedly observed preference into a trait.
+
+    The adjective is supplied by a person, not derived. A preference is a
+    sentence ("prefers concise technical explanations") and a trait is an
+    adjective ("concise"); going from one to the other is a judgement, and
+    `memory` is forbidden from containing AI reasoning while `personality` is
+    forbidden from importing memory. So it is asked for.
+    """
+
+    memory_id: int
+    trait: Annotated[str, Field(min_length=1, max_length=60)]
+    strength: Annotated[float, Field(ge=0.0, le=1.0)] = 0.7
+
 
 class StoreMemoryRequest(BaseModel):
     content: Annotated[str, Field(min_length=3, max_length=10_000)]
