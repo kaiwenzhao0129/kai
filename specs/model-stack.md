@@ -44,8 +44,13 @@ node worth considering rather than dismissing.
 **One machine, two names.** The always-on runtime is `kaiwen-venus-series`
 (100.68.170.10). Its DMI strings report Minisforum "Venus Series" / board AHWSA
 / vendor "Micro Computer (HK) Tech Limited"; the owner calls the same box the
-MS-01. These are not two computers and there is no second machine to survey. The
-RTX 3080 is in an eGPU enclosure attached to it and is not going anywhere.
+MS-01. These are not two computers, and there was no second machine to survey
+when this was written — the gaming PC joined the LAN and the node registry on
+2026-09-14, so there is one now, and it is a different box rather than a third
+name for this one. The RTX 3080 is in an eGPU enclosure attached to this
+machine; on 2026-09-14 that enclosure spent an afternoon unplugged after a house
+move, which is worth knowing before writing "is not going anywhere" about it
+again.
 
 The `ms-01-proxmox` tailnet node (100.111.209.52) is a separate, long-offline
 identity and is not involved in Kai.
@@ -121,10 +126,17 @@ Qwen 14B + memory + tools. This already feels surprisingly capable.
 **Version 3** — multiple models loaded dynamically (Qwen chat / DeepSeek coder /
 vision). On 32 GB RAM and 12 GB VRAM this means *swapping*, not co-residency.
 
-> Per `CLAUDE.md`: do not implement remote model execution until the network/API
-> architecture between the host and the gaming PC has been inspected and written
-> down. It has not been. This is now the *only* open hardware question — the
-> runtime host itself is settled.
+> ~~Per `CLAUDE.md`: do not implement remote model execution until the
+> network/API architecture between the host and the gaming PC has been inspected
+> and written down. It has not been.~~
+>
+> **Closed 2026-09-14.** The inspection happened on 2026-08-25 and was
+> re-measured after the mini PC moved into the same house as the gaming PC
+> (`docs/network.md`). Remote execution is no longer gated, and no longer
+> theoretical: the gaming PC runs Ollama on an RX 9070 XT, is registered as a
+> node, and reports online at 4 ms. What is still true is that swapping on 12 GB
+> is the local constraint — and that a second card with 16 GB is now the obvious
+> place to put what does not fit.
 
 ## The model is not the personality
 

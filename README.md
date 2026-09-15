@@ -6,10 +6,14 @@ Kai runs on hardware you own. Models, data, and runtime state stay on the machin
 rather than in someone else's cloud, and the assistant is assembled from small
 replaceable parts instead of one monolith.
 
-## Status: v1
+## Status: v1, plus six modules since
 
 All thirty-two specified modules (0-31) are implemented, and the build order in
-[CLAUDE.md](CLAUDE.md) is at its last item.
+[CLAUDE.md](CLAUDE.md) is at its last item. Six more have been built on top of
+it under [`specs/phase-4.md`](specs/phase-4.md) — console (32), structured
+personality (33), personality growth (34), companion controller (35),
+self-critique (36) and upgrade advisor (37) — so the specification set is 0-37.
+The v1 claims below are unchanged by them and are still the honest summary.
 
 **What v1 does.** Kai holds a conversation by text, speech or with an image, and
 remembers it. It recalls what it knows when the question is relevant. It turns a
@@ -22,10 +26,17 @@ is unavailable, saying which.
 **What v1 does not do**, stated because a release that only lists its strengths
 is a brochure:
 
-- **It cannot see on its own.** There is no camera on this host, no vision model
-  configured, and about 1.7 GB of VRAM free with the chat model resident. Kai
-  can be *shown* an image; that is a different thing, and
+- **It cannot see on its own.** There is no camera on this host and no vision
+  model configured, so `/chat/image` refuses with a 501. Kai can be *shown* an
+  image; that is a different thing, and
   [`specs/28-vision.md`](specs/28-vision.md) records why the rest is blocked.
+
+  **What changed on 2026-09-14** is the reason, not the claim. The blocker was
+  VRAM — a vision model does not fit in 12 GB beside `qwen3:14b`, so seeing cost
+  a ~7 s model swap each way. There is now a second node with 16 GB, the
+  registry reports vision-capable models on the local one, and
+  `/route/capabilities` answers `vision: true`. Kai still cannot see, but the
+  obstacle is a configuration decision rather than a shortage of hardware.
 - **It never acts without approval.** The agent loop runs read-only tools and
   every change waits for a person. That is a deliberate trade, not a gap - tools
   run as the backend's user with no operating-system sandboxing.
@@ -89,16 +100,26 @@ enforces are described in [`docs/architecture.md`](docs/architecture.md).
 
 ## How it is put together
 
-Two machines, one bridge:
+One machine does both jobs, and since 2026-09-14 a second one serves models:
 
 ```
-   Dev VM  ──git──▶  GitHub  ──git──▶  Ubuntu Host
-  (coding)                            (always-on runtime, RTX 3080)
+  ~/kai/repos/kai ──git──▶ GitHub ──deploy.sh──▶ ~/kai/app
+     (edit here)      (source of truth)      (always-on runtime)
+  └────────────────── Venus, RTX 3080 12 GB ──────────────────┘
+                              │
+                     LAN, 1.9 ms │
+                              ▼
+                     gaming PC — Ollama, RX 9070 XT 16 GB
 ```
 
-Code is written in an isolated development VM. GitHub is the source of truth. The
-Ubuntu host pulls what has been tested and runs it — it owns the GPU, the storage,
-and every always-on service.
+Development and production are two directories on the same Ubuntu host, with
+GitHub as the gate between them: `deploy.sh` pulls only what has been pushed and
+refuses to run while the runtime checkout is dirty. That host owns the GPU, the
+storage, and every always-on service.
+
+An isolated development VM used to do the editing. It was retired on 2026-09-05
+and the host took over both jobs; anything describing a VM is history, not
+current state.
 
 The intended shape of the assistant itself:
 
@@ -130,7 +151,7 @@ name capabilities, never machines.
 | `src/kai/` | One package per module; `backend/` wires them together |
 | `specs/` | The module specifications, and the order they were built in |
 | `docs/` | What each module does, and the measurements behind the decisions |
-| `tests/` | One file per module; `pytest` runs the lot in ~35 s |
+| `tests/` | One file per module; 83 files, ~1600 tests, `pytest` runs the lot in ~45 s |
 | `deploy/` | systemd units, the Ollama container, the GPU watchdog |
 
 ## Working on this

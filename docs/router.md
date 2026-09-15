@@ -119,11 +119,25 @@ so a caller whose node dies has somewhere to go.
 On the real registry, with both machines answering (as of 2026-09-14 evening —
 `local` at 3 ms, `gaming-pc` at 4 ms, both serving `qwen3:14b`):
 
-| task | route |
-|---|---|
-| chat, reasoning, coding, classification | `qwen3:14b` on venus |
-| embedding | `embeddinggemma:latest` on venus |
-| vision | **none** — no vision model is installed |
+| task | route | failover |
+|---|---|---|
+| chat, reasoning, coding, classification | `qwen3:14b` on venus | `qwen3:14b` on gaming-pc |
+| embedding | `embeddinggemma:latest` on venus | — |
+| vision | `qwen2.5vl:7b` on venus, **but see below** | `moondream:latest` on venus |
+
+Two things in that table are new as of 2026-09-14 evening.
+
+**There is a failover column at all.** `alternatives` has always been returned;
+until the second node answered, it never contained another machine. A caller
+whose node dies now has somewhere to go, which is what the field was for.
+
+**Vision is routable and still switched off.** The registry reports
+`qwen2.5vl:7b` and `moondream:latest` on the local node, and
+`/route/capabilities` answers `vision: true`. Kai still refuses `/chat/image`
+with a 501, because `VisionConfig.model` is empty — a deployment choice recorded
+in `config.py`, made when a vision model could not fit in 12 GB beside
+`qwen3:14b`. The 16 GB card on the second node is the first thing that has ever
+made that choice reconsiderable; see `specs/phase-4.md` item 12.
 
 Every completion task lands on the same model because it is the only one
 installed. That is the router working, not the router being pointless: the

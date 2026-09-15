@@ -300,6 +300,14 @@ graphics; a future device carries camera, microphone, display and sensors.
 
 All of it is **one Kai**, not several.
 
+> **Half-built 2026-09-14.** The gaming PC moved into the same house, and now
+> runs Ollama on an RX 9070 XT as a registered node — online at 4 ms, serving
+> `qwen3:14b`. Two nodes report present for the first time.
+>
+> It carries no work yet, and saying so is the point: both machines serve the
+> same model, so the nearer one takes every request. *Reachable* is not *used*,
+> and a node count is not a capability.
+
 ## 12 — Vision, solved by routing rather than by force
 
 The current constraint is hardware: `qwen3:14b` holds 10.2 of 12 GB.
@@ -313,6 +321,18 @@ Router → node selection → vision-capable compute → vision model → Kai co
 
 This is exactly where multi-device earns its place, and it means the language
 model does not have to be replaced to make the companion work.
+
+> **Unblocked 2026-09-14.** The compute this item was waiting for exists: a
+> second node with **16 GB** against the 3080's 12, registered and online. The
+> constraint above — `qwen3:14b` holding 10.2 of 12 GB — is now a statement about
+> one machine rather than about the system.
+>
+> This is the most valuable thing the second node makes possible, and it is more
+> valuable than the obvious use of it. Putting a *larger chat model* over there
+> competes with a local model that already answers well at 2 ms. Putting
+> **vision** over there adds something Kai cannot do at all, without evicting
+> anything from the 3080 — which is the whole argument of this item, now
+> affordable.
 
 ## 13 — Voice
 

@@ -131,19 +131,29 @@ including this one. Ask rather than assume.
 
 Infrastructure before features. Current priority:
 
-1. Protect existing data
+1. Protect existing data — *backups run nightly since 2026-09-05*
 2. Reliable storage
-3. Reliable networking
+3. Reliable networking — *ethernet since 2026-09-14; both machines on one LAN*
 4. Reliable development environment
-5. **Git/GitHub workflow ← we are here**
+5. Git/GitHub workflow
 6. Runtime environment
-7. Docker / services — *Docker + nvidia runtime already installed; unexercised*
-8. RTX 3080 + CUDA runtime — *driver present, no CUDA toolkit*
+7. Docker / services — *Docker + nvidia runtime installed and exercised: Ollama,
+   Caddy, Jellyfin and two others run as containers*
+8. RTX 3080 + CUDA runtime — *driver 595.84; no CUDA toolkit, and containerised
+   GPU work does not need one*
 9. Local AI services
-10. Gaming PC compute
-11. Kai functionality
+10. Gaming PC compute — *first node live 2026-09-14: Ollama on an RX 9070 XT,
+    registered and online*
+11. **Kai functionality ← we are here**
 
 Do not jump to 9–11 while 2–8 are unbuilt.
+
+**The marker moved on 2026-09-14**, having sat at item 5 long after it stopped
+being true — `README.md` had already said the order was "at its last item" while
+this list said otherwise, which is how a summary rots: not by being wrong at
+once, but by two documents disagreeing and neither being read beside the other.
+Items 1-10 are done or continuously maintained. Item 11 has been the real work
+since v1.
 
 ### What we are doing next
 
