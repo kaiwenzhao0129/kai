@@ -115,7 +115,7 @@ def test_status_counts_how_many_are_there(client):
     client.post("/nodes/refresh")
     after = client.get("/status").json()
     assert after["nodes"] == 2
-    assert after["nodes_present"] == 1, "one up, one at another site"
+    assert after["nodes_present"] == 1, "one up, one unreachable"
 
 
 def test_a_dead_node_does_not_break_the_backend(client):

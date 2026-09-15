@@ -35,6 +35,13 @@ Tailscale DERP relay at ~90 ms, and nothing is listening on it. That is not a
 temporary annoyance to be designed around — it is the normal case, and the
 module should make it boring.
 
+> **Superseded 2026-09-14.** The gaming PC was moved into the same house and is
+> now on this LAN at `192.168.0.136`, 0.35 ms away with no relay in the path.
+> That evening Ollama was installed on it, and it became the first second node
+> this registry has ever reported `online`. The module needed no change to
+> handle either state, which is the claim it was making. Current measurements:
+> `docs/network.md`.
+
 ## Requirements
 
 - Register a node: name, address, runtime, what it is for.

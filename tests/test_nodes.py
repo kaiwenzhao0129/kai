@@ -2,8 +2,10 @@
 
 The happy path is the boring one. What matters is that a node being absent is
 ordinary rather than exceptional, because `docs/network.md` measured the second
-machine to be at another site, behind a relay, serving nothing - which is the
-state Kai will find it in most days.
+machine serving nothing - which is the state Kai will find it in most days. It
+was at another site behind a relay when that was written; since 2026-09-14 it is
+on the same LAN and still serving nothing, which changes the reason and not the
+test.
 """
 
 from __future__ import annotations

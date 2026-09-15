@@ -35,6 +35,15 @@ The gate lifting does not mean the answer changed. It means the answer is
 written down: **the second machine is across the internet, usually asleep, and
 90 ms is the floor before a single token is generated.**
 
+> **Superseded 2026-09-14.** The second machine is not across the internet any
+> more: it moved into this house, shares the public address `68.109.94.27`, and
+> answers in 0.35 ms on the LAN. The 90 ms floor this module reasoned from is
+> gone. What is left of the reason to keep remote work opt-in is not distance but
+> that both machines now serve the same model, so the nearer one wins every
+> tie. Ollama answers over there as of that evening (`tailscaled` is still
+> stopped; Kai uses the LAN address). `Priority.QUALITY` is unchanged and still
+> the only path off this machine. Re-measured in `docs/network.md`.
+
 ## Kai already decides where computation happens
 
 `phase-3.md` says this module inherits Modules 11 and 12 rather than

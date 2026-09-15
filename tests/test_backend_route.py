@@ -21,7 +21,7 @@ EMBED = Model(
 
 @pytest.fixture
 def registry():
-    """One node up, one at another site - the measured normal case."""
+    """One node up, one unreachable - the measured normal case."""
 
     def prober(runtime, base_url, timeout):
         if "venus" in base_url:

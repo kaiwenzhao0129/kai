@@ -52,21 +52,40 @@ Two systems will eventually run AI work:
 
 Kai should eventually be *configurable* to route work between them.
 
-**The inspection this was gated on has been done** — corrected 2026-09-05. This
-paragraph used to end *"It has not been"*; [`docs/network.md`](docs/network.md)
-is that inspection, measured 2026-08-25, and it is committed next to this file.
+**The inspection this was gated on has been done** — corrected 2026-09-05,
+and **re-measured 2026-09-14 after the mini PC was moved**.
+[`docs/network.md`](docs/network.md) is that inspection and is committed next to
+this file; read it rather than this summary.
 
-What it found is the thing to carry forward: the two machines are **at different
-premises** (public addresses `76.170.7.174` and `68.109.94.27`), so every byte
-between them goes through a Tailscale relay in Los Angeles at **86-95 ms**, and
-`tailscale status` usually reports the gaming PC offline. Nothing in software
-turns two premises into one LAN.
+**The two machines are now in the same house**, on one LAN behind an ASUS router
+in AP mode: Venus on ethernet at `192.168.0.63`, the gaming PC at
+`192.168.0.136`, **0.35 ms** apart. They share the public address
+`68.109.94.27`, which is how we know it is one premises and not two subnets that
+look alike.
 
-So the gate is satisfied rather than reversed. Routing work to the second
-machine is a deliberate choice for jobs where **nobody is waiting**, never a
-default — which is exactly what Module 12's `Priority.QUALITY` expresses and
-what Module 29 made reachable. A 90 ms floor before the first token is fine for
-a nightly pass and wrong for a person mid-sentence.
+This paragraph used to say they were at different premises and 86-95 ms apart
+through a Tailscale relay. That was true on 2026-08-25 and is the reasoning
+Modules 11, 12 and 29 were built on, so **the specs still argue from it** — read
+those as provenance and `docs/network.md` as current state.
+
+**Something answers now, as of the evening of 2026-09-14.** Ollama 0.34.0 is
+installed on the gaming PC, bound to `0.0.0.0:11434` with a Windows Firewall
+rule admitting only `192.168.0.63`, serving `qwen3:14b` at **100% GPU** on the
+RX 9070 XT (52 tok/s, verified from Venus). Kai is configured for it:
+
+```
+KAI_NODES=gaming-pc=ollama@http://192.168.0.136:11434
+```
+
+`ollama`, not `lm-studio`: `brain.adapters.PROVIDERS` is `("ollama", "echo")`,
+so an LM Studio node would be probed and never called. `/status` reports
+`nodes: 2, nodes_present: 2` — two online nodes for the first time.
+
+**This does not yet buy anything.** Both machines serve the same model and the
+router prefers the nearer, so every request still lands locally. The second node
+pays off when it holds what the 3080 cannot: 16 GB against 12 GB. Nobody has
+tried a larger model there yet, and that — not more plumbing — is the next
+useful thing.
 
 ## Workspace separation
 
@@ -219,9 +238,11 @@ follow, and all three surprise somebody eventually:
   because tools are enabled. Those are errors rather than warnings on purpose.
   Read the token out of that file; it is not written down anywhere else.
 - **The bind is the tailnet address, not `0.0.0.0`.** Deliberate: the socket is
-  then not on `wlp90s0` at all, so ufw is the second line of defence rather
-  than the only one. Reaching Kai from the Wi-Fi LAN would need the bind
-  changed, not just a firewall rule.
+  then not on the LAN interface at all, so ufw is the second line of defence
+  rather than the only one. Reaching Kai from the house LAN would need the bind
+  changed, not just a firewall rule — and since 2026-09-14 that LAN is where the
+  gaming PC lives (`enp88s0` 192.168.0.63; the Wi-Fi interface this bullet used
+  to name is down).
 
 The cost is that the service cannot start before `tailscale0` has an address.
 `Restart=always` retries, so a boot where Tailscale is slow shows up as a few
@@ -335,8 +356,12 @@ not required for containerised GPU work.
 registers the `nvidia` runtime. 0 containers, 1 image. GPU-in-Docker is wired but
 has never been exercised.
 
-**Network** — Wi-Fi `wlp90s0` 10.168.168.239/24; Tailscale `100.68.170.10`;
-`virbr0` 192.168.122.1/24; `docker0` 172.17.0.1/16. ufw active.
+**Network** — re-measured 2026-09-14 after the move. Ethernet `enp88s0`
+192.168.0.63/24 at 1000 Mb/s, gateway 192.168.0.1 (the ASUS); Tailscale
+`100.68.170.10`; `virbr0` 192.168.122.1/24; `docker0` 172.17.0.1/16;
+`br-f2472b3d71b8` 172.18.0.1/16. ufw active. Wi-Fi `wlp90s0` is down and
+unused, as are both SFP+ ports. Previously Wi-Fi 10.168.168.239/24 at the old
+site.
 
 **Always-on services** — Sunshine (LizardByte) is an enabled user service listening
 on `0.0.0.0` ports 47984/47989/47990/48010, for Moonlight remote desktop. The host
@@ -357,9 +382,11 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   wrong disk and felt safe using Jellyfin's. Corrected 2026-09-05, and stated by
   UUID because this file already warns two sections above that the device
   letters swapped once and must not be trusted.
-- **The host is on Wi-Fi, not ethernet.** For an always-on runtime intended to
-  serve models to other machines, this is a reliability and throughput question
-  that has not been considered.
+- ~~**The host is on Wi-Fi, not ethernet.**~~ — **resolved 2026-09-14**, by the
+  machine being moved rather than by anyone deciding. `enp88s0` is up at
+  1000 Mb/s full duplex and `wlp90s0` has no carrier. The box also has two
+  unused SFP+ ports if 1 GbE ever becomes the limit; nothing measured says it
+  is.
 - **Docker data and the Ollama models both live on `/`** (the 930 GB NVMe), not
   on either bulk disk. This is now the intended arrangement, not an accident —
   the NVMe is the fast disk and models belong there. 746 GB free, so there is
@@ -380,10 +407,36 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   scoping it to `tailscale0` via ufw is the obvious hardening step.
 - ~~The gaming PC's network/API architecture remains uninspected.~~ —
   **resolved 2026-08-25**, written up in `docs/network.md` and acted on by
-  Module 29. It is at a different site, reachable only through a Los Angeles
-  relay at 86-95 ms, and usually offline. Remote model execution is no longer
-  gated; what remains true is that it is only sensible when nobody is waiting,
-  and no remote node is configured on this host (`KAI_NODES` is unset).
+  Module 29. **Superseded 2026-09-14**: the machine is no longer at another
+  site. It is on this LAN at `192.168.0.136`, 0.35 ms away, and the argument
+  that remote work is only sensible when nobody is waiting no longer follows
+  from distance.
+- ~~**Nothing on the gaming PC answers.**~~ — **resolved 2026-09-14.** Ollama
+  0.34.0 serves `qwen3:14b` there at 100% GPU; `KAI_NODES` is set to its LAN
+  address and both nodes report online.
+
+  **What is still open is the address.** `192.168.0.136` is a DHCP lease with no
+  reservation, and `tailscaled` remains stopped on that machine, so there is no
+  second name to fall back to. When the lease moves, the node goes offline and
+  Kai reports it accurately and unhelpfully. A reservation on the ASUS is a
+  click and nobody has made it.
+- **Re-check the GPU after any Ollama upgrade on the gaming PC.** RDNA4
+  (`gfx1201`) needs ROCm 7.x kernels; the Windows installer shipped ROCm 6.4.2
+  for much of 2026, and that mismatch does not error — it serves from the CPU at
+  roughly a fortieth of the speed with every health check green. `ollama ps`
+  must say 100% GPU, or from here, `size_vram` must equal `size` in
+  `/api/ps`. 52 tok/s is the known-good figure for this card.
+- ~~**The `ollama` container is down.**~~ — **resolved 2026-09-14 18:04.** Not
+  a software fault: the RTX 3080 lives in an ADTLINK UT3G USB4 enclosure that
+  was not reconnected after the move, so no NVIDIA device was on the PCI bus,
+  the driver never loaded, and `nvidia-container-cli`'s prestart hook failed
+  with `nvml error: driver not loaded` — Docker's exit 128, not Ollama's. The
+  watchdog was silent by design (`nvidia-smi -L || exit 0`) and started the
+  container within a minute of the enclosure being plugged back in.
+
+  Worth keeping: **an eGPU makes "the GPU is missing" an ordinary state**, not
+  an alarming one. Every service that wants the card should degrade the way the
+  watchdog does rather than assume hardware that is one cable away from gone.
 
 ### Resolved
 
