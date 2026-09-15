@@ -128,6 +128,29 @@ context → reasoning → response → memory → mood → companion:
 
 That is the moment Kai stops being a collection of modules and becomes an agent.
 
+> **Audited 2026-09-14/15, against the live system.** Measured rather than
+> assumed, and the answer is better than expected in one direction and worse in
+> another.
+>
+> | module | does an ordinary turn reach it? | evidence |
+> |---|---|---|
+> | 33 structured personality | **yes** | four layers live; `acting_traits` reach the prompt; the `dynamic` layer carries mood into the next turn |
+> | 34 personality growth | **yes, but by the nightly path** | proven end to end below |
+> | 35 companion controller | **yes** | a positive turn moved the device `neutral → relaxed` unprompted, revision 13, expression and gaze derived |
+> | 36 self-critique | no, by design | reads check history, not turns. Works: it found `backup-recent` failing 26% with *"/srv/ai/backups does not exist — is the backup disk mounted?"* |
+> | 37 upgrade advisor | no, by design | works: its first recommendation was to mount the backup disk |
+>
+> So **step 5 was already substantially live** before this phase began, and 36
+> and 37 diagnosed a real open fault without being asked — step 7 working before
+> step 1 is done.
+>
+> Two measurements in this audit were wrong before they were right, and both
+> errors pointed the same way: they made the system look less connected than it
+> is. `/chat/conversations` does not exist and a 404 body parsed as "zero
+> conversations"; and a bare `POST /chat` records nothing *by design*
+> (`chat_page.py`: *"it does not create"*), so testing growth through curl
+> proved nothing about growth.
+
 ### 4 — A real personality feedback loop
 
 Growth must **not** mean *user says something → personality changes*. That is
@@ -151,6 +174,38 @@ Kai notices: the user repeatedly prefers concise explanations
 And the model is **not** simply told "you are concise". The personality system
 supplies structured behavioural constraints. Told-traits drift between turns;
 structured ones do not, which is the whole argument for Module 33.
+
+> **Proven end to end 2026-09-15, and it needs no wiring.** A conversation was
+> created, a preference stated across three exchanges, and the nightly pass run
+> over it:
+>
+> ```
+> conversation 6, 6 turns  ->  distilled
+> memories 10 -> 12
+> preference | unconfirmed | evidence = 1
+>   "The user prefers short and direct answers without any preamble."
+> candidates: 0
+> ```
+>
+> Every rung of the ladder above exists and fired. The candidate list is empty
+> for the right reason: `EVIDENCE_TO_PROMOTE = 3` **distinct sources**, and one
+> conversation is one source however many times the preference is restated in it.
+>
+> **So the obstacle to growth is not wiring. It is conversation.** Evidence
+> accrues at most once per conversation, and before this test the newest
+> conversation on the machine was five days old — four in total, none since
+> 2026-09-10. A preference needs saying in three separate conversations to reach
+> a candidate, which at that rate is never.
+>
+> That makes **step 1C load-bearing for step 4**, which was not obvious when this
+> plan was written: the only client that creates conversations is the browser
+> page, voice is the natural way to talk to a companion all day, and voice is
+> blocked on HTTPS. The chain is
+>
+>     HTTPS  ->  usable voice  ->  real conversations  ->  evidence  ->  growth
+>
+> Infrastructure first turns out to be the right order for a reason the plan did
+> not state.
 
 ### 5 — Make mood matter
 
