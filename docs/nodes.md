@@ -167,11 +167,17 @@ neither:
    Windows Firewall rule admitting `192.168.0.63` and nothing else. Verified
    from Venus at 100% GPU on an RX 9070 XT, 52 tok/s on `qwen3:14b`.
 
-**What is worth routing to it is still nothing**, and the registry is right to
-say so without being asked. Both nodes serve the same model, so `best_for`
-returns the nearer one every time. A second node earns its place when it serves
-what the first cannot — 16 GB of VRAM against 12 GB is the room to do that in,
-and nobody has put anything there yet.
+**Something is routed to it as of that evening: vision.** `qwen2.5vl:7b` runs
+there, and `KAI_VISION_BASE_URL` sends every picture to it, so the 3080 keeps
+`qwen3:14b` resident instead of trading it away. Chat still lands locally, though **not because the
+registry says so** — both nodes serve the same chat model and probe within noise
+of each other, so `best_for` names either one depending on the refresh. Chat is
+local because `/chat` does not consume the router at all. See the measurements
+in [`router.md`](router.md).
+
+That is the shape of the answer: **a second node earns its place by serving what
+the first cannot**, not by being another copy of it. 16 GB against 12 GB is the
+room, and vision is the first thing put in it.
 
 What remains open is smaller and duller: **an address Kai can rely on.**
 `192.168.0.136` is a DHCP lease, and a node that vanishes because a lease moved

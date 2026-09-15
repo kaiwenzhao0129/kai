@@ -43,14 +43,40 @@ No threshold constant, nothing to tune. A merely adequate model on the local
 machine beat a better one across the relay, because that is what the numbers
 said.
 
-**The numbers changed on 2026-09-14** and the rule did not. The second machine
-moved into the same house and now measures 0.35 ms, so "closest" no longer picks
-the local node by two orders of magnitude — it picks whichever node the live
-probe says is nearer, which is what a rule built on measurements rather than on
-a constant is supposed to do. Nothing in this module needed editing for that,
-which is the argument for having written it this way. Since that evening the
-second machine answers probes too — Ollama on the LAN, 4 ms — and the ordering
-still picks the local node, because it is nearer and serves the same model.
+**The numbers changed on 2026-09-14, and they broke the rule's assumption.**
+
+The gap this ordering was designed around — 1–17 ms against 86–95 ms, two orders
+of magnitude — is gone. Both nodes now answer a probe in low single-digit
+milliseconds. Eight consecutive refreshes:
+
+| refresh | `local` | `gaming-pc` | winner |
+|---|---|---|---|
+| 1 | 3.5 | 3.1 | gaming-pc |
+| 2 | 3.9 | 3.5 | gaming-pc |
+| 3 | 2.7 | 2.2 | gaming-pc |
+| 4 | 2.6 | 2.2 | gaming-pc |
+| 5 | 3.4 | 3.5 | local |
+| 6 | 2.0 | 2.4 | local |
+| 7 | 3.5 | 2.7 | gaming-pc |
+| 8 | 2.9 | 2.1 | gaming-pc |
+
+**The remote machine wins most refreshes**, and the distributions overlap: this
+is noise, not a preference. "Prefer the closest node" now decides conversation
+by coin-flip between two machines — and the local Ollama is containerised, so a
+probe pays a bridge hop that the direct LAN connection to the Windows host does
+not. The probe is measuring the wrong thing honestly.
+
+**It measures reachability, not cost.** `local` holds `qwen3:14b` resident at
+10.41 GB; a first call to `gaming-pc` took **7.7 s** to load the same model
+before emitting a token. An empty `/api/tags` round trip cannot see that
+difference, and at this distance nothing else in the ordering can either.
+
+**Nothing is broken today, and that is luck rather than design.** `/chat` does
+not consume the router — it reports `"reason": "no route for chat",
+"fell_back": true` and calls the configured brain directly. The day the request
+path is wired through the router, as *"What it does not do yet"* below proposes,
+conversation starts flapping between machines and paying multi-second loads at
+random. **Residency belongs in the ordering before that happens.**
 
 **Work leaves this machine only when somebody asks for that.** `Priority.QUALITY`
 inverts the ordering — suitability leads, distance becomes a tiebreak — and it
@@ -121,9 +147,10 @@ On the real registry, with both machines answering (as of 2026-09-14 evening —
 
 | task | route | failover |
 |---|---|---|
-| chat, reasoning, coding, classification | `qwen3:14b` on venus | `qwen3:14b` on gaming-pc |
+| chat, reasoning, coding, classification | `qwen3:14b` on **whichever probed faster** | the other node |
 | embedding | `embeddinggemma:latest` on venus | — |
-| vision | `qwen2.5vl:7b` on venus, **but see below** | `moondream:latest` on venus |
+| vision (as the router sees it) | `qwen2.5vl:7b`, node varies | `moondream:latest` on venus |
+| vision (as it actually runs) | `qwen2.5vl:7b` on **gaming-pc**, by `KAI_VISION_BASE_URL` | none |
 
 Two things in that table are new as of 2026-09-14 evening.
 
@@ -131,13 +158,22 @@ Two things in that table are new as of 2026-09-14 evening.
 until the second node answered, it never contained another machine. A caller
 whose node dies now has somewhere to go, which is what the field was for.
 
-**Vision is routable and still switched off.** The registry reports
-`qwen2.5vl:7b` and `moondream:latest` on the local node, and
-`/route/capabilities` answers `vision: true`. Kai still refuses `/chat/image`
-with a 501, because `VisionConfig.model` is empty — a deployment choice recorded
-in `config.py`, made when a vision model could not fit in 12 GB beside
-`qwen3:14b`. The 16 GB card on the second node is the first thing that has ever
-made that choice reconsiderable; see `specs/phase-4.md` item 12.
+**The first row is not a typo.** See the measurements above: the two nodes are
+within noise of each other, so which one the router names for chat varies
+between refreshes. It changes no behaviour today because chat does not consume
+the router.
+
+**Vision is switched on, and it is the one thing that leaves this machine.**
+`VisionConfig.model` was empty for as long as a vision model could not fit in
+12 GB beside `qwen3:14b`. `KAI_VISION_BASE_URL` now names the second node, where
+`qwen2.5vl:7b` sits on an idle 16 GB card, so a picture is described in 0.51 s
+and the 3080 never gives up the chat model. See `specs/phase-4.md` item 12 and
+`docs/vision.md` for the measurements.
+
+Worth noting what this is *not*: it is not the router sending vision work
+across. Module 8 calls its configured backend directly, and this is a base URL
+in `.env`. The router agrees with the outcome — ask it for vision and it names
+the same node — but nothing yet consumes its answer. That seam is still open.
 
 Every completion task lands on the same model because it is the only one
 installed. That is the router working, not the router being pointless: the

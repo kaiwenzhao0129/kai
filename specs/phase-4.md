@@ -322,17 +322,22 @@ Router → node selection → vision-capable compute → vision model → Kai co
 This is exactly where multi-device earns its place, and it means the language
 model does not have to be replaced to make the companion work.
 
-> **Unblocked 2026-09-14.** The compute this item was waiting for exists: a
-> second node with **16 GB** against the 3080's 12, registered and online. The
-> constraint above — `qwen3:14b` holding 10.2 of 12 GB — is now a statement about
-> one machine rather than about the system.
+> **Done 2026-09-14, the same evening the second node came up.** Not by a new
+> module — by `KAI_VISION_BASE_URL=http://192.168.0.136:11434` and a
+> `qwen2.5vl:7b` pulled onto that machine. Measured: a picture described in
+> 8.2 s cold and **0.51 s** warm, the 3080 holding `qwen3:14b` at 10.41 GB
+> throughout, and ordinary chat immediately afterwards answering in 0.40 s
+> instead of waiting 9.1 s for a reload.
 >
-> This is the most valuable thing the second node makes possible, and it is more
-> valuable than the obvious use of it. Putting a *larger chat model* over there
-> competes with a local model that already answers well at 2 ms. Putting
-> **vision** over there adds something Kai cannot do at all, without evicting
-> anything from the 3080 — which is the whole argument of this item, now
-> affordable.
+> The constraint this item was written against — `qwen3:14b` holding 10.2 of
+> 12 GB — turned out to be a statement about one machine rather than about the
+> system, and the fix was the sentence above rather than a replacement model.
+> *"The language model does not have to be replaced to make the companion work"*
+> is now measured rather than argued.
+>
+> It is also the answer to what a second machine is *for*. The obvious use was a
+> larger chat model; that would have competed with one already answering in
+> 2 ms. Vision added what Kai could not do at all, on a card that was idle.
 
 ## 13 — Voice
 

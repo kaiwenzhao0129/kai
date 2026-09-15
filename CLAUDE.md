@@ -81,11 +81,15 @@ KAI_NODES=gaming-pc=ollama@http://192.168.0.136:11434
 so an LM Studio node would be probed and never called. `/status` reports
 `nodes: 2, nodes_present: 2` — two online nodes for the first time.
 
-**This does not yet buy anything.** Both machines serve the same model and the
-router prefers the nearer, so every request still lands locally. The second node
-pays off when it holds what the 3080 cannot: 16 GB against 12 GB. Nobody has
-tried a larger model there yet, and that — not more plumbing — is the next
-useful thing.
+**It bought something the same evening: sight.** `qwen2.5vl:7b` now runs on the
+second node (`KAI_VISION_BASE_URL`), so Kai describes an image in 0.51 s on a
+repeat call while the 3080 keeps `qwen3:14b` resident throughout — where doing
+it locally evicted the chat model and charged 9.1 s to bring it back.
+
+Note *which* use paid off. A larger chat model over there would have competed
+with one that already answers in 2 ms; vision added what Kai could not do at
+all, on a card that was idle. When considering what else to put on that machine,
+prefer the work this one cannot do over the work it already does well.
 
 ## Workspace separation
 

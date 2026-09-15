@@ -166,12 +166,20 @@ KAI_NODES=gaming-pc=ollama@http://192.168.0.136:11434
 `gaming-pc` at 4 ms, both serving `qwen3:14b`. `/status` says
 `nodes: 2, nodes_present: 2`.
 
-**And it changes nothing yet**, which is worth stating plainly rather than
-letting the count imply otherwise. Both nodes serve the same model and the
-nearer one wins every tie, so the router will pick `local` for everything it is
-asked. The second node becomes useful the day it serves something Venus cannot —
-its RX 9070 XT has 16 GB against the 3080's 12 GB, so a larger model or a longer
-context is the obvious candidate, and nobody has tried one yet.
+**And it started earning its place the same evening.** `qwen2.5vl:7b` was
+pulled onto it and `KAI_VISION_BASE_URL` pointed at it, so Kai can now describe
+an image — 0.51 s on a repeat call — while the 3080 holds `qwen3:14b`
+throughout. Doing that locally used to evict the chat model and charge 9.1 s to
+load it back, which is why vision shipped switched off.
+
+What has *not* happened is chat moving. Ordinary conversation still lands
+locally — because `/chat` calls the configured brain directly, *not* because the
+registry prefers it: both machines serve `qwen3:14b` and now probe within noise
+of each other, with the remote one winning most refreshes
+([`router.md`](router.md) records eight of them and why it matters).
+
+The lesson is narrower than "two nodes are better than one" — the second machine
+is worth what it can do that the first cannot.
 
 ## To make the link good
 

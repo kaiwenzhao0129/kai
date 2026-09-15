@@ -26,17 +26,19 @@ is unavailable, saying which.
 **What v1 does not do**, stated because a release that only lists its strengths
 is a brochure:
 
-- **It cannot see on its own.** There is no camera on this host and no vision
-  model configured, so `/chat/image` refuses with a 501. Kai can be *shown* an
-  image; that is a different thing, and
-  [`specs/28-vision.md`](specs/28-vision.md) records why the rest is blocked.
+- **It cannot see on its own.** There is still no camera on this host —
+  `/dev/video*` matches nothing, and a test says so.
 
-  **What changed on 2026-09-14** is the reason, not the claim. The blocker was
-  VRAM — a vision model does not fit in 12 GB beside `qwen3:14b`, so seeing cost
-  a ~7 s model swap each way. There is now a second node with 16 GB, the
-  registry reports vision-capable models on the local one, and
-  `/route/capabilities` answers `vision: true`. Kai still cannot see, but the
-  obstacle is a configuration decision rather than a shortage of hardware.
+  **It can now be shown one, and it answers.** Since 2026-09-14 `qwen2.5vl:7b`
+  runs on the second machine's RX 9070 XT, so `/chat/image` describes a picture
+  in 0.51 s on a repeat call while the 3080 keeps `qwen3:14b` resident the
+  whole time. That was the deferral this release was written around — a vision
+  model did not fit in 12 GB beside the chat model — and it was answered by
+  putting it on a different card rather than by choosing between them.
+  Measured in [`docs/vision.md`](docs/vision.md).
+
+  *Shown an image* and *can see* remain different sentences, and only the first
+  one is claimed.
 - **It never acts without approval.** The agent loop runs read-only tools and
   every change waits for a person. That is a deliberate trade, not a gap - tools
   run as the backend's user with no operating-system sandboxing.
