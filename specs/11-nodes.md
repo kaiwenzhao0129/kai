@@ -41,6 +41,11 @@ module should make it boring.
 > this registry has ever reported `online`. The module needed no change to
 > handle either state, which is the claim it was making. Current measurements:
 > `docs/network.md`.
+>
+> **One thing did need adding**: the probe now also asks `GET /api/ps`, because
+> `Model.loaded` had been declared since this module was written and only LM
+> Studio ever filled it in. Two nodes serving the same model made the field
+> load-bearing — see `specs/12-router.md`.
 
 ## Requirements
 

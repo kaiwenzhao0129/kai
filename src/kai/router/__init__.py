@@ -8,17 +8,35 @@ explained is a route that cannot be debugged.
 
 ## The ordering, and where it comes from
 
+    Prefer the node that can do the job and already has the model loaded.
+    Between equals, prefer the closest.
+
+Still no threshold constant to tune, and still from measurement rather than
+taste - but the measurement changed on 2026-09-14 and took the old rule with it.
+
+It used to read *prefer the closest node*, which was written when
 `docs/network.md` measured the local node at 1-17 ms and the second machine at
-86-95 ms through a relay. So they are not peers, and the policy falls out of the
-measurement rather than out of taste:
+86-95 ms through a relay. The second machine then moved into the same house.
+Both now answer a probe in low single-digit milliseconds, the remote one won six
+of eight refreshes, and "closest" had become a coin toss. Worse, it was tossing
+for the wrong stake: a cold start on the other machine cost **7.7 s**, against
+**2 ms** of distance between them. Sorting on the smaller number while ignoring
+the larger one is not a preference, it is an oversight.
 
-    Prefer the closest node that can do the job.
-    Go further only when the near one cannot.
+So residency sits above distance, and both sit below being present at all - a
+model in VRAM on a node that is swapping is not a bargain. A caller who would
+rather wait for something better still says `Priority.QUALITY`, and then
+suitability leads and the machine is a tiebreak.
 
-That is the whole latency story, and it needs no threshold constant to tune. A
-caller who would rather wait for something better says `Priority.QUALITY`, and
-then suitability leads and distance is only a tiebreak. Work leaves the local
-machine because somebody asked for that, never by accident.
+## What a probe cannot see, and is therefore not sorted on
+
+The full hierarchy `specs/phase-5.md` asks for is
+*capability → residency → VRAM available → workload → latency → load*. Three of
+those exist here. The other two do not, and are absent rather than guessed:
+neither Ollama nor LM Studio reports free VRAM or queue depth, so there is no
+measurement to order by. Inventing one - estimating free VRAM from model sizes,
+say - would produce a number that looks like evidence and is not. When a runtime
+starts reporting either, it belongs between residency and latency.
 
 ## What it will not do
 
@@ -35,7 +53,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from kai.logging import get_logger
-from kai.nodes import Model, Node, Registry
+from kai.nodes import Model, Node, Registry, residency_rank
 from kai.router.models import Priority, Route, Task, TaskKind
 from kai.router.rules import Rule, preference_index, rule_for
 
@@ -153,10 +171,14 @@ def _matches(name: str, wanted: str) -> bool:
 def _sort_key(candidate: _Candidate, task: Task) -> tuple:
     """Best first.
 
-    The two priorities differ only in what leads. Under `LATENCY` the node comes
-    first, so a merely adequate model on the local machine beats a better one
-    across a relay. Under `QUALITY` suitability leads and the node is a
-    tiebreak - which is the only way work ever leaves this machine.
+    The two priorities differ only in what leads. Under `LATENCY` the machine
+    comes first - present, then holding the model, then near - so a merely
+    adequate model that is already loaded beats a better one that is not. Under
+    `QUALITY` suitability leads and the machine is a tiebreak, which is the only
+    way work ever leaves this one deliberately.
+
+    Residency is ranked between status and distance in both. See the module
+    docstring for the measurements that put it there.
     """
     size = candidate.model.size_bytes or 0
     # Size breaks the tie that context leaves. Two models with the same window
@@ -168,9 +190,15 @@ def _sort_key(candidate: _Candidate, task: Task) -> tuple:
         if rule_for(task.kind).prefer_small
         else (candidate.preference, -candidate.context, -size)
     )
+    node = candidate.node
+    where = (
+        node.status_rank,
+        residency_rank(candidate.model.loaded),
+        node.latency_rank,
+    )
     if task.priority is Priority.QUALITY:
-        return (*fit, candidate.node.rank, candidate.model.name)
-    return (candidate.node.rank, *fit, candidate.model.name)
+        return (*fit, *where, candidate.model.name)
+    return (*where, *fit, candidate.model.name)
 
 
 def _explain(candidate: _Candidate, task: Task, rule: Rule) -> str:
@@ -181,12 +209,20 @@ def _explain(candidate: _Candidate, task: Task, rule: Rule) -> str:
         if node.latency_ms
         else node.status.value
     )
+    # Say whether it has to load first. "Why that machine" is the question this
+    # sentence exists for, and since 2026-09-14 residency is usually the answer.
+    if candidate.model.loaded is True:
+        where = f"{where}, already holding it"
+    elif candidate.model.loaded is False:
+        where = f"{where}, would load it first"
     if task.model is not None:
         return f"pinned to {task.model}; {node.name} is {where}"
     if candidate.preference == 0 and rule.prefers:
         return f"best match for {rule.description}; {node.name} is {where}"
     lead = (
-        "nearest node that can serve"
+        # "nearest" until 2026-09-14, when residency was ranked above distance
+        # and the nearest node stopped being the one that answers soonest.
+        "soonest node that can serve"
         if task.priority is Priority.LATENCY
         else "best available for"
     )

@@ -40,7 +40,17 @@ from datetime import UTC, datetime
 from kai.config import Config
 from kai.errors import NodeNotFoundError
 from kai.logging import get_logger
-from kai.nodes.models import PRESENT, Model, Node, NodeStatus, Runtime
+from kai.nodes.models import (
+    COLD,
+    PRESENT,
+    RESIDENCY_UNSAID,
+    RESIDENT,
+    Model,
+    Node,
+    NodeStatus,
+    Runtime,
+    residency_rank,
+)
 from kai.nodes.probes import DEGRADED_ABOVE_MS, TIMEOUT_SECONDS, Probe, probe
 
 __all__ = [
@@ -51,6 +61,10 @@ __all__ = [
     "Model",
     "Probe",
     "PRESENT",
+    "RESIDENT",
+    "RESIDENCY_UNSAID",
+    "COLD",
+    "residency_rank",
     "NAME",
     "SPEC",
 ]
@@ -228,20 +242,33 @@ class Registry:
         that cannot serve the request, on the grounds that some answer is better
         than none, converts a clear failure here into a confusing one later.
 
-        Ordering is by how present a node is and then by how close, so an online
-        local node always beats a degraded remote one - which is the behaviour
-        `docs/network.md` argues for and not a coincidence.
+        Ordering is how present, then **whether it already holds a suitable
+        model**, then how close. Residency sits above distance because the two
+        are not comparable quantities: on 2026-09-14 the two machines measured
+        2 ms apart and a cold start cost 7.7 s, so preferring the nearer cold
+        node would trade three orders of magnitude for one.
+
+        A degraded node still loses to an online one whatever it is holding. A
+        model in VRAM on a machine that is swapping is not a bargain.
         """
         skip = set(exclude)
-        for node in self.present():
-            if node.name in skip:
-                continue
-            if model is not None and not node.serves(model):
-                continue
-            if capability is not None and not node.can(capability):
-                continue
-            return node
-        return None
+        eligible = [
+            node
+            for node in self.present()
+            if node.name not in skip
+            and (model is None or node.serves(model))
+            and (capability is None or node.can(capability))
+        ]
+        if not eligible:
+            return None
+        return min(
+            eligible,
+            key=lambda node: (
+                node.status_rank,
+                node.residency_for(model=model, capability=capability),
+                node.latency_rank,
+            ),
+        )
 
     def fallback_for(self, failed: str, **criteria) -> Node | None:
         """The next best node after one has let you down."""
