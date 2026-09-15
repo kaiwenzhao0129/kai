@@ -24,6 +24,19 @@ between "a machine exists" and "a machine will answer" is the whole module.
 That is not a hypothetical. It is what the registry reported the first time it
 was pointed at the real machines.
 
+**Superseded twice on 2026-09-14.** The gaming PC moved into the same house
+(0.35 ms away on the LAN), and that evening Ollama was installed on it. The
+registry now reports:
+
+```
+local      online   3 ms    qwen3:14b, qwen2.5vl:7b, moondream, embeddinggemma
+gaming-pc  online   4 ms    qwen3:14b
+```
+
+Two online nodes, for the first time. Note what did *not* need changing to get
+there: the module was written against a node that never answered, and the code
+that handled that handles this. See [`network.md`](network.md).
+
 ## What it promises, and what it does not
 
 **It promises** that a node answered a listing endpoint within the last probe,
@@ -88,8 +101,12 @@ using. Other machines are declared:
 
 ```bash
 KAI_NODE_NAME=venus
-KAI_NODES=gaming-pc=lm-studio@http://100.114.70.81:1234
+KAI_NODES=gaming-pc=ollama@http://192.168.0.136:11434
 ```
+
+That is the live setting as of 2026-09-14. It names the **LAN** address, because
+`tailscaled` is stopped on that machine, and the **`ollama`** runtime, because
+`brain.adapters.PROVIDERS` is `("ollama", "echo")` — see the gap below.
 
 Plain text rather than JSON in an environment variable, which is a thing nobody
 types correctly twice. A malformed entry **raises at startup** rather than being
@@ -131,24 +148,32 @@ is right for generation — a long answer takes as long as it takes, and a cold
 model spends ~7 s loading before it says anything — and completely wrong for a health check. A question that takes two
 minutes to answer "no" is useless to a caller deciding where to send work.
 
-750 ms is not trying to exclude the gaming PC on latency; the relay path is
-86–95 ms and would pass. It is there to catch a node that is swapping, thermally
+750 ms is not trying to exclude the gaming PC on latency; it passed at 86–95 ms
+across the old relay path and passes by a wider margin now that it is 0.35 ms
+away on the LAN. It is there to catch a node that is swapping, thermally
 throttled, or busy doing something else.
 
 Probing is sequential because the realistic node count is two and the worst case
 is four seconds. A thread pool here would be machinery guarding nothing. If the
 count ever reaches a dozen, `Registry.refresh` is the line to change.
 
-## What would make the gaming PC worth routing to
+## What made the gaming PC worth routing to
 
-Both of these, and neither is Kai's to do:
+Both requirements were met on 2026-09-14, in one evening, after a month of
+neither:
 
-1. **A direct path.** The runtime currently reaches it only through Tailscale's
-   Los Angeles relay at ~90 ms, and `direct connection not established`. Venus's
-   own NAT is easy and has UPnP, NAT-PMP and PCP available, so the failure is on
-   the other side.
-2. **Something listening.** LM Studio binds to localhost by default; its network
-   server has not been turned on. Ports 1234 and 11434 are both closed.
+1. ~~**A direct path.**~~ Same LAN, `192.168.0.136`, 0.35 ms, no relay.
+2. ~~**Something listening.**~~ Ollama 0.34.0, bound `0.0.0.0:11434` with a
+   Windows Firewall rule admitting `192.168.0.63` and nothing else. Verified
+   from Venus at 100% GPU on an RX 9070 XT, 52 tok/s on `qwen3:14b`.
 
-Until then it is a registered node that is permanently offline, which is a
-perfectly good thing for Kai to know and exactly what this module is for.
+**What is worth routing to it is still nothing**, and the registry is right to
+say so without being asked. Both nodes serve the same model, so `best_for`
+returns the nearer one every time. A second node earns its place when it serves
+what the first cannot — 16 GB of VRAM against 12 GB is the room to do that in,
+and nobody has put anything there yet.
+
+What remains open is smaller and duller: **an address Kai can rely on.**
+`192.168.0.136` is a DHCP lease, and a node that vanishes because a lease moved
+reports `offline` with a perfectly accurate `error` that explains nothing. A
+reservation on the ASUS closes it.

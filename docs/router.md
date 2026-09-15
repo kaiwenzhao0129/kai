@@ -34,14 +34,23 @@ cannot be explained cannot be debugged.
 ## The ordering comes from the measurements
 
 `docs/network.md` measured the local node at 1–17 ms and the second machine at
-86–95 ms through a Tailscale relay. They are not peers, so:
+86–95 ms through a Tailscale relay. They were not peers, so:
 
 > **Prefer the closest node that can do the job. Go further only when the near
 > one cannot.**
 
 No threshold constant, nothing to tune. A merely adequate model on the local
-machine beats a better one across the relay, because that is what the numbers
-say.
+machine beat a better one across the relay, because that is what the numbers
+said.
+
+**The numbers changed on 2026-09-14** and the rule did not. The second machine
+moved into the same house and now measures 0.35 ms, so "closest" no longer picks
+the local node by two orders of magnitude — it picks whichever node the live
+probe says is nearer, which is what a rule built on measurements rather than on
+a constant is supposed to do. Nothing in this module needed editing for that,
+which is the argument for having written it this way. Since that evening the
+second machine answers probes too — Ollama on the LAN, 4 ms — and the ordering
+still picks the local node, because it is nearer and serves the same model.
 
 **Work leaves this machine only when somebody asks for that.** `Priority.QUALITY`
 inverts the ordering — suitability leads, distance becomes a tiebreak — and it
@@ -107,7 +116,8 @@ so a caller whose node dies has somewhere to go.
 
 ## What it routes to today
 
-On the real registry, with the second machine at another site:
+On the real registry, with both machines answering (as of 2026-09-14 evening —
+`local` at 3 ms, `gaming-pc` at 4 ms, both serving `qwen3:14b`):
 
 | task | route |
 |---|---|

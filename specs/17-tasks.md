@@ -67,6 +67,11 @@ Note what `docs/network.md` established: that machine is at another site behind
 a relay and is usually offline. An event-triggered task whose event fires rarely
 and unpredictably is the normal case, not the exotic one.
 
+> **Superseded 2026-09-14.** It is no longer at another site, and no longer
+> offline: it is on this LAN serving models over Ollama. The example above —
+> *when gaming PC becomes online → register node* — stopped being hypothetical
+> that evening, though it was a person who did it rather than a task.
+
 ## Deliberate non-goals
 
 - **No cron syntax.** Five positional fields nobody can read without a reference

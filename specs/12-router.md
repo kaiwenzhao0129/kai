@@ -30,6 +30,12 @@ threshold:
 **Prefer the closest node that can actually do the job. Go further only when
 the near one cannot.**
 
+> **The measurement changed 2026-09-14; the rule did not.** The second machine is
+> now 0.35 ms away on the same LAN rather than 86-95 ms across a relay, so
+> "closest" no longer means "always local" by default. It means whatever the live
+> probe measures — which is why the rule was written without a threshold
+> constant. See `docs/network.md`.
+
 That is the whole latency policy. A task that says it cares about quality more
 than speed can invert it, but it has to say so.
 

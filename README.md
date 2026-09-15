@@ -29,8 +29,11 @@ is a brochure:
 - **It never acts without approval.** The agent loop runs read-only tools and
   every change waits for a person. That is a deliberate trade, not a gap - tools
   run as the backend's user with no operating-system sandboxing.
-- **It uses one machine.** It is *able* to use more, and nothing is configured
-  to: the only other machine is at a different site behind a 90 ms relay
+- **It uses one machine, with a second one now registered.** Since the evening
+  of 2026-09-14 the gaming PC is on this LAN serving `qwen3:14b` from an RX 9070
+  XT, and `/status` reports two online nodes. Work still lands locally every
+  time: both machines serve the same model and the router prefers the nearer.
+  The second node will start mattering when it holds something the 3080 cannot
   ([`docs/network.md`](docs/network.md)).
 
 **Where to look.** `GET /console` is the page a person opens: what Kai is
@@ -113,9 +116,11 @@ The intended shape of the assistant itself:
 ```
 
 Local models run on the home server's RTX 3080. Routing to a second machine is
-implemented (modules 11 and 12) but rarely exercised: the gaming PC is at a
-different site and usually off, as measured in [`docs/network.md`](docs/network.md).
-Routing rules name capabilities, never machines.
+implemented (modules 11 and 12) and, since 2026-09-14, has somewhere to route
+to: the gaming PC is on the same LAN running Ollama on an RX 9070 XT, measured
+in [`docs/network.md`](docs/network.md). It wins nothing yet — it serves the
+same model as the local node, and the nearer node takes every tie. Routing rules
+name capabilities, never machines.
 
 ## Repository layout
 

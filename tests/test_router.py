@@ -108,7 +108,11 @@ def test_the_roomier_model_wins_when_both_fit():
 def both_online():
     """The case that cannot be tested live: the second machine actually up.
 
-    Latencies are the measured ones - 17 ms local, 90 ms through the relay.
+    Latencies are the ones measured on 2026-08-25 - 17 ms local, 90 ms through
+    the relay. Since the move on 2026-09-14 the second machine is 0.35 ms away
+    on the LAN (`docs/network.md`), but these numbers are kept: a wide gap is
+    what exercises the ordering, and the router reads whatever the probe
+    reports rather than either figure.
     """
     return _registry(
         venus=(17.0, [QWEN]),

@@ -51,6 +51,12 @@ so work *can* leave this machine. Nothing is configured to leave to:
 `KAI_NODES` is unset, and the only other machine is at a different site behind a
 90 ms relay and usually asleep (`docs/network.md`).
 
+> **Updated 2026-09-14.** The other machine is now on the same LAN, 0.35 ms
+> away, running Ollama, and `KAI_NODES` names it. The claim below still holds
+> for a narrower reason: both nodes serve the same model, so nothing has cause
+> to leave this machine. *Configured to* and *reason to* are different, and only
+> the first has changed.
+
 So: **multiple models, one machine.** Both halves are honest and only one is
 claimed.
 
