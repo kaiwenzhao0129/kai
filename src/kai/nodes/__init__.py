@@ -243,10 +243,14 @@ class Registry:
         than none, converts a clear failure here into a confusing one later.
 
         Ordering is how present, then **whether it already holds a suitable
-        model**, then how close. Residency sits above distance because the two
-        are not comparable quantities: on 2026-09-14 the two machines measured
-        2 ms apart and a cold start cost 7.7 s, so preferring the nearer cold
-        node would trade three orders of magnitude for one.
+        model**, then **how much a load would displace**, then how close.
+
+        Residency sits above distance because the two are not comparable
+        quantities: on 2026-09-14 the two machines measured 2 ms apart and a
+        cold start cost 7.7 s, so preferring the nearer cold node would trade
+        three orders of magnitude for one. Displacement sits between them
+        because evicting a resident model charges the *next* caller a reload
+        they did not ask for.
 
         A degraded node still loses to an online one whatever it is holding. A
         model in VRAM on a machine that is swapping is not a bargain.
@@ -261,14 +265,14 @@ class Registry:
         ]
         if not eligible:
             return None
-        return min(
-            eligible,
-            key=lambda node: (
-                node.status_rank,
-                node.residency_for(model=model, capability=capability),
-                node.latency_rank,
-            ),
-        )
+
+        def order(node: Node) -> tuple[int, int, int, float]:
+            residency = node.residency_for(model=model, capability=capability)
+            # Nothing is displaced by a model that is already there.
+            displaced = 0 if residency == RESIDENT else node.resident_bytes
+            return (node.status_rank, residency, displaced, node.latency_rank)
+
+        return min(eligible, key=order)
 
     def fallback_for(self, failed: str, **criteria) -> Node | None:
         """The next best node after one has let you down."""

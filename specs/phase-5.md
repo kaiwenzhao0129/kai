@@ -73,10 +73,18 @@ Select node
 
 This matters more with every machine added, and there will be more than two.
 
-> **Built 2026-09-14** — capability, residency and latency. The middle two
-> terms are *not* implemented and are not faked: neither Ollama nor LM Studio
-> reports free VRAM or queue depth, so there is nothing to sort on. See
-> [`../docs/router.md`](../docs/router.md) for what a probe can and cannot see.
+> **Built 2026-09-14** — capability, residency, displacement and latency:
+>
+>     present → already holding it → displaces least → nearest
+>
+> *VRAM available* could not be built as asked, because **no runtime reports
+> card capacity**. What they report is `size_vram` per loaded model, so the
+> ordering asks what a load would *displace* rather than what is free — a
+> different question with a real answer, and the one that makes vision pick the
+> idle card over the one holding the chat model.
+>
+> *Workload* remains absent: no runtime reports queue depth. With two machines
+> and one user it costs nothing. See [`../docs/router.md`](../docs/router.md).
 
 ### 3 — Integrate Modules 33–37 into an ordinary conversation
 

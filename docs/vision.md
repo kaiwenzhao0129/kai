@@ -26,6 +26,26 @@ That is the live configuration on this host. Kai can see, the 3080 never gives
 up `qwen3:14b`, and the tradeoff this document spent its first version weighing
 is simply not paid.
 
+**It also makes seeing depend on a machine that sleeps.** A base URL is a pin,
+not a choice: when the gaming PC dropped off the network at 22:40 the same
+evening, `/chat/image` began answering
+
+```
+VisionError: cannot reach http://192.168.0.136:11434: No route to host
+```
+
+while ordinary chat carried on locally, undegraded. The message is honest and
+names the machine, which is the right behaviour for a thing that is genuinely
+unavailable — but the *pin* is what made it unavailable, and Module 12 now knows
+better. Asked for vision with that node asleep, the router answers
+`qwen2.5vl:7b` on `local`, *"would load it over 10.5 GB"* — accepting the
+eviction because a slow answer beats no answer, and saying so.
+
+**So vision should be routed rather than pinned.** That is not done: Module 8
+calls its configured backend directly. It is the clearest remaining argument for
+wiring the request path through the router, and it is written down in
+`specs/phase-5.md` step 3.
+
 ## What that changed, measured
 
 Same 260x60 PNG reading `ERROR 504`, same model, same prompt — only the machine

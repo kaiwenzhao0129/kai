@@ -19,13 +19,14 @@ from kai.router import Priority, Router, Task, TaskKind
 from kai.router.rules import RULES, preference_index, rule_for
 
 
-def _model(name, *caps, context=None, size=None, loaded=None) -> Model:
+def _model(name, *caps, context=None, size=None, loaded=None, vram=None) -> Model:
     return Model(
         name=name,
         capabilities=tuple(caps),
         context_tokens=context,
         size_bytes=size,
         loaded=loaded,
+        vram_bytes=vram,
     )
 
 
@@ -91,6 +92,64 @@ def test_quality_still_leads_with_the_model_rather_than_the_machine():
     )
     assert quality.node.name == "remote"
     assert "would load it first" in quality.reason
+
+
+# -- displacement: what a load would evict -----------------------------------
+
+VL_COLD = _model("qwen2.5vl:7b", "completion", "vision", context=128000, loaded=False)
+CHAT_HOT = _model(
+    "qwen3:14b", "completion", "tools", context=40960, loaded=True, vram=10_413_995_457
+)
+
+
+def test_vision_avoids_the_card_that_is_holding_the_chat_model():
+    """The fault this term was added for, measured on 2026-09-14.
+
+    Both machines have the vision model installed and cold, so residency ties
+    and distance used to decide - sending it to the nearer card, which is the
+    one holding `qwen3:14b`. Loading 6 GB there evicts the chat model and
+    charges the next typed question 9.1 s, which is the exact trade
+    `docs/vision.md` exists to avoid.
+    """
+    router = Router(
+        _registry(local=(2.0, [CHAT_HOT, VL_COLD]), remote=(4.0, [VL_COLD])),
+    )
+
+    route = router.route(TaskKind.VISION)
+    assert route.node.name == "remote"
+    assert route.model.name == "qwen2.5vl:7b"
+
+
+def test_already_having_it_beats_having_room_for_it():
+    """Displacement ranks below residency, and must not overturn it. A loaded
+    model on a busy card still answers sooner than a cold one on an empty one."""
+    here = _model("qwen2.5vl:7b", "completion", "vision", context=128000, loaded=True)
+    router = Router(
+        _registry(local=(2.0, [CHAT_HOT, here]), remote=(2.0, [VL_COLD])),
+    )
+    assert router.route(TaskKind.VISION).node.name == "local"
+
+
+def test_a_node_that_reported_no_vram_numbers_is_not_punished_for_it():
+    """Zero displacement reads as "nothing known to be at risk". A runtime that
+    does not report `size_vram` is treated like an empty one, because the cost
+    of being wrong is a reload rather than a wrong answer."""
+    silent = _model(
+        "qwen2.5vl:7b", "completion", "vision", context=128000, loaded=False
+    )
+    router = Router(_registry(local=(2.0, [CHAT_HOT, VL_COLD]), remote=(9.0, [silent])))
+    assert router.route(TaskKind.VISION).node.name == "remote"
+
+
+def test_the_route_says_what_it_would_displace():
+    """ "Why that machine" is the question the reason exists for."""
+    router = Router(
+        _registry(local=(2.0, [CHAT_HOT, VL_COLD]), remote=(4.0, [VL_COLD]))
+    )
+    local_option = [
+        r for r in router.alternatives(TaskKind.VISION) if r.node.name == "local"
+    ][0]
+    assert "would load it over 10.4 GB" in local_option.reason
 
 
 # -- capability is a hard filter ---------------------------------------------

@@ -103,6 +103,16 @@ class Model:
 
     context_tokens: int | None = None
     size_bytes: int | None = None
+    vram_bytes: int | None = None
+    """How much VRAM it is holding *now*. `None` unless it is loaded and the
+    runtime said.
+
+    Not the same as `size_bytes`, which is what it occupies on disk. A model can
+    also be partly resident - Ollama reports `size_vram` below `size` when it has
+    spilled to system memory - and the difference is the whole reason this is a
+    separate number rather than an assumption.
+    """
+
     loaded: bool | None = None
     """Whether it is resident. `None` when the runtime does not say.
 
@@ -175,6 +185,21 @@ class Node:
     def can(self, capability: str) -> bool:
         """Whether any model on this node claims the capability."""
         return any(capability in m.capabilities for m in self.models)
+
+    @property
+    def resident_bytes(self) -> int:
+        """VRAM currently held by loaded models here, as far as the node said.
+
+        This is **not** free capacity. Neither Ollama nor LM Studio reports how
+        much the card has, so "what is free" cannot be computed and is not
+        guessed at. What can be computed is what a new load would have to
+        displace, which is this, and it is the number Module 12 ranks on.
+
+        Zero when nothing was reported, which reads as "nothing known to be at
+        risk" rather than "definitely empty" - see `docs/router.md` for why that
+        asymmetry is the safe direction.
+        """
+        return sum(m.vram_bytes or 0 for m in self.models if m.loaded)
 
     def residency_for(
         self, *, model: str | None = None, capability: str | None = None

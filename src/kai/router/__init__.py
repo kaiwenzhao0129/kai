@@ -194,11 +194,33 @@ def _sort_key(candidate: _Candidate, task: Task) -> tuple:
     where = (
         node.status_rank,
         residency_rank(candidate.model.loaded),
+        _displacement(candidate),
         node.latency_rank,
     )
     if task.priority is Priority.QUALITY:
         return (*fit, *where, candidate.model.name)
     return (*where, *fit, candidate.model.name)
+
+
+def _displacement(candidate: _Candidate) -> int:
+    """VRAM this choice would have to evict, in bytes. Lower is better.
+
+    Zero when the model is already loaded: nothing moves, so nothing is at risk.
+    Otherwise it is everything that node is currently holding, because a load
+    that does not fit evicts by least-recently-used and the router cannot see
+    which. Treating all of it as at risk is the conservative reading.
+
+    **This is displacement, not free VRAM.** No runtime reports card capacity,
+    so "will it fit" is unanswerable; "how much is in the way" is not. The
+    difference matters in one direction only, and it is the safe one: a node
+    that reported nothing scores zero and looks attractive, which is the same
+    treatment an genuinely empty node gets. A wrong guess here costs a reload,
+    not a wrong answer.
+
+    It is ranked *below* residency on purpose. Already having the model beats
+    having room for it, every time.
+    """
+    return 0 if candidate.model.loaded else candidate.node.resident_bytes
 
 
 def _explain(candidate: _Candidate, task: Task, rule: Rule) -> str:
@@ -214,7 +236,12 @@ def _explain(candidate: _Candidate, task: Task, rule: Rule) -> str:
     if candidate.model.loaded is True:
         where = f"{where}, already holding it"
     elif candidate.model.loaded is False:
-        where = f"{where}, would load it first"
+        displaced = candidate.node.resident_bytes
+        where = (
+            f"{where}, would load it over {displaced / 1e9:.1f} GB"
+            if displaced
+            else f"{where}, would load it first"
+        )
     if task.model is not None:
         return f"pinned to {task.model}; {node.name} is {where}"
     if candidate.preference == 0 and rule.prefers:

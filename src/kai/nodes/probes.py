@@ -72,8 +72,8 @@ def _normalise_lmstudio(kind: str | None) -> tuple[str, ...]:
             return ()
 
 
-def _resident_ollama(root: str, timeout: float) -> frozenset[str] | None:
-    """Which models are in VRAM right now, from `GET /api/ps`.
+def _resident_ollama(root: str, timeout: float) -> dict[str, int] | None:
+    """What is in VRAM right now and how much of it each takes, `GET /api/ps`.
 
     `None` means the question could not be asked, which is not the same as "none
     are" - `Model.loaded` keeps that distinction and the router sorts on it.
@@ -82,6 +82,10 @@ def _resident_ollama(root: str, timeout: float) -> frozenset[str] | None:
     *installed*; only `/api/ps` says what is *loaded*, and the difference is
     worth 7.7 s at the moment somebody routes to the wrong machine. On a LAN the
     extra call costs about 2 ms.
+
+    `size_vram` comes back per model and is the only VRAM number either runtime
+    reports. There is no capacity figure anywhere, which is why Module 12 ranks
+    on what a load would *displace* rather than on what is free.
     """
     try:
         payload = _get_json(f"{root}/api/ps", timeout)
@@ -91,7 +95,10 @@ def _resident_ollama(root: str, timeout: float) -> frozenset[str] | None:
         # down" would be a health check inventing an outage.
         log.debug("%s did not answer /api/ps; residency unknown", root)
         return None
-    return frozenset(entry.get("name", "") for entry in (payload.get("models") or ()))
+    return {
+        entry.get("name", ""): entry.get("size_vram") or 0
+        for entry in (payload.get("models") or ())
+    }
 
 
 def probe_ollama(base_url: str, timeout: float = TIMEOUT_SECONDS) -> Probe:
@@ -114,6 +121,7 @@ def probe_ollama(base_url: str, timeout: float = TIMEOUT_SECONDS) -> Probe:
             context_tokens=(entry.get("details") or {}).get("context_length"),
             size_bytes=entry.get("size"),
             loaded=None if resident is None else entry.get("name", "?") in resident,
+            vram_bytes=(resident or {}).get(entry.get("name", "?")),
         )
         for entry in payload.get("models", ())
     )

@@ -101,25 +101,48 @@ Three details worth keeping:
   node is still up and residency is simply unknown. A health check that invents
   an outage from a missing optional endpoint would be worse than no health check.
 
-### What is still missing, and what it currently costs
+### Displacement, which is not the same as free VRAM
 
-`specs/phase-5.md` asks for
-*capability → residency → VRAM available → workload → latency → load*. The two
-middle terms are absent because **nothing reports them**: neither runtime
-exposes free VRAM or queue depth. Estimating free VRAM from model sizes would
-produce a number that looks like evidence and is not.
+Added straight after residency, and named for what it actually measures.
 
-That absence has a live consequence, and it is worth stating plainly rather than
-discovering later. Ask this router for **vision** today and it answers
-`qwen2.5vl:7b` on `local` — both machines have it cold, so distance decides, and
-loading it on the 3080 would evict `qwen3:14b` and charge the next typed
-question 9.1 s. That is the exact fault `docs/vision.md` exists to avoid. It
-does not happen, because vision is wired by `KAI_VISION_BASE_URL` to the second
-node rather than by the router.
+`specs/phase-5.md` asks for a *VRAM available* term. **That number does not
+exist.** Neither Ollama nor LM Studio reports how much VRAM the card has, so
+"will this fit" is unanswerable from a probe, and estimating capacity from model
+sizes would produce a figure that looks like evidence and is not.
 
-**So the router is not yet fit to own vision placement**, and the missing term
-is the reason. A `VRAM available` input — from `/api/ps` totals against a
-reported capacity — is what would close it.
+What *is* reported is `size_vram` per loaded model. So the question the ordering
+asks is not "is there room" but **"how much would this load have to push out"**:
+
+    present → already holding it → displaces least → nearest
+
+Zero when the model is already loaded, because nothing moves. Otherwise
+everything that node currently holds, since a load that does not fit evicts by
+least-recently-used and the router cannot see which victim it would take.
+
+This is the term that fixes vision. Before it, asking for vision picked `local`
+— both machines had `qwen2.5vl:7b` cold, so distance decided, and loading 6 GB
+on the 3080 would evict `qwen3:14b` and charge the next typed question 9.1 s.
+With it, measured against the live machines:
+
+```
+local      2 ms   holding 10.48 GB
+gaming-pc  4 ms   holding  0.00 GB
+
+vision  ->  gaming-pc   "would load it first"
+chat    ->  local       "already holding it"
+```
+
+Two different tasks, two different machines, each for a stated reason.
+
+**The asymmetry is deliberate.** A node that reports no VRAM numbers scores
+zero and looks attractive — the same as a genuinely empty one. That is the safe
+direction: being wrong costs a reload, not a wrong answer.
+
+### What is still missing
+
+**Workload.** Neither runtime reports queue depth, so a node already generating
+for somebody else looks identical to an idle one. With two machines and one
+user this costs nothing; it is the next term to add when either number grows.
 
 **Work leaves this machine only when somebody asks for that.** `Priority.QUALITY`
 inverts the ordering — suitability leads, distance becomes a tiebreak — and it
