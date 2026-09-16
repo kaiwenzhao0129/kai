@@ -266,6 +266,24 @@ The last row is the acceptance test for this whole phase. The GPU row already
 happened by accident on 2026-09-14, and the answer was no: observability noticed,
 the watchdog behaved, and *Kai* had nothing to say about any of it.
 
+> **Prepared 2026-09-15.** [`../docs/daily-life.md`](../docs/daily-life.md) has
+> the scenarios and what counts as a pass;
+> [`../deploy/daily-life.py`](../deploy/daily-life.py) takes the measurements, so
+> a day of use produces evidence rather than an impression:
+>
+> ```bash
+> ./deploy/daily-life.py snapshot ~/before.json
+> ./deploy/daily-life.py diff ~/before.json ~/after.json
+> ```
+>
+> The diff exits `1` when nothing moved, which is a result rather than a failed
+> test. Baseline at preparation: **10 memories, 4 conversations, 30 turns, 0
+> unconfirmed, 0 candidates.**
+>
+> One precondition outranks the scenarios: **talk to Kai somewhere that records.**
+> A bare `POST /chat` creates no conversation, so a day spent testing by curl
+> measures nothing and looks like the assistant failing.
+
 ## The roadmap
 
 ```
