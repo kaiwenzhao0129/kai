@@ -39,6 +39,7 @@ from kai.errors import (
     ToolsDisabledError,
     UnknownActionError,
     VisionError,
+    VisionUnavailableError,
     VisionUnsupportedError,
 )
 from kai.logging import get_logger
@@ -105,6 +106,15 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
         "Set KAI_VISION_MODEL to a model the backend serves. It will evict "
         "the chat model from VRAM while it runs.",
     ),
+    (
+        VisionUnavailableError,
+        503,
+        "The machine serving KAI_VISION_BASE_URL did not answer. Since "
+        "2026-09-14 that is a second computer, and it may simply be asleep.",
+    ),
+    # Ordered after the line above on purpose: this table matches the first
+    # entry an error is an instance of, and `VisionUnavailableError` is a
+    # `VisionError`. Unreachable is 503; unprocessable is 422.
     (VisionError, 422, None),
     (SpeechError, 422, None),
     # Every other *NotFoundError was mapped and this one was not, so naming a

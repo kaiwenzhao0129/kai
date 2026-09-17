@@ -30,11 +30,17 @@ threshold:
 **Prefer the closest node that can actually do the job. Go further only when
 the near one cannot.**
 
-> **The measurement changed 2026-09-14; the rule did not.** The second machine is
-> now 0.35 ms away on the same LAN rather than 86-95 ms across a relay, so
-> "closest" no longer means "always local" by default. It means whatever the live
-> probe measures — which is why the rule was written without a threshold
-> constant. See `docs/network.md`.
+> **The measurement changed 2026-09-14, and this time the rule had to change
+> with it.** The second machine is now 0.35 ms away on the same LAN rather than
+> 86-95 ms across a relay, so "prefer the closest" stopped discriminating: both
+> nodes probe within noise and the remote one won six refreshes of eight.
+>
+> The rule is now **present → already holding the model → near**, because a cold
+> start measured 7.7 s against 2 ms of distance. Capability remains the hard
+> filter above all of it. The `VRAM available` and `workload` terms that
+> `specs/phase-5.md` asks for are *not* implemented: no runtime reports either,
+> and a guessed number would be worse than an absent one. See `docs/router.md`
+> for what that absence still costs.
 
 That is the whole latency policy. A task that says it cares about quality more
 than speed can invert it, but it has to say so.

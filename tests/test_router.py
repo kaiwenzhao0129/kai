@@ -1,8 +1,13 @@
 """The router.
 
-Two properties carry the module. It must prefer the near machine when both can
-do the job — that is the whole conclusion of `docs/network.md` — and it must
-return nothing rather than something wrong.
+Two properties carry the module. It must prefer the machine that can answer
+soonest when both can do the job at all, and it must return nothing rather than
+something wrong.
+
+"Soonest" stopped meaning "nearest" on 2026-09-14, when the second machine moved
+onto the same LAN: both now probe within noise of each other, so the tests below
+pin residency above distance and distance below it, rather than pinning a rule
+that a house move quietly invalidated.
 """
 
 from __future__ import annotations
@@ -14,9 +19,14 @@ from kai.router import Priority, Router, Task, TaskKind
 from kai.router.rules import RULES, preference_index, rule_for
 
 
-def _model(name, *caps, context=None, size=None) -> Model:
+def _model(name, *caps, context=None, size=None, loaded=None, vram=None) -> Model:
     return Model(
-        name=name, capabilities=tuple(caps), context_tokens=context, size_bytes=size
+        name=name,
+        capabilities=tuple(caps),
+        context_tokens=context,
+        size_bytes=size,
+        loaded=loaded,
+        vram_bytes=vram,
     )
 
 
@@ -39,6 +49,107 @@ def _registry(**nodes) -> Registry:
 
 QWEN = _model("qwen3:14b", "completion", "tools", "thinking", context=40960)
 EMBED = _model("embeddinggemma:latest", "embedding", context=2048)
+
+
+# -- residency outranks distance ---------------------------------------------
+
+HOT = _model("qwen3:14b", "completion", "tools", context=40960, loaded=True)
+COLD = _model("qwen3:14b", "completion", "tools", context=40960, loaded=False)
+
+
+def test_a_loaded_model_beats_a_nearer_cold_one():
+    """The 2 ms saved by going local does not pay for the 7.7 s spent loading."""
+    router = Router(_registry(local=(2.0, [COLD]), remote=(4.0, [HOT])))
+
+    route = router.route(TaskKind.CHAT)
+    assert route.node.name == "remote"
+    assert "already holding it" in route.reason
+
+
+def test_when_neither_is_loaded_the_nearer_machine_still_wins():
+    """Residency ranks above distance; it does not replace it."""
+    router = Router(_registry(local=(2.0, [COLD]), remote=(4.0, [COLD])))
+    assert router.route(TaskKind.CHAT).node.name == "local"
+
+
+def test_a_runtime_that_did_not_say_is_not_treated_as_cold():
+    """`None` means nobody asked. Ranking it with a known-cold model would
+    penalise a runtime for its reporting rather than for its state."""
+    silent = _model("qwen3:14b", "completion", "tools", context=40960)
+    router = Router(_registry(local=(4.0, [silent]), remote=(2.0, [COLD])))
+    assert router.route(TaskKind.CHAT).node.name == "local"
+
+
+def test_quality_still_leads_with_the_model_rather_than_the_machine():
+    """`Priority.QUALITY` is the one way work leaves this machine on purpose,
+    and residency must not quietly override it."""
+    bigger = _model("qwen3:32b", "completion", "tools", context=131072, loaded=False)
+    registry = _registry(local=(2.0, [HOT]), remote=(4.0, [bigger]))
+
+    assert Router(registry).route(TaskKind.CHAT).node.name == "local"
+    quality = Router(registry).route(
+        Task(kind=TaskKind.CHAT, priority=Priority.QUALITY)
+    )
+    assert quality.node.name == "remote"
+    assert "would load it first" in quality.reason
+
+
+# -- displacement: what a load would evict -----------------------------------
+
+VL_COLD = _model("qwen2.5vl:7b", "completion", "vision", context=128000, loaded=False)
+CHAT_HOT = _model(
+    "qwen3:14b", "completion", "tools", context=40960, loaded=True, vram=10_413_995_457
+)
+
+
+def test_vision_avoids_the_card_that_is_holding_the_chat_model():
+    """The fault this term was added for, measured on 2026-09-14.
+
+    Both machines have the vision model installed and cold, so residency ties
+    and distance used to decide - sending it to the nearer card, which is the
+    one holding `qwen3:14b`. Loading 6 GB there evicts the chat model and
+    charges the next typed question 9.1 s, which is the exact trade
+    `docs/vision.md` exists to avoid.
+    """
+    router = Router(
+        _registry(local=(2.0, [CHAT_HOT, VL_COLD]), remote=(4.0, [VL_COLD])),
+    )
+
+    route = router.route(TaskKind.VISION)
+    assert route.node.name == "remote"
+    assert route.model.name == "qwen2.5vl:7b"
+
+
+def test_already_having_it_beats_having_room_for_it():
+    """Displacement ranks below residency, and must not overturn it. A loaded
+    model on a busy card still answers sooner than a cold one on an empty one."""
+    here = _model("qwen2.5vl:7b", "completion", "vision", context=128000, loaded=True)
+    router = Router(
+        _registry(local=(2.0, [CHAT_HOT, here]), remote=(2.0, [VL_COLD])),
+    )
+    assert router.route(TaskKind.VISION).node.name == "local"
+
+
+def test_a_node_that_reported_no_vram_numbers_is_not_punished_for_it():
+    """Zero displacement reads as "nothing known to be at risk". A runtime that
+    does not report `size_vram` is treated like an empty one, because the cost
+    of being wrong is a reload rather than a wrong answer."""
+    silent = _model(
+        "qwen2.5vl:7b", "completion", "vision", context=128000, loaded=False
+    )
+    router = Router(_registry(local=(2.0, [CHAT_HOT, VL_COLD]), remote=(9.0, [silent])))
+    assert router.route(TaskKind.VISION).node.name == "remote"
+
+
+def test_the_route_says_what_it_would_displace():
+    """ "Why that machine" is the question the reason exists for."""
+    router = Router(
+        _registry(local=(2.0, [CHAT_HOT, VL_COLD]), remote=(4.0, [VL_COLD]))
+    )
+    local_option = [
+        r for r in router.alternatives(TaskKind.VISION) if r.node.name == "local"
+    ][0]
+    assert "would load it over 10.4 GB" in local_option.reason
 
 
 # -- capability is a hard filter ---------------------------------------------

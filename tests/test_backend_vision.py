@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from kai.backend import create_app
 from kai.brain import Brain
+from kai.errors import VisionError, VisionUnavailableError
 from kai.vision import Vision
 
 PNG = base64.b64decode(
@@ -78,6 +79,44 @@ def test_the_response_does_not_carry_the_image_back(build):
     with build(_seeing()) as client:
         response = client.post("/vision/describe", json={"image": encoded})
     assert encoded not in response.text
+
+
+def test_an_asleep_vision_machine_is_a_503_not_a_422(build):
+    """Unreachable and unprocessable are different answers.
+
+    Since 2026-09-14 the vision model runs on a second machine
+    (`docs/vision.md`), and that machine sleeps. Reporting its absence as 422
+    tells the caller their *image* was the problem and sends them to debug a
+    PNG, when the truth is that a computer in the next room is off. 503 with a
+    named reason is what Module 30 does everywhere else.
+    """
+
+    def unreachable(data, fmt, prompt):
+        raise VisionUnavailableError("cannot reach http://192.168.0.136:11434")
+
+    vision = Vision(describer=unreachable, model="qwen2.5vl:7b")
+    with build(vision) as client:
+        response = client.post(
+            "/vision/describe", json={"image": base64.b64encode(PNG).decode()}
+        )
+
+    assert response.status_code == 503
+    assert "cannot reach" in response.json()["detail"]
+    # The hint is the part a person acts on.
+    assert "asleep" in response.json()["hint"]
+
+
+def test_a_picture_kai_cannot_parse_is_still_a_422(build):
+    """The distinction only works if the other half keeps its old answer."""
+
+    def refused(data, fmt, prompt):
+        raise VisionError("the vision backend refused: unsupported format")
+
+    with build(Vision(describer=refused, model="qwen2.5vl:7b")) as client:
+        response = client.post(
+            "/vision/describe", json={"image": base64.b64encode(PNG).decode()}
+        )
+    assert response.status_code == 422
 
 
 def test_bad_base64_is_a_422(build):

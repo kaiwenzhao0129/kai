@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from kai.errors import VisionError
+from kai.errors import VisionError, VisionUnavailableError
 from kai.logging import get_logger
 
 log = get_logger(__name__)
@@ -103,6 +103,10 @@ class OllamaVision:
                 ) from exc
             raise VisionError(f"the vision backend refused: {detail}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise VisionError(f"cannot reach {self.base_url}: {exc}") from exc
+            # Unreachable, not unprocessable. `KAI_VISION_BASE_URL` may name
+            # another machine entirely, and that machine may simply be asleep.
+            raise VisionUnavailableError(
+                f"cannot reach {self.base_url}: {exc}"
+            ) from exc
 
         return str(body.get("message", {}).get("content", ""))

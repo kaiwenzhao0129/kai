@@ -157,8 +157,10 @@ Named honestly, so it is a decision rather than a surprise:
   below.
 - ~~**`Config` is flat.**~~ Resolved. It is nested sections now, one per module.
 - ~~**Stub packages are near-identical.**~~ Moot. Only `vision` is still a stub.
-- **The dev VM has no `python3-venv`.** The venv here was bootstrapped by hand.
-  Installing `python3-venv` and `python3-pip` would make setup a one-liner.
+- ~~**The dev VM has no `python3-venv`.**~~ **Moot since 2026-09-05** — the dev
+  VM was retired and development moved to the host. The prerequisite itself
+  still bites on a fresh machine, and `README.md` now documents it:
+  `sudo apt install python3.14-venv` before the first `python3 -m venv`.
 
 ## What type checking found
 

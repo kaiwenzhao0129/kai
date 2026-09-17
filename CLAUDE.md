@@ -81,11 +81,15 @@ KAI_NODES=gaming-pc=ollama@http://192.168.0.136:11434
 so an LM Studio node would be probed and never called. `/status` reports
 `nodes: 2, nodes_present: 2` — two online nodes for the first time.
 
-**This does not yet buy anything.** Both machines serve the same model and the
-router prefers the nearer, so every request still lands locally. The second node
-pays off when it holds what the 3080 cannot: 16 GB against 12 GB. Nobody has
-tried a larger model there yet, and that — not more plumbing — is the next
-useful thing.
+**It bought something the same evening: sight.** `qwen2.5vl:7b` now runs on the
+second node (`KAI_VISION_BASE_URL`), so Kai describes an image in 0.51 s on a
+repeat call while the 3080 keeps `qwen3:14b` resident throughout — where doing
+it locally evicted the chat model and charged 9.1 s to bring it back.
+
+Note *which* use paid off. A larger chat model over there would have competed
+with one that already answers in 2 ms; vision added what Kai could not do at
+all, on a card that was idle. When considering what else to put on that machine,
+prefer the work this one cannot do over the work it already does well.
 
 ## Workspace separation
 
@@ -131,19 +135,29 @@ including this one. Ask rather than assume.
 
 Infrastructure before features. Current priority:
 
-1. Protect existing data
+1. Protect existing data — *backups run nightly since 2026-09-05*
 2. Reliable storage
-3. Reliable networking
+3. Reliable networking — *ethernet since 2026-09-14; both machines on one LAN*
 4. Reliable development environment
-5. **Git/GitHub workflow ← we are here**
+5. Git/GitHub workflow
 6. Runtime environment
-7. Docker / services — *Docker + nvidia runtime already installed; unexercised*
-8. RTX 3080 + CUDA runtime — *driver present, no CUDA toolkit*
+7. Docker / services — *Docker + nvidia runtime installed and exercised: Ollama,
+   Caddy, Jellyfin and two others run as containers*
+8. RTX 3080 + CUDA runtime — *driver 595.84; no CUDA toolkit, and containerised
+   GPU work does not need one*
 9. Local AI services
-10. Gaming PC compute
-11. Kai functionality
+10. Gaming PC compute — *first node live 2026-09-14: Ollama on an RX 9070 XT,
+    registered and online*
+11. **Kai functionality ← we are here**
 
 Do not jump to 9–11 while 2–8 are unbuilt.
+
+**The marker moved on 2026-09-14**, having sat at item 5 long after it stopped
+being true — `README.md` had already said the order was "at its last item" while
+this list said otherwise, which is how a summary rots: not by being wrong at
+once, but by two documents disagreeing and neither being read beside the other.
+Items 1-10 are done or continuously maintained. Item 11 has been the real work
+since v1.
 
 ### What we are doing next
 

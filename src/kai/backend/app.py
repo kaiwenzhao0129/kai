@@ -17,6 +17,7 @@ from kai.backend.device import Device
 from kai.backend.errors import install_handlers
 from kai.backend.interface import Interface
 from kai.backend.routes import chat, pending, system
+from kai.backend.routes import companion as companion_routes
 from kai.backend.routes import console as console_routes
 from kai.backend.routes import device as device_routes
 from kai.backend.routes import diary as diary_routes
@@ -443,6 +444,7 @@ def create_app(
     app.include_router(outbound_routes.router)
     app.include_router(vision_routes.router)
     app.include_router(speech_routes.router)
+    app.include_router(companion_routes.router)
     app.include_router(device_routes.router)
     app.include_router(console_routes.router)
     app.include_router(pending.router)

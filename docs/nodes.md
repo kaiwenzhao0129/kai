@@ -89,6 +89,13 @@ Ollama reports this per model. LM Studio reports a coarser `type`
 registry never branches on which runtime answered. An empty capability list
 means the node did not say — which is not the same as *cannot*.
 
+**Residency is discovered the same way, as of 2026-09-14.** A second call,
+`GET /api/ps`, asks which models are in VRAM *now* — `/api/tags` only says what
+is installed. Separate question, separate answer, and a 7.7 s difference riding
+on it, so the registry asks both and Module 12 sorts on the result. If
+`/api/ps` does not answer, residency is `None` — unknown, which the router ranks
+between *loaded* and *cold* rather than guessing either way.
+
 That `qwen3:14b` advertises `tools` matters more than it looks: Module 12 cannot
 send a tool-calling request to a model that does not do tools, and now it does
 not have to guess.
@@ -139,7 +146,8 @@ world on every render turns a dead node into a slow page.
 
 | | |
 |---|---|
-| probe timeout | 2 s (`TIMEOUT_SECONDS`) |
+| probe timeout | 2 s (`TIMEOUT_SECONDS`), per call |
+| calls per probe | 2 for Ollama — `/api/tags` then `/api/ps` |
 | degraded above | 750 ms (`DEGRADED_ABOVE_MS`) |
 | probing | sequential |
 
@@ -153,9 +161,15 @@ across the old relay path and passes by a wider margin now that it is 0.35 ms
 away on the LAN. It is there to catch a node that is swapping, thermally
 throttled, or busy doing something else.
 
-Probing is sequential because the realistic node count is two and the worst case
-is four seconds. A thread pool here would be machinery guarding nothing. If the
-count ever reaches a dozen, `Registry.refresh` is the line to change.
+Probing is sequential because the realistic node count is two. The worst case
+was four seconds and is now eight, since a residency check on 2026-09-14 added a
+second call per Ollama node — still a thread pool guarding nothing, and still
+far from the 30-minute refresh interval. If the count ever reaches a dozen,
+`Registry.refresh` is the line to change.
+
+`latency_ms` is timed on the listing call alone, deliberately: the number keeps
+meaning what it meant before residency was asked about, so `DEGRADED_ABOVE_MS`
+did not silently change threshold.
 
 ## What made the gaming PC worth routing to
 
@@ -167,11 +181,17 @@ neither:
    Windows Firewall rule admitting `192.168.0.63` and nothing else. Verified
    from Venus at 100% GPU on an RX 9070 XT, 52 tok/s on `qwen3:14b`.
 
-**What is worth routing to it is still nothing**, and the registry is right to
-say so without being asked. Both nodes serve the same model, so `best_for`
-returns the nearer one every time. A second node earns its place when it serves
-what the first cannot — 16 GB of VRAM against 12 GB is the room to do that in,
-and nobody has put anything there yet.
+**Something is routed to it as of that evening: vision.** `qwen2.5vl:7b` runs
+there, and `KAI_VISION_BASE_URL` sends every picture to it, so the 3080 keeps
+`qwen3:14b` resident instead of trading it away. Chat still lands locally, though **not because the
+registry says so** — both nodes serve the same chat model and probe within noise
+of each other, so `best_for` names either one depending on the refresh. Chat is
+local because `/chat` does not consume the router at all. See the measurements
+in [`router.md`](router.md).
+
+That is the shape of the answer: **a second node earns its place by serving what
+the first cannot**, not by being another copy of it. 16 GB against 12 GB is the
+room, and vision is the first thing put in it.
 
 What remains open is smaller and duller: **an address Kai can rely on.**
 `192.168.0.136` is a DHCP lease, and a node that vanishes because a lease moved

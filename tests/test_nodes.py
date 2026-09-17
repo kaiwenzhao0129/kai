@@ -45,6 +45,80 @@ def _up(*models, latency=10.0) -> Probe:
     )
 
 
+# -- residency ---------------------------------------------------------------
+
+
+def test_what_is_installed_and_what_is_loaded_are_different_questions(monkeypatch):
+    """`/api/tags` answers the first, `/api/ps` the second, and only the second
+    one predicts whether a call waits 7.7 s for a model to load."""
+    from kai.nodes import probes
+
+    def fake(url, timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "qwen3:14b"}, {"name": "moondream:latest"}]}
+        assert url.endswith("/api/ps")
+        return {"models": [{"name": "qwen3:14b"}]}
+
+    monkeypatch.setattr(probes, "_get_json", fake)
+
+    result = probes.probe_ollama("http://x:11434")
+    assert {m.name: m.loaded for m in result.models} == {
+        "qwen3:14b": True,
+        "moondream:latest": False,
+    }
+
+
+def test_a_node_that_will_not_say_what_is_loaded_is_still_up(monkeypatch):
+    """Residency is extra information, not a health check.
+
+    An older runtime with no `/api/ps` is a node that works and does not say;
+    turning that into an outage would be the probe inventing one. `loaded` stays
+    `None` rather than becoming `False`, because the router ranks those
+    differently and guessing here would be a lie with a knock-on.
+    """
+    from kai.nodes import probes
+
+    def fake(url, timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "qwen3:14b"}]}
+        raise OSError("no such endpoint")
+
+    monkeypatch.setattr(probes, "_get_json", fake)
+
+    result = probes.probe_ollama("http://x:11434")
+    assert result.ok
+    assert result.models[0].loaded is None
+
+
+def test_the_node_already_holding_the_model_wins_over_the_nearer_one():
+    """Measured on 2026-09-14: the two machines answered 2 ms apart and a cold
+    start cost 7.7 s. Preferring the nearer cold node trades three orders of
+    magnitude for one."""
+    loaded = Model(name="qwen3:14b", capabilities=("completion",), loaded=True)
+    cold = Model(name="qwen3:14b", capabilities=("completion",), loaded=False)
+    registry = Registry(
+        [_node("local", url="near"), _node("gaming-pc", url="far")],
+        prober=_prober(near=_up(cold, latency=2.0), far=_up(loaded, latency=4.0)),
+    )
+    registry.refresh()
+
+    assert registry.best_for(model="qwen3:14b").name == "gaming-pc"
+
+
+def test_being_present_still_outranks_holding_the_model():
+    """A model in VRAM on a machine that is swapping is not a bargain."""
+    loaded = Model(name="qwen3:14b", capabilities=("completion",), loaded=True)
+    cold = Model(name="qwen3:14b", capabilities=("completion",), loaded=False)
+    registry = Registry(
+        [_node("local", url="near"), _node("gaming-pc", url="far")],
+        prober=_prober(near=_up(cold, latency=2.0), far=_up(loaded, latency=900.0)),
+    )
+    registry.refresh()
+
+    assert registry.get("gaming-pc").status is NodeStatus.DEGRADED
+    assert registry.best_for(model="qwen3:14b").name == "local"
+
+
 # -- status ------------------------------------------------------------------
 
 

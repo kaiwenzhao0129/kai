@@ -39,13 +39,22 @@ async def _events(
     renderer that connects mid-conversation must not sit blank waiting for
     something to change - it has a face to draw immediately.
 
-    A heartbeat is an SSE comment, which is a legal frame that clients ignore.
-    It exists so a dead connection is found by this write failing, rather than
-    by a silence that looks exactly like a device with nothing to say.
+    A heartbeat exists so a dead connection is found by this write failing,
+    rather than by a silence that looks exactly like a device with nothing to
+    say.
+
+    **It is a named event rather than an SSE comment**, changed 2026-09-17.
+    A comment keeps the socket warm and is invisible to `EventSource`, which
+    hides comments from JavaScript - so it detected a dead *client* and left a
+    dead *server* undetectable. A renderer watching a stream held open by
+    something in the middle sat showing a cheerful face for a machine that had
+    stopped existing, which is the same fault as a media server reporting
+    healthy with its library unmounted. Clients that do not listen for
+    `heartbeat` ignore it exactly as they ignored the comment.
     """
     async for state in device.subscribe(heartbeat=heartbeat):
         if state is None:
-            yield ": heartbeat\n\n"
+            yield _frame("heartbeat", {})
         else:
             yield _frame("state", state.as_dict())
 

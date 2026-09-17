@@ -276,7 +276,10 @@ def test_a_quiet_stream_sends_a_comment_frame() -> None:
         await stream.aclose()
         return beat
 
-    assert asyncio.run(scenario()) == ": heartbeat\n\n"
+    # A named event, not an SSE comment: `EventSource` hides comments from
+    # JavaScript, so a comment heartbeat cannot tell a renderer that the server
+    # is gone. See the docstring in `routes/device.py`.
+    assert asyncio.run(scenario()) == "event: heartbeat\ndata: {}\n\n"
 
 
 def test_the_stream_route_is_registered_as_an_event_stream(client) -> None:

@@ -3,25 +3,75 @@
 Module 8. Kai understands images.
 
 Specification: [`specs/08-vision.md`](../specs/08-vision.md). The last stub in
-the codebase, and it was deferred for a reason that has partly expired.
+the codebase, deferred for a reason that expired entirely on 2026-09-14.
 
 ## Why it was deferred, and what changed
 
 A vision model and `qwen3:14b` do not fit in 12 GB together, so describing an
-image evicts the chat model and the next question loads it back. That is still
-true. What changed is the price: `specs/model-stack.md` said a swap cost ~50 s
-and that number was wrong — it is **~7 s each way**, measured twice
-([`brain.md`](brain.md)).
+image evicted the chat model and the next question loaded it back. First the
+price fell: `specs/model-stack.md` said a swap cost ~50 s and that number was
+wrong — it is ~7 s each way, measured twice ([`brain.md`](brain.md)).
 
-Seven seconds is a real cost and not a prohibitive one. So this ships, off by
-default, and nothing pays the swap unless somebody sends an image.
+Then the swap stopped happening at all. **A second machine joined the LAN on
+2026-09-14** with an RX 9070 XT and 16 GB, holding nothing Kai needs resident,
+1.9 ms away ([`network.md`](network.md)). `KAI_VISION_BASE_URL` sends the vision
+model there:
 
 ```bash
-KAI_VISION_MODEL=qwen2.5vl:7b     # empty means Kai cannot see
-KAI_VISION_BASE_URL=              # defaults to the brain's backend
+KAI_VISION_MODEL=qwen2.5vl:7b                 # empty means Kai cannot see
+KAI_VISION_BASE_URL=http://192.168.0.136:11434  # the second node's Ollama
 ```
 
-`available: false` is the ordinary state, not a fault.
+That is the live configuration on this host. Kai can see, the 3080 never gives
+up `qwen3:14b`, and the tradeoff this document spent its first version weighing
+is simply not paid.
+
+**It also makes seeing depend on a machine that sleeps.** A base URL is a pin,
+not a choice: when the gaming PC dropped off the network at 22:40 the same
+evening, `/chat/image` began answering
+
+```
+VisionError: cannot reach http://192.168.0.136:11434: No route to host
+```
+
+while ordinary chat carried on locally, undegraded. The message is honest and
+names the machine, which is the right behaviour for a thing that is genuinely
+unavailable — but the *pin* is what made it unavailable, and Module 12 now knows
+better.
+
+**The status code was wrong and is fixed.** That failure answered `422
+Unprocessable Content`, which tells the caller their *image* was the problem and
+sends them to debug a PNG while the actual fault is a computer in the next room
+being asleep. `VisionUnavailableError` now separates the two: unreachable is
+**503 with a hint that names the machine**, matching what `AdapterUnavailableError`
+has always done for the chat backend, and a picture Kai genuinely cannot parse
+is still 422. Asked for vision with that node asleep, the router answers
+`qwen2.5vl:7b` on `local`, *"would load it over 10.5 GB"* — accepting the
+eviction because a slow answer beats no answer, and saying so.
+
+**So vision should be routed rather than pinned.** That is not done: Module 8
+calls its configured backend directly. It is the clearest remaining argument for
+wiring the request path through the router, and it is written down in
+`specs/phase-5.md` step 3.
+
+## What that changed, measured
+
+Same 260x60 PNG reading `ERROR 504`, same model, same prompt — only the machine
+it ran on is different:
+
+| | `qwen2.5vl:7b` on the 3080 | `qwen2.5vl:7b` on the 9070 XT |
+|---|---|---|
+| first call | ~22 s | **8.2 s** |
+| repeat call | ~14 s | **0.51 s** |
+| `qwen3:14b` stays resident | no — evicted | **yes**, 10.41 GB throughout |
+| ordinary chat straight after | **9.1 s** reload | **0.40 s**, no reload |
+
+The residency row is the one that matters, exactly as it was when it read the
+other way. Vision used to cost the chat model its place in VRAM; now it costs
+nothing that a person can perceive, because it happens on a card that was idle.
+
+`available: false` is still the ordinary state for a host with no second node,
+and not a fault.
 
 ## Which model, measured
 
@@ -49,8 +99,11 @@ good enough: `ersror` is not a transcription. For "is there a person in this
 photo", it is fine and effectively free.
 
 `qwen2.5vl:7b` is the one to configure if vision is a real feature rather than a
-check that the wiring works, and the price is that every picture costs the chat
-model its place in VRAM.
+check that the wiring works. It is what runs here now, and **on a second node
+the objection to it disappears**: the price was that every picture cost the chat
+model its place in VRAM, and a picture described on another card costs the 3080
+nothing. Where there is only one GPU, the table above still decides — and
+`moondream` is still the answer for "is there a person in this photo".
 
 ## Images are not kept
 

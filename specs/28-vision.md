@@ -24,19 +24,26 @@ Three facts, each checked on this machine on 2026-09-05 rather than assumed:
 **There is no camera.** `/dev/video*` matches nothing. The roadmap calls it *"the
 planned camera hardware"*, and planned is what it still is.
 
-**There is no room for a second model.** The GPU reports 12,288 MiB total with
-10,523 MiB in use by the resident `qwen3:14b` — about **1.7 GB free**. This is
-the live measurement of what `VisionConfig` already documents: *"a vision model
-does not fit in 12 GB alongside `qwen3:14b`, so turning this on means accepting
-a model swap — about 7 s each way."* Vision is not configured on this host at
-all; `KAI_VISION_*` is unset, so Kai currently cannot see.
+~~**There is no room for a second model.**~~ **Resolved 2026-09-14, by
+routing rather than by force.** It was true of *this* GPU — 12,288 MiB with
+10,523 MiB held by `qwen3:14b`, about 1.7 GB free — and it stopped being true of
+the system when a second machine joined the LAN with 16 GB and nothing resident.
+`KAI_VISION_MODEL=qwen2.5vl:7b` with `KAI_VISION_BASE_URL` pointing at that node
+is the live configuration; Kai can see, and the 3080 keeps the chat model
+throughout. Measured in [`../docs/vision.md`](../docs/vision.md).
 
 **Continuous description would break Module 8's central promise.** That module
 ends its cost note with the sentence that decides this: *"Kai does not make that
 trade silently: nothing here runs unless somebody sends an image."* A pipeline
 that describes frames from a camera runs the vision model when **nobody** sent
-anything — evicting the chat model repeatedly, so that the next typed question
-waits seven seconds for a reload caused by something the person never asked for.
+anything.
+
+The VRAM half of that objection died with the second node — frames described on
+another card evict nothing here. **The promise half did not.** Running a model
+because a camera exists, rather than because a person asked, is the trade Module
+8 refuses to make silently, and it is still refused on a machine where it has
+become cheap. Cheap and unasked-for are different arguments, and only the first
+one changed.
 
 It also runs into the other thing Module 8 decided: images are read, described
 and dropped, because *"a vision system that retains every image it is shown is a
