@@ -236,6 +236,22 @@ Then prove the chain `internal state → intent → animation state → render`.
 Only then build the 3D character. This is what stops weeks of beautiful avatar
 that integrates with nothing.
 
+> **Built 2026-09-17 — `GET /companion`.** The chain is proven end to end and
+> was driven through every state on a throwaway instance: a positive turn's mood
+> marker reaching a smile, `thinking` raising the pupils via `lookUp` with dots
+> beside the head, `listening` pulsing a ring, `attention: self` steering the
+> gaze, and the stream stopping putting the face to sleep.
+>
+> Six of the nine states asked for exist. `confused` and `excited` are not in
+> `device.EMOTIONS`, and the renderer refuses to invent them — a test asserts it
+> covers every word the device can actually hold.
+>
+> One real defect surfaced by looking at it: the heartbeat was an SSE comment,
+> which `EventSource` hides from JavaScript, so a dead *server* was undetectable
+> and the face kept smiling at a machine that had stopped existing. It is a
+> named event now, and liveness is a deadline. See
+> [`../docs/companion.md`](../docs/companion.md).
+
 ### 7 — Self-critique and upgrade advice: autonomous but bounded
 
 ```

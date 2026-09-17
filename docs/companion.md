@@ -131,6 +131,49 @@ Fixed by moving the split inside the block. The final state was correct either
 way, which is why the regression test asserts the **sequence** — the only thing
 a renderer actually consumes.
 
+## Something draws it now
+
+`GET /companion` — a placeholder renderer, added 2026-09-17 for
+`specs/phase-5.md` step 6: prove the behaviour before the geometry.
+
+```
+mood marker  ->  device bus  ->  Controller.pose  ->  SVG on a page
+```
+
+It is 2D, it is a few hundred lines in `backend/companion_page.py`, and it is
+meant to be replaced by a real character. **What is not meant to be replaced is
+the seam it proves**: the page consumes `Pose.as_dict` and decides nothing.
+`lookUp` raises the pupils there; *that Kai is thinking* was decided here, and
+the renderer is never told why. So `Controller.expression` can change, or a VRM
+model can replace the SVG, without either end learning about the other.
+
+What it draws, and where each part comes from:
+
+| on the page | from | decided by |
+|---|---|---|
+| brows, mouth, eye shape | `emotion` | the model's mood marker |
+| pupils raised while working | `expression` | `Controller.expression` |
+| pupil direction | `gaze.yaw/pitch` | `GAZE[attention]` |
+| ring, dots, mouth movement | `activity` | the turn path and voice loop |
+| blinking | nothing | the renderer — no bus word for eyelids |
+| asleep | the stream stopping | the renderer — only a client knows |
+
+Two things that fell out of building it, both kept:
+
+**Six emotions, not nine.** Step 6 asks for `confused` and `excited`; neither is
+in `device.EMOTIONS`, so nothing can produce them and the page will not pretend.
+`tests/test_backend_companion.py` asserts the renderer covers every word the
+device *can* hold, so adding one fails a test that names the file to change
+rather than quietly falling back to neutral.
+
+**The heartbeat had to become a named event.** It was an SSE comment, and
+`EventSource` hides comments from JavaScript — so it proved a client was alive
+and could not prove a *server* was. Killing the backend behind something that
+held the socket open left this page smiling at a machine that had stopped
+existing, which is the same fault as a media server reporting healthy with its
+library unmounted. Liveness is now a deadline: two missed heartbeats and the
+face sleeps.
+
 ## What is not here
 
 - **No action or destination.** §7 sketches `action = walk`,
