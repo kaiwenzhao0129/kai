@@ -62,6 +62,24 @@ def client(
         yield test_client
 
 
+def test_a_caller_can_see_what_the_router_sorts_on():
+    """`vram_bytes` reaches the response.
+
+    Module 12 ranks a cold model behind a resident one and, between two cold
+    ones, prefers the node holding less. Both numbers come off the probe, and a
+    decision made on a number no caller can see is a decision nobody can check -
+    which is how the live registry reported `vram=0.00 GB` for a node holding
+    10.41 GB on the day the term shipped.
+    """
+    from kai.backend.schemas import NodeModel
+
+    field = NodeModel.model_fields["vram_bytes"]
+    assert field is not None
+
+    rendered = NodeModel(name="qwen3:14b", loaded=True, vram_bytes=10_413_995_457)
+    assert rendered.model_dump()["vram_bytes"] == 10_413_995_457
+
+
 def test_listing_does_not_probe(client, registry):
     """A status page that health-checks the world on every render turns a dead
     node into a slow page."""

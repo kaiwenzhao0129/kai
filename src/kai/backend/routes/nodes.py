@@ -35,6 +35,7 @@ def _to_schema(node: Node) -> NodeResponse:
                 capabilities=list(model.capabilities),
                 context_tokens=model.context_tokens,
                 loaded=model.loaded,
+                vram_bytes=model.vram_bytes,
             )
             for model in node.models
         ],

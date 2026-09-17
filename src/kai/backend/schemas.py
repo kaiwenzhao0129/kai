@@ -632,6 +632,16 @@ class NodeModel(BaseModel):
 
     context_tokens: int | None = None
     loaded: bool | None = None
+    """Whether it is resident. `None` when the runtime did not say - which the
+    router ranks between loaded and cold rather than guessing either way."""
+
+    vram_bytes: int | None = None
+    """How much VRAM it is holding now, when the runtime reported it.
+
+    Exposed because Module 12 sorts on it: a cold model on a node holding 10.4 GB
+    is a worse destination than the same model on an idle one, and a number the
+    router acts on that no caller can see is a decision nobody can check.
+    """
 
 
 class NodeResponse(BaseModel):
