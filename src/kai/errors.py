@@ -93,6 +93,21 @@ class VisionError(KaiError):
     """An image could not be read or described."""
 
 
+class VisionUnavailableError(VisionError):
+    """The vision backend could not be reached at all.
+
+    Distinct from `VisionError` because the two need different answers and
+    different status codes. A picture Kai cannot parse is the caller's problem;
+    a machine that is asleep is not, and telling somebody their image was
+    unprocessable when the truth is that a computer in the next room is off
+    sends them to debug the wrong thing.
+
+    This stopped being hypothetical on 2026-09-14, when vision moved onto the
+    second machine (`docs/vision.md`) and seeing began to depend on a box that
+    sleeps.
+    """
+
+
 class VisionUnsupportedError(VisionError):
     """The format is not one Kai handles, or no vision model is configured."""
 

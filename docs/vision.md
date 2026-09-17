@@ -37,7 +37,15 @@ VisionError: cannot reach http://192.168.0.136:11434: No route to host
 while ordinary chat carried on locally, undegraded. The message is honest and
 names the machine, which is the right behaviour for a thing that is genuinely
 unavailable — but the *pin* is what made it unavailable, and Module 12 now knows
-better. Asked for vision with that node asleep, the router answers
+better.
+
+**The status code was wrong and is fixed.** That failure answered `422
+Unprocessable Content`, which tells the caller their *image* was the problem and
+sends them to debug a PNG while the actual fault is a computer in the next room
+being asleep. `VisionUnavailableError` now separates the two: unreachable is
+**503 with a hint that names the machine**, matching what `AdapterUnavailableError`
+has always done for the chat backend, and a picture Kai genuinely cannot parse
+is still 422. Asked for vision with that node asleep, the router answers
 `qwen2.5vl:7b` on `local`, *"would load it over 10.5 GB"* — accepting the
 eviction because a slow answer beats no answer, and saying so.
 
