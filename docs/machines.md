@@ -78,15 +78,65 @@ A 2.5 GbE cable now runs between the two machines. Measured:
   not answer, so its single ethernet port is now on this cable and it has no
   other wired path.
 
-So the link is physically right and functionally absent, and the machine at the
-other end is currently unreachable by any route. Finishing it needs an address
-at each end — a static pair on a small private subnet — and the Windows side is
-not this repository's to configure. Until then `KAI_NODES` names an address that
-cannot resolve to anything.
+### The cable itself is excellent
 
-**When it is finished, point Kai at the direct address rather than the LAN one.**
-That is the entire reason the cable exists: vision frames and model traffic
-should not cross the router.
+Measured while the peer was still answering:
+
+| | |
+|---|---|
+| negotiated | 2500 Mb/s, full duplex, auto-negotiated, `igc`, MTU 1500 |
+| 100 × 64-byte | 0% loss, **0.030 ms** average, 0.009 ms jitter |
+| 30 × 1400-byte | 0% loss, 0.046 ms — full-size frames pass clean |
+| NIC errors | 0 errors, 0 drops, 0 collisions, throughout |
+| the router path, for comparison | **0.975 ms** |
+
+Thirty microseconds against a millisecond: about **32× faster than going through
+the router**, which is the entire reason the cable exists.
+
+### Venus's half is configured
+
+Done 2026-09-17, as a NetworkManager profile so it survives a reboot:
+
+```bash
+nmcli con add type ethernet ifname enp89s0 con-name kai-direct \
+  ipv4.method manual ipv4.addresses 10.10.10.1/24 \
+  ipv4.never-default yes ipv6.method link-local
+```
+
+`never-default` matters: this link reaches one machine and no internet, and a
+default route down it would black-hole everything. Verified afterwards — the
+default route still goes via `enp88s0`, and `10.10.10.0/24` is link-scoped.
+
+### The satellite's half is not, and it is asleep
+
+Two PowerShell commands on the gaming PC, as administrator. **No gateway** — the
+same reason as above:
+
+```powershell
+New-NetIPAddress -InterfaceAlias "Ethernet" -IPAddress 10.10.10.2 -PrefixLength 24
+Set-NetFirewallRule -Name "Ollama-from-Venus" -RemoteAddress 10.10.10.1
+```
+
+That machine also needs **Wi-Fi for internet**, because its only ethernet port is
+now on this cable.
+
+**Wake-on-LAN did not wake it.** A magic packet for `30:56:0f:42:3b:08` was sent
+to the link broadcast and to `255.255.255.255`, on ports 9 and 7, and nothing
+came back for two minutes while carrier stayed up at 2500 Mb/s. Three plausible
+reasons, all on that machine: *Wake on Magic Packet* is off in the adapter's
+properties, Windows Fast Startup disables it after a shutdown, or that MAC
+belongs to its Wi-Fi radio rather than its ethernet port. Worth fixing, because
+the right shape for a satellite is one that sleeps and is woken on demand — and
+`control.kaiwenlab.com` on this host already describes itself as *"system usage
+and wake-on-lan for every machine"*.
+
+**When both halves are done, point Kai at the direct address**:
+
+```bash
+KAI_NODES=gaming-pc=ollama@http://10.10.10.2:11434
+```
+
+Vision frames and model traffic should not cross the router.
 
 ## Public and private stay apart
 
