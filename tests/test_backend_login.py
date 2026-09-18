@@ -98,6 +98,32 @@ def test_the_right_token_sets_a_cookie_and_opens_the_diary(secured, an_entry) ->
     assert "Something happened." in page.text
 
 
+def test_the_cookie_opens_the_face_and_its_stream(secured) -> None:
+    """A page that authenticates while its data source does not renders once and
+    then sits frozen - which is exactly how this was found, with `/companion`
+    returning a JSON 401 in a browser on the morning of a test run.
+
+    The stream is in `COOKIE_PATHS` for the same reason the page is: a face with
+    no bus is a picture.
+    """
+    sign_in(secured)
+
+    assert secured.get("/companion", headers=BROWSER).status_code == 200
+    assert secured.get("/device/view", headers=BROWSER).status_code == 200
+
+
+def test_the_cookie_can_watch_the_mood_and_cannot_set_it(secured) -> None:
+    """The bound that makes the widening defensible.
+
+    Reading the bus is an activity, an emotion, a gaze and a revision - strictly
+    less than the console already shows. Writing it stays token-only, because
+    `SAFE_METHODS` is GET and HEAD.
+    """
+    sign_in(secured)
+
+    assert secured.post("/device", json={"emotion": "happy"}).status_code == 401
+
+
 def test_the_cookie_is_not_the_token(secured) -> None:
     """A cookie jar that leaks must not yield a Bearer credential."""
     cookie = sign_in(secured).cookies[COOKIE_NAME]
