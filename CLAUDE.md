@@ -44,13 +44,24 @@ provenance, not as current state.
 
 ## Compute targets
 
-Two systems will eventually run AI work:
+**Two machines, not three — decided 2026-09-17.** A dedicated always-on box for
+the camera, microphone, touch display and companion was planned and is
+cancelled; Venus takes that role too. Measured detail in
+[`docs/machines.md`](docs/machines.md), which is the file to read before making
+a hardware decision.
 
-- **Mini PC / home server** — Kai runtime, light local models, services, APIs,
-  databases, automation, always-on tasks. Owns the RTX 3080.
-- **Gaming PC** — heavier models and compute-intensive jobs.
+- **Venus** — Kai's physical home. Runtime, services, senses and face. Its
+  **RTX 3080 is a scarce AI resource** (10.48 of 12 GB already resident), and
+  its **integrated GPU** — verified present and driven by `i915` — renders the
+  companion, the display and the UI. The companion does not get the 3080
+  because the 3080 exists.
+- **Gaming PC** — an optional compute satellite for heavy vision, larger models
+  and experiments. **Kai must run completely without it**, which was verified on
+  2026-09-17 while the machine was unreachable: brain available, 0 checks
+  failing, chat answering in 0.21 s.
 
-Kai should eventually be *configurable* to route work between them.
+Kai routes work between them by capability, residency and displacement
+([`docs/router.md`](docs/router.md)).
 
 **The inspection this was gated on has been done** — corrected 2026-09-05,
 and **re-measured 2026-09-14 after the mini PC was moved**.
