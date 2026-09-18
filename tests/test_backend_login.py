@@ -160,7 +160,6 @@ def test_the_wrong_token_does_not(secured) -> None:
     ("method", "path", "payload"),
     [
         ("post", "/chat", {"prompt": "hi"}),
-        ("get", "/status", None),
         ("get", "/tools", None),
         ("post", "/memory/search", {"query": "x"}),
         ("get", "/memory/recall", None),
@@ -172,12 +171,51 @@ def test_the_wrong_token_does_not(secured) -> None:
 def test_the_cookie_opens_the_page_and_nothing_else(
     secured, method, path, payload
 ) -> None:
-    """A stolen cookie reads the diary. It cannot chat, run a tool, search
-    memory or write a day."""
+    """A stolen cookie reads pages. It cannot run a tool, search memory or
+    write a day.
+
+    `/status` left this list on 2026-09-17 when the unified surface at `/` began
+    showing the same counts the console already showed it. What stayed is the
+    shape that matters: the cookie reaches the endpoints a person needs to look
+    and to talk, and nothing that acts.
+    """
     client = holding(secured, cookie_value(TOKEN))
     call = getattr(client, method)
     response = call(path) if payload is None else call(path, json=payload)
     assert response.status_code == 401, f"{method} {path} accepted the cookie"
+
+
+def test_the_cookie_can_talk_and_be_remembered(secured) -> None:
+    """The one-sign-in widening, stated as a test.
+
+    A signed-in page must be able to say something and have it recorded, or the
+    day leaves no turns behind and the growth ladder has no input at all
+    (`specs/phase-5.md` step 4). Before this, the page's answer was a second box
+    asking for the token - the arrangement that caused #107.
+    """
+    client = holding(secured, cookie_value(TOKEN))
+
+    assert client.get("/", headers=BROWSER).status_code == 200
+    assert client.get("/status").status_code == 200
+
+    made = client.post("/memory/conversations", json={})
+    assert made.status_code in (200, 201)
+
+    said = client.post(
+        "/chat/stream",
+        json={"prompt": "hello", "conversation_id": made.json()["id"]},
+    )
+    assert said.status_code == 200
+
+
+def test_talking_is_not_acting(secured) -> None:
+    """The bound that makes the widening defensible: the cookie can hold a
+    conversation and cannot approve anything or write anywhere else."""
+    client = holding(secured, cookie_value(TOKEN))
+
+    assert client.post("/runs/1/approve", json={}).status_code == 401
+    assert client.post("/memory/store", json={"content": "x"}).status_code == 401
+    assert client.post("/device", json={"emotion": "happy"}).status_code == 401
 
 
 def test_the_cookie_cannot_delete_a_day(secured, an_entry) -> None:

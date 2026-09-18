@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Kai
+Comment=Kai's face, conversation and state, in one window
+# Kiosk mode: no URL bar, no tabs, no chrome. The point is that this stops
+# reading as a browser showing a web page and starts reading as Kai being
+# present on the machine - which is the whole argument of specs/phase-5.md §22.
+#
+# It opens the HTTPS address rather than the tailnet IP because a browser needs
+# a secure context for the microphone, and that is what docs/https.md set up.
+Exec=firefox --kiosk https://kaiwen-venus-series.tail046a98.ts.net:8443/
+Icon=face-smile
+Terminal=false
+Categories=Utility;Network;
+StartupNotify=false

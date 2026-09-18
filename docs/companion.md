@@ -174,6 +174,40 @@ existing, which is the same fault as a media server reporting healthy with its
 library unmounted. Liveness is now a deadline: two missed heartbeats and the
 face sleeps.
 
+## One Kai, at `/`
+
+Added 2026-09-17. There were three links - `/chat` to talk, `/companion` to see,
+`/console` to find out what was waiting - and three links is three applications,
+which is the opposite of what `specs/phase-5.md` §22 asks for.
+
+`/` composes them: the same face from `_face.py`, the same `/device/stream`, the
+same chat endpoints. The pages it composes still work alone, and nothing on it
+is a second implementation of anything.
+
+Three decisions worth keeping:
+
+**The face leads.** The design research for this was mostly a caution - *AI chat
+is the loudest pattern of 2026 and the most over-applied* - and a companion that
+is a chat log with a mascot beside it is a chat app. So the face is the largest
+thing on the page and the conversation is its column, not the page's subject.
+
+**The room is lit by the mood.** `--mood` is set from the same `emotion` the face
+draws, and it colours the glow behind the face, the send button and the outline
+of the input. Confused is faintly violet; excited warms. The state was already on
+the bus, so this costs nothing and is the difference between an avatar in a page
+and a page that belongs to somebody. Every emotion needs a hue, and a test fails
+if one is added without one - otherwise the room silently keeps the last colour,
+which reads as the page having frozen.
+
+**One sign-in.** There is no token box. `auth.py` lets the cookie reach
+`POST /chat/stream` and `POST /memory/conversations` - talking, and being
+remembered - and nothing else. Approving a write and running a write tool still
+demand the token itself. The box this removes is the one that caused #107.
+
+For the machine that has the screen, `deploy/kai.desktop` opens it fullscreen
+with no browser chrome; `deploy/README-kai-desktop.md` explains what a native
+shell would buy later and why a page is not the architecture.
+
 ## What is not here
 
 - **No action or destination.** §7 sketches `action = walk`,
