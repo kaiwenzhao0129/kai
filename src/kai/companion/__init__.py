@@ -39,6 +39,7 @@ from kai.companion.models import (
     GAZE,
     NEUTRAL,
     THINKING_EXPRESSION,
+    VRM_PRESET,
     Attention,
     Intent,
     Pose,
@@ -92,4 +93,4 @@ class Controller:
         """
         if intent.activity == "thinking" and intent.feeling == NEUTRAL:
             return THINKING_EXPRESSION
-        return intent.feeling
+        return VRM_PRESET.get(intent.feeling, intent.feeling)

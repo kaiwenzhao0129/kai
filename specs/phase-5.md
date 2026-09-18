@@ -256,9 +256,13 @@ that integrates with nothing.
 > beside the head, `listening` pulsing a ring, `attention: self` steering the
 > gaze, and the stream stopping putting the face to sleep.
 >
-> Six of the nine states asked for exist. `confused` and `excited` are not in
-> `device.EMOTIONS`, and the renderer refuses to invent them — a test asserts it
-> covers every word the device can actually hold.
+> **All nine states exist as of the same day.** `confused` and `excited` were
+> missing from `device.EMOTIONS`, and were added after the measurement
+> `mood.py`'s method demands: given only the six VRM presets `qwen3:14b` matched
+> the expected mood **8/12**, answering three contradiction cases with
+> `<surprised>` and reaching for `<excited>` when that marker was not offered at
+> all; given both words it scored **7/7**. The model wanted the vocabulary
+> before it was given it.
 >
 > One real defect surfaced by looking at it: the heartbeat was an SSE comment,
 > which `EventSource` hides from JavaScript, so a dead *server* was undetectable
