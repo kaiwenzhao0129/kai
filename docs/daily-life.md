@@ -115,13 +115,25 @@ Two brakes on it, both measured on 2026-09-15 and neither a bug:
 
 ## Before you start
 
-| | state on 2026-09-15 |
+| | state on 2026-09-17 |
 |---|---|
-| backups | mounted and verified — `backup-recent` passes, 14 kept |
-| local GPU | RTX 3080 present, chat model resident |
-| second machine | **asleep** — vision will fail until it is woken |
+| backups | mounted, and a restore **verified** — the archive extracts and `memory.db` passes `pragma integrity_check` |
+| self-checks | **0 failing** |
+| local GPU | RTX 3080 present, chat model resident at 10.41 GB |
+| the face | live at `/companion` — worth having open beside the console |
+| emotions | **8** — the six VRM presets plus `confused` and `excited` |
+| second machine | **asleep**, and now on a direct cable with only Venus's end configured. Vision fails until it is woken |
 | voice | **blocked** — `CertDomains: None`, browsers refuse a microphone without HTTPS |
 
 The last row is the one worth fixing first, and not only for voice: talking is
 how conversations happen, conversations are the only source of evidence, and
 evidence is the only road to growth.
+
+**A baseline is already taken** at `~/kai/daily-life-before.json` — 10 memories,
+4 conversations, 30 turns, 0 unconfirmed, 0 candidates. Start whenever; when you
+are done:
+
+```bash
+./deploy/daily-life.py snapshot ~/kai/daily-life-after.json
+./deploy/daily-life.py diff ~/kai/daily-life-before.json ~/kai/daily-life-after.json
+```
