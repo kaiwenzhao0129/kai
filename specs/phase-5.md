@@ -39,6 +39,20 @@ result above it ambiguous.
 Not exciting. The point is that everything after this is measured on a machine
 whose failures are understood.
 
+> **Status 2026-09-17**, against the owner's own priority list of that date:
+>
+> | | |
+> |---|---|
+> | fix the backup system | **done** — both disks mounted, `backup-recent` passes, 14 kept |
+> | verify backup *restoration* | **done** — the newest archive extracts and `memory.db` passes `pragma integrity_check`, 32 tables, 30 turns |
+> | clean up routing logic | **done** — capability → residency → displacement → distance, merged in #132 and #133 |
+> | test Venus with the gaming PC off | **done, unintentionally** — the satellite went unreachable and Kai carried on at 0 checks failing |
+> | verify Venus ↔ gaming PC networking | **done, and it fails** — a 2.5 GbE cable is plugged in with no address at either end; see [`../docs/machines.md`](../docs/machines.md) |
+> | DHCP reservation | moot while that machine has no LAN presence at all |
+> | HTTPS for the browser microphone | open — [`../docs/https.md`](../docs/https.md), needs the admin console |
+> | explicit local-vs-remote routing | the division of labour is written down in `machines.md`; the router implements the model half of it |
+> | verify Tailscale remote access | open |
+
 ### 2 — Fix the router before it controls production traffic
 
 The most important software task, and the one with a deadline attached: it is
