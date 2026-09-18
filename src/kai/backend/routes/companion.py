@@ -15,6 +15,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 from kai.backend.companion_page import render
+from kai.backend.home_page import render as render_home
 
 router = APIRouter(tags=["companion"])
 
@@ -34,3 +35,20 @@ def companion_view() -> HTMLResponse:
     draws `Pose` and decides nothing.
     """
     return HTMLResponse(render())
+
+
+@router.get(
+    "/",
+    summary="Kai",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+def home() -> HTMLResponse:
+    """One page: the face, the conversation, and what Kai is waiting on.
+
+    `specs/phase-5.md` §22 asks for the companion to be part of Kai rather than
+    a separate application, and three links is three applications. This composes
+    the existing surfaces rather than replacing them - same face, same stream,
+    same endpoints - so `/chat`, `/companion` and `/console` still work alone.
+    """
+    return HTMLResponse(render_home())

@@ -69,7 +69,16 @@ browser, which on a phone is constantly - and a login the user has to repeat
 daily is a login they will work around."""
 
 COOKIE_PATHS = frozenset(
-    {"/diary", "/console", "/chat", "/companion", "/device/view", "/device/stream"}
+    {
+        "/",
+        "/status",
+        "/diary",
+        "/console",
+        "/chat",
+        "/companion",
+        "/device/view",
+        "/device/stream",
+    }
 )
 """Exactly the pages. Not `/diary/entries` and not `/runs`: both are
 server-rendered and fetch nothing on load, so the JSON endpoints have no browser
@@ -111,6 +120,43 @@ most personal thing here, and there would be no argument left for scoping
 it."""
 
 SAFE_METHODS = frozenset({"GET", "HEAD"})
+
+COOKIE_POSTS = frozenset({"/chat/stream", "/memory/conversations"})
+"""The one POST the cookie may make, added 2026-09-17.
+
+Everything above this argues that the cookie reads and never writes, and that
+rule bought something real: a stolen cookie could see Kai and not act as Kai.
+This is the single exception, and the reason is that the alternative was worse
+in practice.
+
+`GET /chat` is a page the cookie opens and `POST /chat/stream` is how a person
+says something, so signing in produced a chat window that could not chat. The
+page's answer was a second box asking for the token itself - and a token box
+beside a message box is the arrangement that caused #107, where a credential was
+pasted into the wrong one, stored as a chat turn, recalled into a prompt, and had
+to be rotated. Removing that box removes that mistake.
+
+What the exception does **not** open, and why it stays defensible:
+
+- Every write tool still needs a confirmation token, which is issued per call and
+  bound to its arguments (`docs/tools.md`).
+- Approving a proposed action is `POST /runs/{id}/approve`, which is not here.
+- Memory, knowledge, the diary and every other mutation are not here either.
+
+`POST /memory/conversations` is the second entry and creates an empty row and
+nothing else. It is here because without it a signed-in page cannot record what
+was said - `POST /chat` echoes back the conversation id it was given and does
+not create one - and a day of talking to Kai that leaves no turns behind is a
+day that teaches it nothing. That is the difference between the growth ladder
+having an input and not (`specs/phase-5.md` step 4).
+
+`/` and `/status` joined the read list at the same time: the unified surface is
+a page like the others, and it shows the same counts the console does.
+
+So a stolen cookie can now hold a conversation and run the read-only tools the
+agent loop runs unattended. That is a real widening, stated as one, and it is
+bounded by the same gate that has always stood between talking and doing.
+"""
 
 
 def cookie_value(token: str) -> str:
@@ -154,12 +200,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # scope of the weaker credential is decided here rather than by
         # whichever route happens to read it.
         jar = request.cookies.get(COOKIE_NAME)
-        return (
-            request.url.path in COOKIE_PATHS
-            and request.method in SAFE_METHODS
-            and jar is not None
-            and secrets.compare_digest(jar, self._cookie)
-        )
+        if jar is None or not secrets.compare_digest(jar, self._cookie):
+            return False
+        reading = request.url.path in COOKIE_PATHS and request.method in SAFE_METHODS
+        talking = request.url.path in COOKIE_POSTS and request.method == "POST"
+        return reading or talking
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

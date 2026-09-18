@@ -1,0 +1,396 @@
+"""One Kai, at `/`.
+
+Until now there were three links - `/chat` to talk, `/companion` to see, and
+`/console` to find out what was waiting - and `specs/phase-5.md` §22 asks for the
+opposite: *the companion should be treated as an integrated part of Kai rather
+than a separate application.* Three URLs is three applications.
+
+So this composes them. The same face, from `_face.py`. The same stream. The same
+conversation endpoints. Nothing here is a second implementation of anything, and
+the pages it composes still work on their own.
+
+## What the design is trying to do, and what it took from elsewhere
+
+The research worth heeding was a caution: *AI chat is the loudest pattern of 2026
+and the most over-applied.* A companion that is a chat log with a mascot beside
+it is a chat app. So **the face leads**: it is the largest thing, it is on the
+left where reading starts, and the conversation is its column rather than the
+page's subject.
+
+The rest follows the ambient-dashboard language - translucent surfaces, soft
+gradients, rounded cards, status as small quiet tiles rather than a grid of
+gauges. One deliberate addition: **the whole page is lit by Kai's mood.** The
+glow behind the face and the tint of every surface come from `--mood`, which is
+set from the same `emotion` the face draws. When Kai is confused the room is
+faintly violet; when it is excited the room warms. That costs nothing - the state
+was already on the bus - and it is the difference between an avatar in a page and
+a page that belongs to somebody.
+
+## One sign-in
+
+There is no token box. `auth.py` now lets the cookie reach `POST /chat/stream`
+and `POST /memory/conversations`, which is what a person needs to talk and be
+remembered, and nothing else - approving a write and running a write tool both
+still demand the token itself. The box this removes is the one that caused #107.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from kai.backend._face import FACE_CSS, FACE_JS, FACE_SVG
+
+_STYLE: Final[str] = """
+:root {
+  color-scheme: light dark;
+  --bg: #f7f5f0; --panel: rgba(255,255,255,.62); --edge: rgba(30,28,26,.10);
+  --ink: #1e1c1a; --muted: #6b655c; --faint: #97907f;
+  --skin: #f3ece0; --skin-edge: #ddd2c0; --eye: #1e1c1a; --sclera: #fff;
+  --glow: #2c6ea8; --ok: #2f7d63; --warn: #b5761f; --dead: #a8402f;
+  --mood: 210 38% 52%;
+  --bubble-you: rgba(44,110,168,.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #100f0c; --panel: rgba(38,36,31,.55); --edge: rgba(236,231,221,.09);
+    --ink: #ece7dd; --muted: #a49c90; --faint: #7b746b;
+    --skin: #2a2721; --skin-edge: #3c3830; --eye: #f4efe6; --sclera: #16150f;
+    --glow: #6fa8d8; --ok: #66b394; --warn: #d8a052; --dead: #d8776a;
+    --bubble-you: rgba(111,168,216,.16);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.55 "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+
+/* The room is lit by whatever Kai is feeling. Two soft lights, one warm and
+   one from the mood, neither of them a rectangle. */
+body::before, body::after {
+  content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+  transition: background 2.4s ease;
+}
+body::before {
+  background:
+    radial-gradient(52vw 52vw at 22% 32%,
+      hsl(var(--mood) / .30), transparent 62%),
+    radial-gradient(44vw 44vw at 82% 78%,
+      hsl(var(--mood) / .16), transparent 66%);
+}
+body::after {
+  background: radial-gradient(70vw 50vw at 50% 0%,
+    rgba(255,255,255,.35), transparent 70%);
+  mix-blend-mode: soft-light;
+}
+
+.shell {
+  height: 100%; display: grid; grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr);
+  gap: 1.15rem; padding: 1.15rem; max-width: 1500px; margin: 0 auto;
+}
+.glass {
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 22px;
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  box-shadow: 0 18px 50px -28px rgba(0,0,0,.55);
+}
+
+/* -- left: the face leads ------------------------------------------------- */
+.stage {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: .3rem; padding: 1.6rem 1.2rem; min-height: 0;
+}
+#stage { width: min(78%, 330px); }
+#stage svg { width: 100%; height: auto; display: block;
+  filter: drop-shadow(0 22px 34px hsl(var(--mood) / .30)); }
+.name {
+  font-family: "IBM Plex Serif", Georgia, serif; font-size: 1.45rem;
+  letter-spacing: -.01em; margin-top: .6rem;
+}
+.mood {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .72rem;
+  text-transform: uppercase; letter-spacing: .18em; color: hsl(var(--mood));
+  transition: color 1.2s ease;
+}
+.tiles {
+  display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center;
+  margin-top: 1.1rem;
+}
+.tile {
+  display: flex; align-items: baseline; gap: .42rem; padding: .34rem .7rem;
+  border-radius: 999px; border: 1px solid var(--edge);
+  background: rgba(127,127,127,.07);
+  font-family: "IBM Plex Mono", monospace; font-size: .71rem; color: var(--muted);
+}
+.tile b { color: var(--ink); font-weight: 500; }
+.tile.warn b { color: var(--warn); }
+.tile.bad  b { color: var(--dead); }
+.links { margin-top: 1rem; display: flex; gap: 1rem; font-size: .76rem; }
+.links a { color: var(--faint); text-decoration: none; }
+.links a:hover { color: var(--ink); }
+
+/* -- right: the conversation ---------------------------------------------- */
+.talk { display: flex; flex-direction: column; min-height: 0; padding: .5rem; }
+#log {
+  flex: 1; overflow-y: auto; padding: 1.1rem 1.2rem; display: flex;
+  flex-direction: column; gap: .8rem; scroll-behavior: smooth;
+}
+#log::-webkit-scrollbar { width: 8px; }
+#log::-webkit-scrollbar-thumb {
+  background: var(--edge); border-radius: 99px;
+}
+.msg { max-width: 82%; padding: .62rem .9rem; border-radius: 16px;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.you {
+  align-self: flex-end; background: var(--bubble-you);
+  border: 1px solid var(--edge); border-bottom-right-radius: 5px;
+}
+.msg.kai {
+  align-self: flex-start; background: rgba(127,127,127,.09);
+  border: 1px solid var(--edge); border-bottom-left-radius: 5px;
+}
+.msg.err { align-self: center; color: var(--dead); font-size: .82rem;
+  background: none; border: none; }
+.empty {
+  margin: auto; text-align: center; color: var(--faint); font-size: .86rem;
+  font-family: "IBM Plex Serif", Georgia, serif; font-style: italic;
+}
+.dots span {
+  display: inline-block; width: 6px; height: 6px; margin-right: 3px;
+  border-radius: 50%; background: currentColor; opacity: .25;
+  animation: think 1.2s ease-in-out infinite;
+}
+.dots span:nth-child(2) { animation-delay: .16s; }
+.dots span:nth-child(3) { animation-delay: .32s; }
+@keyframes think { 0%,100% { opacity: .22; } 50% { opacity: .9; } }
+
+.compose { display: flex; gap: .55rem; padding: .7rem .8rem; align-items: flex-end;
+  border-top: 1px solid var(--edge); }
+#say {
+  flex: 1; resize: none; max-height: 8.5rem; padding: .62rem .85rem;
+  border-radius: 14px; border: 1px solid var(--edge);
+  background: rgba(127,127,127,.07); color: var(--ink);
+  font: inherit; line-height: 1.45;
+}
+#say:focus { outline: 2px solid hsl(var(--mood) / .55); outline-offset: 1px; }
+#send {
+  border: none; border-radius: 14px; padding: .62rem 1rem; cursor: pointer;
+  background: hsl(var(--mood) / .92); color: #fff; font: inherit;
+  font-weight: 500; transition: background 1.2s ease, opacity .2s ease;
+}
+#send:disabled { opacity: .45; cursor: default; }
+
+@media (max-width: 860px) {
+  body { overflow: auto; }
+  .shell { grid-template-columns: 1fr; height: auto; }
+  #stage { width: min(58%, 210px); }
+  .talk { height: 74vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+"""
+
+_BODY: Final[str] = """
+<div class="shell">
+  <section class="glass stage">
+    <div id="stage">FACE</div>
+    <div class="name">Kai</div>
+    <div class="mood" id="mood">connecting</div>
+    <div class="tiles">
+      <span class="tile" id="t-nodes">nodes <b>-</b></span>
+      <span class="tile" id="t-checks">checks <b>-</b></span>
+      <span class="tile" id="t-memories">memories <b>-</b></span>
+      <span class="tile" id="t-model">model <b>-</b></span>
+    </div>
+    <div class="links">
+      <a href="/console">console</a>
+      <a href="/diary">diary</a>
+      <a href="/companion">face only</a>
+    </div>
+  </section>
+
+  <section class="glass talk">
+    <div id="log"><p class="empty">Say something to Kai.</p></div>
+    <form class="compose" id="compose">
+      <textarea id="say" rows="1" placeholder="Talk to Kai&#8230;"
+                autocomplete="off"></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </section>
+</div>
+"""
+
+_JS: Final[str] = """
+// -- the room takes its colour from the mood ------------------------------
+const MOOD_HUE = {
+  neutral:   "210 26% 54%",
+  happy:     "41 72% 55%",
+  excited:   "18 82% 60%",
+  relaxed:   "165 40% 46%",
+  sad:       "216 44% 56%",
+  angry:     "6 62% 56%",
+  surprised: "280 46% 62%",
+  confused:  "265 32% 58%",
+};
+
+// The face draws itself; this is everything else the frame is good for.
+window.onKaiState = (state) => {
+  const hue = MOOD_HUE[state.emotion] || MOOD_HUE.neutral;
+  document.documentElement.style.setProperty("--mood", hue);
+  const mood = document.getElementById("mood");
+  mood.textContent = state.activity === "idle"
+    ? (state.emotion || "neutral")
+    : `${state.emotion || "neutral"} \\u00b7 ${state.activity}`;
+};
+
+// A dropped stream dims the room rather than announcing itself: the face
+// already falls asleep, and two ways of saying the same thing is one too many.
+window.onKaiLive = (yes, why) => {
+  if (!yes) document.getElementById("mood").textContent = why || "asleep";
+};
+
+// -- the quiet tiles -------------------------------------------------------
+function tile(id, value, tone) {
+  const el = document.getElementById(id);
+  el.querySelector("b").textContent = value;
+  el.className = "tile" + (tone ? " " + tone : "");
+}
+
+async function refreshStatus() {
+  try {
+    const status = await (await fetch("/status")).json();
+    const nodes = `${status.nodes_present}/${status.nodes}`;
+    tile("t-nodes", nodes, status.nodes_present < status.nodes ? "warn" : "");
+    tile("t-checks", status.checks_failing,
+         status.checks_failing > 0 ? "bad" : "");
+    tile("t-memories", status.memories);
+    tile("t-model", status.brain_model || "-",
+         status.brain_available ? "" : "bad");
+  } catch (err) {
+    tile("t-model", "unreachable", "bad");
+  }
+}
+refreshStatus();
+setInterval(refreshStatus, 30000);
+
+// -- talking ---------------------------------------------------------------
+// One conversation per page load, created lazily. Without it the turns are
+// never recorded and the day teaches Kai nothing - see specs/phase-5.md step 4.
+let conversation = null;
+async function conversationId() {
+  if (conversation !== null) return conversation;
+  const made = await fetch("/memory/conversations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  conversation = (await made.json()).id;
+  return conversation;
+}
+
+const log = document.getElementById("log");
+const say = document.getElementById("say");
+const send = document.getElementById("send");
+
+function bubble(cls, text) {
+  const empty = log.querySelector(".empty");
+  if (empty) empty.remove();
+  const node = document.createElement("div");
+  node.className = "msg " + cls;
+  node.textContent = text;
+  log.appendChild(node);
+  log.scrollTop = log.scrollHeight;
+  return node;
+}
+
+say.addEventListener("input", () => {
+  say.style.height = "auto";
+  say.style.height = Math.min(say.scrollHeight, 136) + "px";
+});
+
+// Enter sends; Shift+Enter is a newline. A companion you have to reach for the
+// mouse to answer is a form.
+say.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    document.getElementById("compose").requestSubmit();
+  }
+});
+
+document.getElementById("compose").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const prompt = say.value.trim();
+  if (!prompt) return;
+
+  bubble("you", prompt);
+  say.value = ""; say.style.height = "auto";
+  send.disabled = true;
+
+  const answer = bubble("kai", "");
+  answer.innerHTML =
+    '<span class="dots"><span></span><span></span><span></span></span>';
+  let first = true;
+
+  try {
+    const response = await fetch("/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, conversation_id: await conversationId() }),
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+
+    // SSE over fetch: frames are separated by a blank line, and a frame is
+    // `event:` then `data:`. Kept here rather than using EventSource because
+    // EventSource cannot POST.
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split("\\n\\n");
+      buffer = frames.pop();
+      for (const frame of frames) {
+        const kind = (frame.match(/^event: (.*)$/m) || [])[1];
+        const body = (frame.match(/^data: (.*)$/m) || [])[1];
+        if (kind !== "token" || !body) continue;
+        const token = JSON.parse(body).text || "";
+        if (first) { answer.textContent = ""; first = false; }
+        answer.textContent += token;
+        log.scrollTop = log.scrollHeight;
+      }
+    }
+    if (first) answer.remove();
+  } catch (err) {
+    answer.remove();
+    bubble("err", "Kai did not answer: " + err.message);
+  } finally {
+    send.disabled = false;
+    say.focus();
+  }
+});
+say.focus();
+"""
+
+PAGE: Final[str] = (
+    '<!doctype html>\n<html lang="en">\n<head>\n'
+    '<meta charset="utf-8">\n'
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+    "<title>Kai</title>\n<style>" + _STYLE + FACE_CSS + "</style>\n</head>\n"
+    '<body data-activity="idle" data-emotion="neutral" data-live="no"'
+    ' data-blink="no">\n'
+    + _BODY.replace("FACE", FACE_SVG)
+    + "<script>\n"
+    + _JS
+    + FACE_JS
+    + "\n</script>\n</body>\n</html>\n"
+)
+
+
+def render() -> str:
+    """The page. Constant: every value on it arrives from the bus or `/status`."""
+    return PAGE
