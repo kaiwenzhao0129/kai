@@ -27,6 +27,7 @@ from kai.backend.device import (
 )
 from kai.backend.device_page import render
 from kai.backend.routes.device import _events
+from kai.companion.models import VRM_PRESET
 
 
 def test_a_fresh_device_is_idle_and_looking_ahead() -> None:
@@ -68,21 +69,30 @@ def test_unknown_values_are_refused(field: str, value: str) -> None:
         Device().update(**{field: value})
 
 
-def test_the_emotions_are_the_vrm_presets() -> None:
-    """Not a coincidence, and worth pinning.
+def test_every_emotion_is_drawable_by_a_vrm_avatar() -> None:
+    """The invariant that matters, which is not quite "these are the presets".
 
-    Taking the format's vocabulary means an avatar maps an emotion to a
-    blendshape with no translation table. Adding a seventh here silently breaks
-    that, so the set is asserted rather than assumed.
+    This test used to assert `EMOTIONS` equalled the six VRM presets, on the
+    grounds that a seventh would silently break an avatar's ability to map an
+    emotion to a blendshape without a translation table. It caught exactly that
+    on 2026-09-17, when `confused` and `excited` were added on measured
+    evidence (`device.py` records the numbers).
+
+    So the rule is now stated rather than implied: **a feeling may be outside
+    VRM's vocabulary, but something must say what a VRM renderer should do about
+    it.** Add a ninth emotion with no preset and no entry in `VRM_PRESET` and
+    this fails, naming the file to change - which is what the old test was
+    protecting, made explicit.
     """
-    assert {
-        "neutral",
-        "happy",
-        "sad",
-        "angry",
-        "relaxed",
-        "surprised",
-    } == EMOTIONS
+    presets = {"neutral", "happy", "sad", "angry", "relaxed", "surprised"}
+    assert presets <= EMOTIONS, "a VRM preset went missing"
+
+    undrawable = {e for e in EMOTIONS if e not in presets and e not in VRM_PRESET}
+    assert not undrawable, f"no VRM preset and no translation for: {undrawable}"
+
+    # And the translations must land somewhere a VRM renderer understands.
+    assert set(VRM_PRESET.values()) <= presets
+
     assert {"idle", "listening", "thinking", "speaking"} == ACTIVITIES
 
 

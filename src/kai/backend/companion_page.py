@@ -28,11 +28,13 @@ The plan lists idle, happy, sad, thinking, confused, excited, sleeping,
 listening and speaking. Four of those are activities and four are emotions the
 device vocabulary already has. Two are not:
 
-- **confused** and **excited** are not in `device.EMOTIONS`, so nothing can
-  currently produce them and this page cannot honestly draw them. Adding them
-  means adding a marker to `backend/mood.py` and measuring whether the model
-  emits it - that file scored 2/8 on its first format and 12/12 on its second,
-  so the measurement is the work, not the drawing.
+- **confused** and **excited** were added on 2026-09-17, after the measurement
+  that file's method demanded: given only the six presets the model answered
+  three contradiction cases with `<surprised>` and reached for `<excited>`
+  when that marker was not even offered; given both, it scored 7/7. They are
+  the only faces here with no VRM preset behind them, which is why `confused`
+  is also the only asymmetric one - a single raised brow is what separates
+  puzzled from unhappy, and no blendshape preset says it.
 - **sleeping** is not an emotion at all. It is drawn when the *stream* is gone,
   which is the one state the renderer legitimately owns: only the client knows
   the connection died.
@@ -275,6 +277,12 @@ const FACES = {
   angry:     { brow: -17, lift: 3,  mouth: "M140 200 L180 200",         squint: 0.7  },
   relaxed:   { brow: -3,  lift: -1, mouth: "M140 195 Q160 205 180 195", squint: 0.62 },
   surprised: { brow: 0,   lift: -9, mouth: "M150 196 Q160 214 170 196", squint: 1.18 },
+  // Two that VRM has no preset for, so the SVG draws what the preset cannot.
+  // One brow up is what makes a face read as puzzled rather than merely
+  // unhappy, and it is the only asymmetric face here - hence browR.
+  confused:  { brow: -3,  lift: -2, mouth: "M140 199 Q150 193 160 199 Q170 205 180 198",
+               squint: 0.92, browR: 11 },
+  excited:   { brow: -9,  lift: -7, mouth: "M134 190 Q160 218 186 190", squint: 1.12 },
 };
 
 // Expression is the controller's word, not ours. `lookUp` is the only preset it
@@ -290,8 +298,10 @@ function draw(state) {
   body.dataset.activity = state.activity || "idle";
   body.dataset.emotion = state.emotion || "neutral";
 
+  // Brows mirror unless a face says otherwise; `confused` is the one that does.
+  const browR = face.browR ?? -face.brow;
   el("brow-l").style.transform = `rotate(${face.brow}deg) translateY(${face.lift}px)`;
-  el("brow-r").style.transform = `rotate(${-face.brow}deg) translateY(${face.lift}px)`;
+  el("brow-r").style.transform = `rotate(${browR}deg) translateY(${face.lift}px)`;
   el("mouth").setAttribute("d", face.mouth);
   el("eyes").style.transform = `scaleY(${face.squint})`;
   el("eyes").style.transformOrigin = "160px 150px";

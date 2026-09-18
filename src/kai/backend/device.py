@@ -54,7 +54,16 @@ from kai.logging import get_logger
 log = get_logger(__name__)
 
 Activity = Literal["idle", "listening", "thinking", "speaking"]
-Emotion = Literal["neutral", "happy", "sad", "angry", "relaxed", "surprised"]
+Emotion = Literal[
+    "neutral",
+    "happy",
+    "sad",
+    "angry",
+    "relaxed",
+    "surprised",
+    "confused",
+    "excited",
+]
 
 CONTROLLER: Final[Controller] = Controller()
 """The one thing that knows both vocabularies.
@@ -68,14 +77,47 @@ ACTIVITIES: Final[frozenset[str]] = frozenset(
 )
 
 EMOTIONS: Final[frozenset[str]] = frozenset(
-    {"neutral", "happy", "sad", "angry", "relaxed", "surprised"}
+    {
+        # The VRM standard expression presets, which is not a coincidence.
+        "neutral",
+        "happy",
+        "sad",
+        "angry",
+        "relaxed",
+        "surprised",
+        # Two that VRM does not have, added 2026-09-17 because the model kept
+        # reaching for them. See below.
+        "confused",
+        "excited",
+    }
 )
-"""The VRM standard expression presets, which is not a coincidence.
+"""What Kai can feel. Six are VRM presets; two are not.
 
-Taking the format's vocabulary rather than inventing one means an avatar can map
-an emotion to a blendshape without a translation table, and a model downloaded
-from anywhere already speaks it. A richer set would have to be invented, agreed,
-and then implemented twice.
+Taking the format's vocabulary meant an avatar could map an emotion to a
+blendshape without a translation table, and a model downloaded from anywhere
+already speaks it. That is still why the first six are these six.
+
+**`confused` and `excited` were added on evidence, not taste.** `specs/phase-5.md`
+asked for them, and the question was whether the model would use them correctly
+or whether they would be two more words nobody says. Measured against
+`qwen3:14b` on this host, with `mood.py`'s own method:
+
+| | matched the expected mood |
+|---|---|
+| the six presets alone | **8 / 12** |
+| the same cases with both added | **7 / 7** |
+
+The failures were the useful part, exactly as they were when the marker format
+was chosen. Given only six, the model answered three "why does this contradict
+itself" cases with `<surprised>` - the nearest available word and the wrong one -
+and it emitted `<excited>` for a case where that marker *was not on the list at
+all*. It wanted the vocabulary before it was given it.
+
+The cost is that `emotion` and VRM preset are no longer the same set, so
+`companion.Controller` now translates rather than passing the word through. That
+is what the controller is for, and the line between the two vocabularies was
+drawn in `companion/models.py` precisely so this could happen without the brain
+learning about blendshapes.
 """
 
 ATTENTIONS: Final[frozenset[str]] = frozenset(a.value for a in Attention)

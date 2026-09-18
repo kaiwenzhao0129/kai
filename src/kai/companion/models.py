@@ -67,14 +67,18 @@ class Intent:
     """
 
     feeling: str = "neutral"
-    """VRM's vocabulary, reused rather than translated.
+    """How Kai feels. Mostly VRM's vocabulary, and since 2026-09-17 not only it.
 
     `backend/mood.py` measured the marker format against the live model and
-    `backend/device.py` argues for the presets: a model downloaded from
-    anywhere already speaks them, and a richer set would have to be invented,
-    agreed, and implemented twice. So the map below is currently the identity,
-    and that is a fact about today's renderer rather than a claim that the two
-    vocabularies are the same thing. `expression` is where they part company.
+    `backend/device.py` argues for the presets: a model downloaded from anywhere
+    already speaks them. The map to `expression` was the identity for as long as
+    the two sets matched.
+
+    They no longer do. `confused` and `excited` were added to `EMOTIONS` on
+    measured evidence and VRM has neither, so `VRM_PRESET` below translates
+    those two and passes everything else through. This is the line doing its
+    job rather than a crack in it: the brain gained a word without learning what
+    a blendshape is.
     """
 
     activity: str = "idle"
@@ -134,3 +138,25 @@ state the renderer is not told the meaning of.
 """
 
 NEUTRAL: Final[str] = "neutral"
+
+VRM_PRESET: Final[dict[str, str]] = {
+    # `confused` has no VRM preset, and none of them is close. `surprised` is
+    # wide-eyed and open-mouthed, which is nearly the opposite of a puzzled
+    # face; `angry` furrows the brows and reads hostile. So a VRM avatar shows
+    # neutral and is not lied to, while a renderer that speaks the richer
+    # vocabulary - `backend/companion_page.py` does - draws the real thing from
+    # `emotion`. Picking a wrong preset would look like an answer and be a
+    # misrepresentation.
+    "confused": NEUTRAL,
+    # `excited` is a shade of happy rather than a different thing, so the
+    # nearest preset is genuinely near.
+    "excited": "happy",
+}
+"""Feelings that are not VRM presets, and the preset a VRM renderer should use.
+
+Empty until 2026-09-17, when `device.EMOTIONS` gained two words the format does
+not have. This dictionary is the whole cost of that, and the reason
+`Pose.expression` was kept separate from `Intent.feeling` in the first place:
+the brain says how Kai feels, the controller says what a face should do about
+it, and neither had to learn the other's vocabulary to gain a word.
+"""
