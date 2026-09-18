@@ -68,7 +68,9 @@ COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 browser, which on a phone is constantly - and a login the user has to repeat
 daily is a login they will work around."""
 
-COOKIE_PATHS = frozenset({"/diary", "/console", "/chat"})
+COOKIE_PATHS = frozenset(
+    {"/diary", "/console", "/chat", "/companion", "/device/view", "/device/stream"}
+)
 """Exactly the pages. Not `/diary/entries` and not `/runs`: both are
 server-rendered and fetch nothing on load, so the JSON endpoints have no browser
 to serve and no reason to accept the weaker credential.
@@ -84,6 +86,19 @@ The bound that makes the widening defensible is what the console renders:
 status and pending actions, never memories, knowledge, the diary or a
 transcript. A console that showed those would turn this deliberately small
 credential into a general-purpose read one.
+
+`/companion`, `/device/view` and `/device/stream` were added 2026-09-17, and
+this is the smallest widening of the three. They expose what the device bus
+holds: an activity, an emotion, an expression, a gaze and a revision number.
+Not a memory, not a transcript, not a pending write - strictly less than the
+console already shows. The stream is included because the face is useless
+without it, and a page that authenticates while its data source does not is a
+page that renders once and then sits frozen, which is exactly how this was
+discovered.
+
+`POST /device` is not opened by any of this. Writing the device state stays a
+token-only operation, because `SAFE_METHODS` is `GET` and `HEAD` - so a stolen
+cookie can watch Kai's mood and cannot set it.
 
 `/chat` is here on the same footing and by the same test. `GET /chat` is the
 page; `POST /chat` is how you say something, and the cookie cannot reach it
