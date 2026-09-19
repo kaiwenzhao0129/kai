@@ -812,3 +812,97 @@ def test_the_check_is_registered_and_makes_no_model_call() -> None:
         assert results[0].verdict is Verdict.SKIPPED
     finally:
         recorder.close()
+
+
+# -- which of five states ------------------------------------------------------
+#
+# `health()` answers a dashboard: a tally, and which checks are red. It cannot
+# express the two states that matter most to a sentence - a check that could not
+# run, and a database nothing has written to - and both of those used to read as
+# "nothing is wrong", which is a confident claim from no evidence.
+
+
+def _ran(recorder, name: str, verdict: Verdict, observed: str = "o", at=None) -> None:
+    store = recorder._store  # noqa: SLF001
+    store.add_check(
+        name=name, verdict=verdict, expected="e", observed=observed, duration_ms=1.0
+    )
+    if at is not None:
+        with store._lock:  # noqa: SLF001
+            store._connection.execute(  # noqa: SLF001
+                "UPDATE check_results SET at = ? WHERE name = ?", (at.isoformat(), name)
+            )
+            store._connection.commit()  # noqa: SLF001
+
+
+def test_nothing_recorded_is_unknown_and_not_healthy(recorder):
+    """An empty database is not a clean bill of health. It is the state a
+    backend is in for the first minute after every restart, and the state a
+    restored database is in for ever."""
+    condition = recorder.condition()
+
+    assert condition.ran == 0
+    assert not condition.known
+    assert not condition.healthy
+    assert not condition.wrong
+    assert "no check has run yet" in " ".join(condition.lines())
+    # And nothing goes in front of an ordinary turn, because nothing is wrong.
+    assert condition.faults() == []
+
+
+def test_a_skipped_check_is_unavailable_and_not_a_pass(recorder):
+    """`brain-answers-quickly` skips when there are no generations to measure,
+    which is what a dead model server looks like. A SKIPPED verdict counted as
+    healthy is the outage reporting itself as fine."""
+    _ran(recorder, "brain-answers-quickly", Verdict.SKIPPED, "no generations yet")
+    condition = recorder.condition()
+
+    assert not condition.healthy
+    assert condition.wrong
+    assert [f.name for f in condition.unavailable] == ["brain-answers-quickly"]
+    assert "could not run" in " ".join(condition.faults())
+
+
+def test_a_failing_check_carries_how_long(recorder):
+    _ran(recorder, "backup-recent", Verdict.FAIL, "/srv/ai/backups does not exist")
+    condition = recorder.condition()
+
+    assert not condition.healthy
+    assert [f.name for f in condition.failing] == ["backup-recent"]
+    assert condition.failing[0].since is not None
+    assert "does not exist" in " ".join(condition.faults())
+
+
+def test_everything_passing_recently_is_healthy_and_silent(recorder):
+    _ran(recorder, "brain-answers", Verdict.PASS)
+    condition = recorder.condition()
+
+    assert condition.healthy
+    assert condition.known
+    assert condition.faults() == []
+    assert condition.lines() == []
+
+
+def test_verdicts_too_old_to_believe_are_not_healthy(recorder):
+    """The failure this catches is a scheduler thread that died: the last
+    verdicts sit in the database looking current for as long as anybody reads
+    them. Six missed thirty-minute ticks is a pattern, not a busy machine."""
+    from datetime import UTC, datetime
+
+    from kai.observability.state import STALE_AFTER
+
+    _ran(
+        recorder,
+        "brain-answers",
+        Verdict.PASS,
+        at=datetime.now(UTC) - STALE_AFTER * 2,
+    )
+    condition = recorder.condition()
+
+    assert condition.stale
+    assert not condition.known
+    assert not condition.healthy
+    # Asked, Kai says it does not know. Unasked, nothing is added: a stale
+    # clean state is unknown rather than wrong, and a turn does not need it.
+    assert "stopped running" in " ".join(condition.lines())
+    assert condition.faults() == []

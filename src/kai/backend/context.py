@@ -70,6 +70,62 @@ different - "a preference should surface almost always; a decision matters when
 its subject comes up" - and this is that sentence, built.
 """
 
+CONDITION_PREAMBLE = (
+    "Something is currently wrong with you. Mention it if the user asks how you "
+    "are or if it bears on what they asked; do not recite it otherwise. Use "
+    "read_own_condition for the fuller picture.\n"
+)
+"""Kai's own instruments, when they are reading badly.
+
+Second in the block, with the mood, because both are Kai about Kai rather than
+something retrieved on the user's behalf - and for the reason the mood is
+first: it colours how everything after it should be read.
+
+**Only failures, and only the latest verdict.** `Recorder.health` is one
+indexed read; `Recorder.critique` reads a window of check history and two
+hundred generations, which is a fine price for a tool call and not a fine price
+for every turn. So the block says *that* something is wrong and the tool says
+what has been going wrong lately.
+
+A healthy Kai adds nothing here at all - no preamble, no tokens, no change to
+the cache. That is deliberate: the ordinary case must cost nothing, or this
+becomes a tax on every conversation to cover the rare one where it matters.
+
+Measured against the failure it was written for: on 2026-09-14 the eGPU dropped
+off the bus, the checks failed every thirty minutes for thirty hours, and Kai
+answered questions throughout with no idea anything was wrong.
+"""
+
+CONDITION_LIMIT = 3
+"""How many failing checks ride in front of a turn.
+
+Three is a broken machine; ten is the same broken machine described at greater
+length. `read_own_condition` has the rest.
+"""
+
+CONDITION_CHARS = 200
+"""Per check, of what it observed. These strings are composed in
+`kai/observability/checks.py` from literals and measurements, so they are short
+by construction - this bounds the one that is not."""
+
+TELLABLE = frozenset(
+    {"history", "preferences", "memory", "knowledge", "working", "events"}
+)
+"""Which failed context sources are worth a line in front of the model.
+
+The ones whose absence is **indistinguishable from emptiness**. This module
+already argued the case for the client - *"an answer quietly missing its memory
+looks exactly like an answer from a system with nothing to remember"* - and then
+told only the client, leaving the model to compose "I don't remember anything
+about that" from a store it could not read.
+
+`mood` and `condition` are deliberately outside this set, and the reason is the
+test that caught them: a feeling that could not be read leaves the model nothing
+to say and nothing to do differently, so a line about it would be noise on a
+turn that is otherwise fine. The rule is not "report every failure" but "report
+the failures a truthful answer depends on".
+"""
+
 KNOWLEDGE_PREAMBLE = (
     "What you know about the things mentioned, as facts rather than recollections:\n"
 )
@@ -259,6 +315,7 @@ class ContextBuilder:
         planner=None,
         events=None,
         mood=None,
+        recorder=None,
         history_turns: int = HISTORY_TURNS,
         recall_limit: int = RECALL_LIMIT,
         min_tools_to_select: int = MIN_TOOLS_TO_SELECT,
@@ -276,6 +333,12 @@ class ContextBuilder:
         exists: a mood varies *within* a conversation, and anything that varies
         placed in front of the history invalidates the KV cache on every single
         turn. See `personality/mood.py`."""
+        self._recorder = recorder
+        """Kai's own checks, read only when one of them is failing.
+
+        Optional like every other source here. A builder assembled without one
+        - which is most of the tests, and the tool-selection path in `agent.py`
+        - never mentions Kai's condition at all. See `CONDITION_PREAMBLE`."""
         self._history_turns = history_turns
         self._recall_limit = recall_limit
         self._min_tools = min_tools_to_select
@@ -302,6 +365,13 @@ class ContextBuilder:
             feeling = _best_effort("mood", self._mood.as_context, degraded, "")
             if feeling:
                 blocks.append(feeling)
+
+        # Where the condition goes: straight after the feeling, and before
+        # anything retrieved, because what Kai is *unable* to do right now
+        # changes how the rest should be answered. It is composed at the end
+        # and inserted here, because one half of it - which sources failed on
+        # this turn - is not known until they have all been tried.
+        condition_at = len(blocks)
 
         if self._memory is not None:
             wanted = _best_effort("preferences", self._wanted, degraded, [])
@@ -367,6 +437,10 @@ class ContextBuilder:
         if inbound:
             blocks.append(f"{EXTERNAL_PREAMBLE}{inbound}")
 
+        condition = self._condition(degraded)
+        if condition:
+            blocks.insert(condition_at, f"{CONDITION_PREAMBLE}{condition}")
+
         return ("\n\n".join(blocks) or None), recalled, tuple(degraded)
 
     def _wanted(self) -> list:
@@ -392,6 +466,46 @@ class ContextBuilder:
         # standing rule out of the block.
         found = self._memory.recall(kind=Kind.PREFERENCE, limit=PREFERENCE_LIMIT * 4)
         return [record for record in found if record.confirmed][:PREFERENCE_LIMIT]
+
+    def _condition(self, degraded: list[str]) -> str:
+        """What is wrong with Kai right now, in a handful of lines.
+
+        Two halves, and they answer different questions:
+
+        **What the checks say** - `Recorder.condition()`, which is one indexed
+        read and not `critique()`; see `CONDITION_PREAMBLE`. Rendered by
+        `observability/state.py` rather than here, so this block and
+        `read_own_condition` can never come to describe the same machine
+        differently. `faults()` rather than `lines()`: a turn is not the place
+        to announce that Kai has not measured itself lately.
+
+        **What failed on this turn** - the sources `recall` could not read. The
+        module already argued that *"an answer quietly missing its memory looks
+        exactly like an answer from a system with nothing to remember"* and then
+        told only the client. The model was the one participant that could not
+        tell the difference, and it is the one composing the sentence "I don't
+        remember anything about that".
+        """
+        lines: list[str] = []
+
+        if self._recorder is not None:
+            condition = _best_effort(
+                "condition", self._recorder.condition, degraded, None
+            )
+            if condition is not None:
+                lines += condition.faults(limit=CONDITION_LIMIT)
+
+        # Only the sources whose silence the model would otherwise misreport.
+        # See `TELLABLE`.
+        unread = [name for name in degraded if name in TELLABLE]
+        if unread:
+            lines.append(
+                "- you could not read "
+                + ", ".join(sorted(set(unread)))
+                + " on this turn, so say that something is unavailable rather "
+                "than that there is nothing to recall"
+            )
+        return "\n".join(lines)
 
     def inbound(self, minutes: int = 60, limit: int = 5) -> str:
         """Recent events, rendered as quotation.

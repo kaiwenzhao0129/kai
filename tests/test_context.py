@@ -8,6 +8,8 @@ what it is in the middle of, and that offering fewer tools never quietly becomes
 from __future__ import annotations
 
 from kai.backend.context import (
+    CONDITION_LIMIT,
+    CONDITION_PREAMBLE,
     KNOWLEDGE_PREAMBLE,
     MEMORY_PREAMBLE,
     WORKING_PREAMBLE,
@@ -111,6 +113,123 @@ def test_nothing_in_progress_says_nothing():
     assert ContextBuilder().working() == ""
 
 
+# -- Kai's own condition --------------------------------------------------------
+#
+# The gap `specs/phase-5.md` §8 measured: on 2026-09-14 the eGPU dropped off the
+# bus, the checks failed every thirty minutes for thirty hours, and Kai answered
+# questions throughout with no idea anything was wrong. `/console` knew. The
+# model was never told.
+
+
+def _recorder():
+    from kai.observability import Recorder
+
+    return Recorder.in_memory(node="venus")
+
+
+def _failing(recorder, name: str, observed: str = "o", n: int = 1) -> None:
+    from kai.observability import Verdict
+
+    store = recorder._store  # noqa: SLF001
+    for _ in range(n):
+        store.add_check(
+            name=name,
+            verdict=Verdict.FAIL,
+            expected="e",
+            observed=observed,
+            duration_ms=1.0,
+        )
+
+
+def test_a_healthy_kai_adds_nothing_to_the_block():
+    """The ordinary case must cost nothing. A preamble on every turn to cover
+    the rare turn where something is broken is a tax on every conversation."""
+    from kai.observability import Verdict
+
+    recorder = _recorder()
+    store = recorder._store  # noqa: SLF001
+    store.add_check(
+        name="brain-answers",
+        verdict=Verdict.PASS,
+        expected="e",
+        observed="o",
+        duration_ms=1.0,
+    )
+    try:
+        context, _, degraded = ContextBuilder(recorder=recorder).recall("hello")
+    finally:
+        recorder.close()
+
+    assert context is None
+    assert degraded == ()
+
+
+def test_a_failing_check_reaches_the_turn():
+    recorder = _recorder()
+    _failing(
+        recorder,
+        "backup-recent",
+        "/srv/ai/backups does not exist - is the backup disk mounted?",
+    )
+    try:
+        context, _, _ = ContextBuilder(recorder=recorder).recall("how are you?")
+    finally:
+        recorder.close()
+
+    assert context is not None
+    assert CONDITION_PREAMBLE in context
+    assert "backup-recent is failing" in context
+    assert "is the backup disk mounted?" in context
+
+
+def test_the_feeling_comes_first_and_the_condition_second():
+    """Order is not cosmetic here either. A mood colours how the rest is read;
+    what Kai cannot currently do changes what the rest is worth."""
+    from kai.personality.mood import Mood
+
+    recorder = _recorder()
+    _failing(recorder, "brain-answers")
+    mood = Mood()
+    mood.felt("relaxed")
+    try:
+        context, _, _ = ContextBuilder(recorder=recorder, mood=mood).recall("hi")
+    finally:
+        recorder.close()
+
+    assert context is not None
+    assert context.index("relaxed") < context.index(CONDITION_PREAMBLE)
+
+
+def test_a_broken_machine_is_summarised_rather_than_listed():
+    """Three is a broken machine; ten is the same machine at greater length.
+    `read_own_condition` has the rest."""
+    recorder = _recorder()
+    for i in range(CONDITION_LIMIT + 2):
+        _failing(recorder, f"check-{i}")
+    try:
+        context, _, _ = ContextBuilder(recorder=recorder).recall("hi")
+    finally:
+        recorder.close()
+
+    assert context is not None
+    assert context.count("is failing") == CONDITION_LIMIT
+    assert "other check(s) not passing" in context
+
+
+def test_a_recorder_that_cannot_be_read_degrades_one_source():
+    """Module 30's argument: Kai's ability to answer must not depend on its
+    ability to introspect."""
+
+    class Broken:
+        def condition(self):
+            raise RuntimeError("the store is gone")
+
+    context, _, degraded = ContextBuilder(recorder=Broken()).recall("hello")
+
+    assert context is None
+    assert degraded == ("condition",)
+
+
 # -- tool selection ------------------------------------------------------------
 
 
@@ -206,3 +325,47 @@ def test_the_agent_loop_offers_everything_by_default(config, enabled_tools, tmp_
     )
     assert len(adapter.offered) == len(enabled_tools.list())
     assert outcome.withheld == ()
+
+
+# -- and what failed on this turn ----------------------------------------------
+#
+# This module argued the case for the client and then told only the client: "an
+# answer quietly missing its memory looks exactly like an answer from a system
+# with nothing to remember". The model was the participant that could not tell
+# the difference, and it is the one composing "I don't remember anything".
+
+
+def test_a_source_that_could_not_be_read_is_said_out_loud():
+    class BrokenMemory:
+        def context_for(self, prompt, limit=5):
+            raise RuntimeError("the database is gone")
+
+        def recall(self, **criteria):
+            raise RuntimeError("the database is gone")
+
+    block, _, degraded = ContextBuilder(memory=BrokenMemory()).recall("what do I like?")
+
+    assert "memory" in degraded
+    assert block is not None
+    assert "could not read" in block
+    assert "memory" in block
+
+
+def test_the_model_is_told_which_source_failed():
+    """Which one changes what the answer is missing, so they are named."""
+
+    class BrokenKnowledge:
+        def context_for(self, prompt):
+            raise RuntimeError("no graph")
+
+    block, _, _ = ContextBuilder(knowledge=BrokenKnowledge()).recall("the eGPU")
+
+    assert block is not None
+    assert "knowledge" in block
+
+
+def test_a_working_turn_says_nothing_about_degradation():
+    block, _, degraded = ContextBuilder().recall("hello")
+
+    assert degraded == ()
+    assert block is None

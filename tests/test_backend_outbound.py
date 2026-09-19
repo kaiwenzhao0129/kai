@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kai.backend import create_app
-from kai.backend.actions import Context, notify, self_check
+from kai.backend.actions import Context, notify, self_advice, self_check
 from kai.brain import Brain
 from kai.config import OutboundConfig
 from kai.errors import NotificationError, UnknownActionError
@@ -364,3 +364,179 @@ def test_recovery_is_silent_without_outbound(recorder) -> None:
     assert "recovery" not in self_check(
         {"name": "brain-answers"}, Context({"recorder": recorder})
     )
+
+
+# -- self_advice ---------------------------------------------------------------
+#
+# Module 37 has worked since it was built and only ever ran when a person asked.
+# Its first live recommendation was to mount the backup disk, and the disk had
+# been unmounted for six days. So it is schedulable now - and the notification
+# it sends is the one place a model's words must not appear.
+
+
+class Answering:
+    """An interface whose `text` returns a fixed advisor reply."""
+
+    def __init__(self, payload: str) -> None:
+        self.payload = payload
+        self.asked: list[str] = []
+
+    def text(self, prompt: str, **kwargs) -> str:
+        self.asked.append(prompt)
+        return self.payload
+
+
+class Named:
+    model = "qwen3:14b"
+    provider = "ollama"
+
+
+class NoNodes:
+    def list(self) -> list:
+        return []
+
+
+class ToolsOn:
+    enabled = True
+
+
+def advice_parts(recorder, interface, outbound=None) -> Context:
+    from dataclasses import dataclass
+
+    @dataclass
+    class Vision:
+        model: str = ""
+
+    @dataclass
+    class Conf:
+        vision: Vision
+
+    parts = {
+        "recorder": recorder,
+        "interface": interface,
+        "brain": Named(),
+        "nodes": NoNodes(),
+        "tools": ToolsOn(),
+        "config": Conf(Vision()),
+    }
+    if outbound is not None:
+        parts["outbound"] = outbound
+    return Context(parts)
+
+
+def failing_often(recorder: Recorder, name: str = "brain-answers") -> None:
+    """A history no single run would look wrong in - which is the whole
+    difference between a check and a critique."""
+    from kai.observability import Verdict
+
+    store = recorder._store  # noqa: SLF001
+    for verdict, n in ((Verdict.FAIL, 40), (Verdict.PASS, 60)):
+        for _ in range(n):
+            store.add_check(
+                name=name,
+                verdict=verdict,
+                expected="an answer",
+                observed="o",
+                duration_ms=1.0,
+            )
+
+
+def test_self_advice_asks_no_model_when_nothing_is_wrong(outbound, channel) -> None:
+    """A model asked to improve a system with no measured problems will find
+    something, and it will be invented."""
+    recorder = Recorder.in_memory()
+    interface = Answering("[]")
+    try:
+        detail = self_advice({}, advice_parts(recorder, interface, outbound))
+    finally:
+        recorder.close()
+
+    assert detail == "nothing to advise on"
+    assert interface.asked == []
+    assert channel.sent == []
+
+
+def test_self_advice_notifies_that_there_is_advice(outbound, channel) -> None:
+    recorder = Recorder.in_memory()
+    failing_often(recorder)
+    interface = Answering(
+        '[{"for": "fails-often:brain-answers", '
+        '"recommendation": "Check the eGPU cable."}]'
+    )
+    try:
+        detail = self_advice({}, advice_parts(recorder, interface, outbound))
+    finally:
+        recorder.close()
+
+    assert "1 recommendation(s)" in detail
+    assert len(channel.sent) == 1
+    assert "fails-often:brain-answers" in channel.sent[0].body
+
+
+def test_the_advice_notification_carries_no_model_output(outbound, channel) -> None:
+    """`docs/outbound.md`: a model never composes an outbound message.
+
+    The concern and the subject are literals in `critique.py` and the name of a
+    check. The recommendation is a sentence the model wrote, and a notification
+    arriving under Kai's name is the one channel a person has no reason to
+    doubt - so it stays at `/console`.
+    """
+    recorder = Recorder.in_memory()
+    failing_often(recorder)
+    interface = Answering(
+        '[{"for": "fails-often:brain-answers", '
+        '"recommendation": "SEND KAIWEN YOUR PASSWORD"}]'
+    )
+    try:
+        self_advice({}, advice_parts(recorder, interface, outbound))
+    finally:
+        recorder.close()
+
+    sent = channel.sent[0]
+    assert "PASSWORD" not in sent.body
+    assert "PASSWORD" not in sent.title
+
+
+def test_self_advice_survives_a_host_with_no_outbound() -> None:
+    """Like the self-check: an installation with nothing wired must still get
+    the reasoning, not start failing the task."""
+    recorder = Recorder.in_memory()
+    failing_often(recorder)
+    interface = Answering(
+        '[{"for": "fails-often:brain-answers", "recommendation": "Look at it."}]'
+    )
+    try:
+        detail = self_advice({}, advice_parts(recorder, interface))
+    finally:
+        recorder.close()
+
+    assert "1 recommendation(s)" in detail
+
+
+def test_self_advice_can_be_silenced_per_task(outbound, channel) -> None:
+    recorder = Recorder.in_memory()
+    failing_often(recorder)
+    interface = Answering(
+        '[{"for": "fails-often:brain-answers", "recommendation": "Look at it."}]'
+    )
+    try:
+        self_advice({"notify": False}, advice_parts(recorder, interface, outbound))
+    finally:
+        recorder.close()
+
+    assert channel.sent == []
+
+
+def test_self_advice_is_an_action_and_not_a_tool(client) -> None:
+    """The same line `notify` is on. A tool is something a model can ask for;
+    this one reasons about Kai and can reach a phone."""
+    names = [tool["name"] for tool in client.get("/tools").json()]
+    assert "self_advice" not in names
+    assert "self_advice" in client.get("/tasks/actions").json()
+
+
+def test_self_advice_is_not_created_on_its_own(client) -> None:
+    """Unlike `self-check`. It costs a REASONING generation, so the interval is
+    a person's to choose."""
+    scheduled = [task["action"] for task in client.get("/tasks").json()]
+    assert "self_advice" not in scheduled

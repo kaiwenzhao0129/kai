@@ -57,9 +57,16 @@ def harness(tmp_path):
         _stub(
             binaries,
             "nvidia-smi",
+            # Counted with a `while`, not `seq`. **BSD `seq` counts down**:
+            # `seq 1 0` prints `1\n0` on macOS where GNU prints nothing, so
+            # the stub for an *idle* GPU reported two compute apps, the script
+            # correctly declined to restart a busy card, and two tests failed
+            # on a developer machine while passing on the host. The script was
+            # never at fault; the fake world was.
             f'''if [ "${{1:-}}" = "-L" ]; then exit {0 if gpu_present else 1}; fi
 echo "nvidia-smi $*" >> "{calls}"
-for i in $(seq 1 {compute_apps}); do echo "$i"; done''',
+i=0
+while [ "$i" -lt {compute_apps} ]; do echo "$i"; i=$((i + 1)); done''',
         )
         _stub(
             binaries,
