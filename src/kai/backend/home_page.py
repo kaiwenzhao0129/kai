@@ -30,11 +30,11 @@ a page that belongs to somebody.
 
 `/chat` has always had a "let Kai use tools" checkbox. This page replaced it as
 the front door and did not carry it, so every tool in the registry was
-unreachable from the surface people actually use - ten of them, including
-`read_own_condition`, whose entire purpose is answering *"have you noticed
-anything wrong with yourself?"*. A tool that is registered and unreachable is
-the exact failure this project keeps finding, and it was introduced by the page
-that was supposed to be one Kai rather than three.
+unreachable from the surface people actually use - nine of them on a host with
+vision off, ten with it, including `read_own_condition`, whose entire purpose is
+answering *"have you noticed anything wrong with yourself?"*. A tool that is
+registered and unreachable is the exact failure this project keeps finding, and
+it was introduced by the page that was supposed to be one Kai rather than three.
 
 So the box is here, on the same terms: **unticked by default**, because tool
 schemas cost about 415 tokens on every turn of the loop, and **disabled when
