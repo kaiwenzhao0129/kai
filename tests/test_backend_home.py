@@ -64,3 +64,37 @@ def test_it_records_what_was_said():
 
 def test_render_returns_the_page():
     assert render() is PAGE
+
+
+# -- the box that went missing -------------------------------------------------
+
+
+def test_the_front_door_can_ask_for_tools():
+    """`/chat` has always had this box. The page that replaced it as the front
+    door did not carry it, so every tool in the registry was unreachable from
+    the surface people actually use - `read_own_condition` included, whose
+    whole purpose is answering "have you noticed anything wrong with
+    yourself?".
+
+    A tool that is registered and unreachable is the failure this project keeps
+    finding, and this one was introduced by the page meant to make Kai one
+    thing rather than three.
+    """
+    assert 'id="tools"' in PAGE
+    assert "use_tools" in PAGE
+
+
+def test_the_box_starts_unticked_and_off():
+    """Unticked because tool schemas cost about 415 tokens on every turn of the
+    loop; disabled because whether tools exist at all is the host's decision,
+    which `/status` already reports."""
+    assert 'type="checkbox" id="tools" disabled' in PAGE
+    assert "checked" not in PAGE.split('id="tools"')[1].split(">")[0]
+    assert "status.tools_enabled" in PAGE
+
+
+def test_the_page_is_still_a_constant():
+    """Nothing about tools is rendered into it. The page says what it needs and
+    asks `/status` for the rest, which is what lets `render()` take no
+    arguments and return the same string every time."""
+    assert render() == PAGE

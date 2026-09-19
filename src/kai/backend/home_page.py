@@ -26,6 +26,22 @@ faintly violet; when it is excited the room warms. That costs nothing - the stat
 was already on the bus - and it is the difference between an avatar in a page and
 a page that belongs to somebody.
 
+## Tools, and the box that went missing
+
+`/chat` has always had a "let Kai use tools" checkbox. This page replaced it as
+the front door and did not carry it, so every tool in the registry was
+unreachable from the surface people actually use - ten of them, including
+`read_own_condition`, whose entire purpose is answering *"have you noticed
+anything wrong with yourself?"*. A tool that is registered and unreachable is
+the exact failure this project keeps finding, and it was introduced by the page
+that was supposed to be one Kai rather than three.
+
+So the box is here, on the same terms: **unticked by default**, because tool
+schemas cost about 415 tokens on every turn of the loop, and **disabled when
+the host has tools off**, which `/status` already reports. The page stays a
+constant - nothing is rendered into it - and a write tool still needs the
+confirmation token that the cookie does not carry.
+
 ## One sign-in
 
 There is no token box. `auth.py` now lets the cookie reach `POST /chat/stream`
@@ -181,6 +197,12 @@ body::after {
   font-weight: 500; transition: background 1.2s ease, opacity .2s ease;
 }
 #send:disabled { opacity: .45; cursor: default; }
+.lets {
+  display: flex; align-items: center; gap: .3rem; padding: 0 .85rem .6rem;
+  font-size: .76rem; color: var(--muted);
+}
+.lets input { accent-color: hsl(var(--mood) / .92); }
+.lets input:disabled + span { opacity: .5; }
 
 @media (max-width: 860px) {
   body { overflow: auto; }
@@ -219,6 +241,10 @@ _BODY: Final[str] = """
                 autocomplete="off"></textarea>
       <button id="send" type="submit">Send</button>
     </form>
+    <label class="lets">
+      <input type="checkbox" id="tools" disabled>
+      <span id="tools-note">Let Kai use tools</span>
+    </label>
   </section>
 </div>
 """
@@ -269,6 +295,15 @@ async function refreshStatus() {
     tile("t-memories", status.memories);
     tile("t-model", status.brain_model || "-",
          status.brain_available ? "" : "bad");
+    // Reported rather than rendered into the page, which is what keeps this
+    // page a constant: the host decides whether tools exist at all, and
+    // `/status` already answers that.
+    const tools = document.getElementById("tools");
+    tools.disabled = !status.tools_enabled;
+    if (!status.tools_enabled) {
+      document.getElementById("tools-note").textContent =
+        "Tools are off on this host";
+    }
   } catch (err) {
     tile("t-model", "unreachable", "bad");
   }
@@ -338,7 +373,15 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     const response = await fetch("/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, conversation_id: await conversationId() }),
+      body: JSON.stringify({
+        prompt,
+        conversation_id: await conversationId(),
+        // The box `/chat` has always had, and this page did not - so the
+        // surface that replaced it could not reach a single one of Kai's
+        // tools, `read_own_condition` included. Unticked by default: tool
+        // schemas cost tokens on every turn of the loop.
+        use_tools: document.getElementById("tools").checked,
+      }),
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
 
