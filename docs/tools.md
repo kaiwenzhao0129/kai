@@ -130,11 +130,13 @@ argument is how a caller ends up believing it constrained something it did not �
 | `read_file` | read |
 | `read_diary` | read |
 | `recall_conversations` | read |
+| `read_own_condition` | read |
 | `write_file` | **write** |
 
 Registered conditionally, so they appear only where they mean something:
 `describe_image` when a vision model is configured, `propose_plan` when there
-is a planner to draft into, `read_diary` when there is a diary. A tool that
+is a planner to draft into, `read_diary` when there is a diary,
+`read_own_condition` when there is a recorder. A tool that
 always answers "not configured" is noise in a registry that offers a prompt
 twelve of them.
 
@@ -162,6 +164,25 @@ could not reach it was Kai. It reads days Kai wrote itself and creates nothing,
 so it is READ. It deliberately does not read conversations: a transcript is a
 different thing from a day Kai chose to write down, and pulling whole
 conversations back into a prompt is how a context window is spent badly.
+
+`read_own_condition` is the third answer of that kind, and the one
+`specs/phase-5.md` §8 makes the acceptance test for the whole phase: *"What
+have you noticed about yourself lately?"* On 2026-09-14 the eGPU dropped off
+the bus, the checks failed every thirty minutes for thirty hours, `/console`
+showed all of it, and Kai answered questions throughout with no way to know.
+Modules 20, 36 and 37 had the answer; the only participant who could not reach
+it was Kai.
+
+It reads `Recorder.health` and `Recorder.critique` — which checks are failing
+and for how long, and what has been going *wrong lately*, which no single
+verdict can say. No check is run, no model is called, nothing is written, which
+is what makes it safe for a model to reach for mid-sentence.
+
+**`/observability/advice` is deliberately not a tool.** Asking what is wrong is
+one indexed read; asking what to *do* about it costs a `REASONING` generation,
+and there is a test that fails if this tool ever reaches for it. Advice is a
+person's question (`POST /observability/advice`) or a scheduled action
+(`self_advice`), never a tool call inside somebody's turn.
 
 Almost entirely read-only, on purpose. The permission machinery is complete and
 tested; the set of things Kai can actually change starts near zero and grows

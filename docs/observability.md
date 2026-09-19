@@ -446,8 +446,116 @@ nightly pass's situation, where nobody is watching a cursor.
 
 `POST /observability/advice` — a POST because it costs a generation, like
 `/checks/run`, not because it changes anything. The console's findings section
-gains one control and it asks a question. Not scheduled: advice nobody asked
-for, generated nightly, is a queue that fills.
+gains one control and it asks a question.
+
+**It is schedulable now, and still not scheduled by default.** The paragraph
+here used to argue that advice nobody asked for is a queue that fills, and the
+argument was half right: what actually happened is that nothing asked. Module
+37's first live recommendation was to mount the backup disk, and the disk had
+been unmounted for six days — a system that notices its own problems exactly as
+often as somebody remembers to open a page.
+
+So `self_advice` is a task action (`backend/actions.py`), and it is **not**
+auto-created the way `self-check` is, because it costs a `REASONING` generation
+and the interval is a person's to choose:
+
+```bash
+curl -X POST $KAI/tasks -d '{"name": "self-advice",
+  "action": "self_advice", "every_minutes": 1440}'
+```
+
+What it sends is the part worth stating: **the notification carries no advice.**
+Title and body are built from counts and from each finding's `concern` and
+`subject` — literals in `critique.py`, and the names of checks and models —
+never from `recommendation`, which the model wrote. `docs/outbound.md` forbids a
+model composing an outbound message, and a notification arriving under Kai's
+name is the one channel a person has no reason to doubt. There is a test that
+puts "SEND KAIWEN YOUR PASSWORD" in the model's mouth and asserts it does not
+reach the phone. The advice itself is read where model text belongs.
+
+The inventory both callers hand the advisor is composed once, in
+`backend/advice.py`. Two copies would drift, and an advisor briefed with a
+slightly wrong machine list still answers confidently.
+
+## Kai can read its own instruments
+
+The gap that outlasted every other one in this file: everything above reaches a
+*person*. `/health`, `/checks`, `/critique`, `/observability` and the console
+all answer, and none of it ever reached the model. Thirty hours of failing
+checks in September, and every answer Kai gave in that window was given as
+though the machine were fine.
+
+Two connections close it, and neither is a new subsystem.
+
+**A tool, for when Kai is asked.** `read_own_condition` (`docs/tools.md`) reads
+`health()` and `critique()` and nothing else — no check run, no model call, no
+write. Asked *"what have you noticed about yourself lately?"*, Kai can now name
+the check, how long it has been failing, and what it last said.
+
+**A line in the context block, for when Kai is not asked.** `ContextBuilder`
+takes the recorder and puts what is wrong in front of every turn, second in the
+block after the mood — both are Kai about Kai rather than something retrieved on
+the user's behalf. Three bounds make it affordable:
+
+- **`health()`, not `critique()`.** One indexed read. The critique reads a
+  window of check history and two hundred generations, which is a fine price
+  for a tool call and not for every turn.
+- **Failures only, capped at three**, with a count for the remainder. Three is
+  a broken machine; ten is the same machine at greater length.
+- **A healthy Kai adds nothing at all** — no preamble, no tokens, no cache
+  invalidation. The ordinary case must cost nothing, or this becomes a tax on
+  every conversation to cover the rare one where it matters.
+
+A recorder that cannot be read degrades one context source and names itself in
+`degraded`, like every other source there. Kai's ability to answer a question
+must not depend on its ability to introspect.
+
+### Five states, not two
+
+`health()` answers a dashboard — a tally, and which checks are red. Two states
+it cannot express turned out to be the two that matter to a sentence, and both
+of them read as *healthy*:
+
+- **an empty database.** "Nothing is wrong that you can measure" from zero
+  measurements is a confident claim from no evidence, in the one part of the
+  system whose job is noticing that something is. Every backend is in that
+  state for the first minute after a restart.
+- **a `SKIPPED` verdict.** `brain-answers-quickly` skips precisely when there
+  are no generations to measure, which is what a dead model server looks like.
+  The check written to catch a silent CPU fallback was being counted as a pass.
+
+A third followed: **stale verdicts**. A scheduler thread that dies leaves its
+last results in the database looking current for as long as anybody reads them.
+
+So `observability/state.py` classifies — healthy, failing, unavailable, unknown
+(nothing ran, or nothing recent), unreadable — and `Recorder.condition()` is the
+one indexed read that produces it. The tool and the context block share its
+renderer, so they cannot come to describe the same machine differently, and they
+draw different lines from it:
+
+| | in front of every turn | when asked |
+|---|---|---|
+| healthy | nothing | "nothing is wrong that you can measure" |
+| failing / unavailable | the check, since when, what it said | the same, plus the critique |
+| unknown | **nothing** | "you do not know — say that rather than saying you are fine" |
+
+That asymmetry is the whole of how this stays unintrusive. A turn is silent
+unless something is actually wrong; the honesty about *not knowing* belongs
+where somebody asked.
+
+### And what failed on this turn
+
+The context block also names the sources `recall` could not read. This module
+argued the case for the client long ago — *"an answer quietly missing its memory
+looks exactly like an answer from a system with nothing to remember"* — and then
+told only the client. The model is the participant composing "I don't remember
+anything about that", and it was the one not told.
+
+Only the sources whose silence is indistinguishable from emptiness
+(`context.TELLABLE`): history, preferences, memory, knowledge, working, events.
+`mood` is deliberately outside it, and a pre-existing test is why — a feeling
+that could not be read leaves the model nothing to do differently, so a line
+about it is noise on a turn that is otherwise fine.
 
 ## What still cannot be reconstructed
 

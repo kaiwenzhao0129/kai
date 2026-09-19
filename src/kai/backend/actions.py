@@ -181,6 +181,89 @@ def _report_recovery(context: Context) -> str:
     )
 
 
+ADVICE_KEY = "self-advice:"
+"""The notification key family for advice waiting to be read.
+
+A prefix like `SELF_CHECK_KEY`, and what follows it is the sorted
+`concern:subject` pairs the advice is about - so a *different* problem gets
+through the deduplication window while the same one, still unread a day later,
+does not arrive again.
+"""
+
+
+def self_advice(arguments: Mapping[str, Any], context: Context) -> str:
+    """Notice what has been going wrong, reason about it, and stop there.
+
+    Module 37 has worked since it was built and has only ever run when somebody
+    opened `/console` or posted `/observability/advice`. That is a system that
+    notices its own problems exactly as often as a person remembers to ask,
+    which on the evidence of this project is not often: its first live
+    recommendation was to mount the backup disk, and the disk had been
+    unmounted for six days.
+
+    So this is the same question on a schedule. It is **not** auto-created the
+    way `self-check` is (`ensure_self_check`), because it costs a `REASONING`
+    generation and a person should choose the interval:
+
+        POST /tasks {"name": "self-advice", "action": "self_advice",
+                     "every_minutes": 1440}
+
+    ## What it is allowed to do
+
+    Nothing. It reasons and it says that it has reasoned. `specs/phase-5.md` §7
+    is explicit - *"Kai never rewrites itself. It may detect, reason, propose,
+    explain and prepare"* - and the way that stays true is that there is nothing
+    here to approve and no id to press.
+
+    ## Why the notification carries no advice
+
+    The body is built from counts and from each finding's `concern` and
+    `subject`, which are literals in `kai/observability/critique.py` and the
+    names of checks and models. **Never from `recommendation`**, which the model
+    wrote: `docs/outbound.md` forbids a model composing an outbound message, and
+    the reason is that a notification arriving under Kai's name is the one
+    channel a person has no reason to doubt. The advice itself is read where
+    model text belongs - `/console`, or `POST /observability/advice`.
+    """
+    from kai.backend.advice import advice_from
+
+    recorder = context.need("recorder")
+    recommendations = advice_from(
+        recorder,
+        context.need("interface"),
+        context.need("brain"),
+        context.need("nodes"),
+        context.need("tools"),
+        context.need("config"),
+    )
+    if not recommendations:
+        # Two different quiet outcomes, and the distinction is worth keeping:
+        # nothing is wrong, or something is wrong and the advisor had nothing
+        # to say about it. Neither notifies.
+        return "nothing to advise on"
+
+    subjects = sorted({f"{r.concern}:{r.subject}" for r in recommendations})
+    if arguments.get("notify", True):
+        outbound = context.parts.get("outbound")
+        if outbound is not None:
+            deliveries = outbound.notify(
+                title=f"Kai has {len(recommendations)} suggestion(s) about itself",
+                # Literals and slugs only. See the docstring.
+                body="About: "
+                + ", ".join(subjects)
+                + "\nRead them at /console or POST /observability/advice.",
+                key=ADVICE_KEY + ",".join(subjects),
+            )
+            sent = [d for d in deliveries if d.delivered]
+            if sent:
+                return (
+                    f"{len(recommendations)} recommendation(s) about "
+                    f"{', '.join(subjects)} - notified via "
+                    f"{', '.join(d.channel for d in sent)}"
+                )
+    return f"{len(recommendations)} recommendation(s) about {', '.join(subjects)}"
+
+
 def notify(arguments: Mapping[str, Any], context: Context) -> str:
     """Send the user a message a person already wrote.
 
@@ -235,6 +318,7 @@ BUILTIN: dict[str, Action] = {
     "run_goal": run_goal,
     "refresh_nodes": refresh_nodes,
     "self_check": self_check,
+    "self_advice": self_advice,
     "notify": notify,
     "write_diary": write_diary,
 }

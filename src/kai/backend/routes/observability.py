@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
+from kai.backend.advice import advice_from
 from kai.backend.deps import (
     BrainDep,
     ConfigDep,
@@ -33,9 +34,7 @@ from kai.backend.schemas import (
     Recommendation,
     TraceView,
 )
-from kai.observability.advisor import Inventory, advise
 from kai.orchestrator import RunStatus
-from kai.router import Priority, TaskKind
 
 router = APIRouter(prefix="/observability", tags=["observability"])
 
@@ -162,35 +161,13 @@ def advice(
     nothing. A model asked to find improvements in a system with no measured
     problems will find some, and they will be invented.
     """
-    known = nodes.list()
-    inventory = Inventory(
-        model=brain.model,
-        provider=brain.provider,
-        nodes=tuple(
-            f"{n.name} ({'reachable' if n.present else 'not answering'})" for n in known
-        ),
-        # Reported by the nodes themselves, deduplicated. A model somebody
-        # believes is installed and a model a node listed are different claims.
-        models=tuple(sorted({m.name for n in known for m in n.models})),
-        tools_enabled=tools.enabled,
-        vision_model=config.vision.model,
-    )
-    found = recorder.critique()
-
-    # Through the interface, not `brain.ask`. `test_no_new_unrouted_caller_
-    # appears` caught the first version of this line and was right to: an
-    # unrouted call is not recorded as a generation, which would have made the
-    # advisor's own model calls invisible to the critique that reads them.
-    #
-    # `REASONING` and `QUALITY` because this is the nightly pass's situation -
-    # nobody is watching a cursor, and reasoning about your own machine is
-    # exactly what the slower, stronger model is for.
-    def advisor(prompt: str) -> str:
-        return interface.text(
-            prompt, kind=TaskKind.REASONING, priority=Priority.QUALITY
-        )
-
-    return [Recommendation(**r.as_dict()) for r in advise(found, inventory, advisor)]
+    # Composed in `backend/advice.py`, because the `self_advice` action asks
+    # the same question with nobody waiting and the two must brief the advisor
+    # identically. The rules that used to be stated here - inventory rendered
+    # by code, model reached through the interface - are stated there now,
+    # where both callers are held to them.
+    found = advice_from(recorder, interface, brain, nodes, tools, config)
+    return [Recommendation(**r.as_dict()) for r in found]
 
 
 @router.post("/checks/run", response_model=list[CheckOutcome], summary="Evaluate now")

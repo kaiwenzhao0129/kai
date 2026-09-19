@@ -30,6 +30,7 @@ from kai.backend.deps import (
     MoodDep,
     PersonalityDep,
     PlannerDep,
+    RecorderDep,
     RunsDep,
     ToolsDep,
 )
@@ -90,6 +91,7 @@ def _assemble(
     planner=None,
     events=None,
     mood=None,
+    recorder=None,
 ) -> _Assembled:
     """Gather what goes in front of the model, without needing a model.
 
@@ -130,8 +132,11 @@ def _assemble(
         events=events if request.recall else None,
         # Not gated on `recall`. Turning recall off says "do not look things
         # up", not "stop being yourself" - and a mood is Kai's own state
-        # rather than something retrieved on the user's behalf.
+        # rather than something retrieved on the user's behalf. Kai's own
+        # failing checks are the same kind of thing, and are read only when
+        # something is actually failing.
         mood=mood,
+        recorder=recorder,
     )
     # Deliberately not folded into the system prompt: recall varies per
     # question, and anything that varies must sit behind everything stable or
@@ -276,6 +281,7 @@ def chat(
     runs: RunsDep,
     planner: PlannerDep,
     events: EventsDep,
+    recorder: RecorderDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -297,6 +303,7 @@ def chat(
         planner,
         events,
         mood,
+        recorder,
     )
 
 
@@ -313,6 +320,7 @@ def _answer(
     planner,
     events,
     mood,
+    recorder=None,
     observed: str | None = None,
 ) -> ChatResponse:
     """One turn, from an assembled request to a reply.
@@ -331,6 +339,7 @@ def _answer(
         planner,
         events,
         mood,
+        recorder,
     )
     recalled = assembled.recalled
     if observed is not None:
@@ -438,6 +447,7 @@ async def chat_voice(
     runs: RunsDep,
     planner: PlannerDep,
     events: EventsDep,
+    recorder: RecorderDep,
     audio: UploadFile = File(..., description="wav, mp3, ogg, webm, flac"),
     language: str | None = Form(default=None),
     conversation_id: int | None = Form(default=None),
@@ -496,6 +506,7 @@ async def chat_voice(
         planner,
         events,
         mood,
+        recorder,
     )
     return response.model_copy(
         update={
@@ -540,6 +551,7 @@ async def chat_image(
     runs: RunsDep,
     planner: PlannerDep,
     events: EventsDep,
+    recorder: RecorderDep,
     image: UploadFile = File(..., description="png, jpeg, webp, gif"),
     prompt: str | None = Form(default=None),
     conversation_id: int | None = Form(default=None),
@@ -592,6 +604,7 @@ async def chat_image(
         planner,
         events,
         mood,
+        recorder,
         observed=f"{SEEN_PREAMBLE}{description.text}",
     )
     return response.model_copy(
@@ -623,6 +636,7 @@ def _stream_events(
     planner=None,
     events=None,
     mood=None,
+    recorder=None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -639,7 +653,15 @@ def _stream_events(
     chosen: list[Selection] = []
     try:
         assembled = _assemble(
-            request, memory, want_mood, knowledge, runs, planner, events, mood
+            request,
+            memory,
+            want_mood,
+            knowledge,
+            runs,
+            planner,
+            events,
+            mood,
+            recorder,
         )
 
         question = Question(
@@ -775,6 +797,7 @@ def chat_stream(
     runs: RunsDep,
     planner: PlannerDep,
     events: EventsDep,
+    recorder: RecorderDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -794,6 +817,7 @@ def chat_stream(
             planner,
             events,
             mood,
+            recorder,
         ),
         media_type="text/event-stream",
         headers={

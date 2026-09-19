@@ -42,10 +42,12 @@ from kai.observability import trace
 from kai.observability.checks import BUILTIN, Check, Outcome
 from kai.observability.critique import WINDOW, Finding, review
 from kai.observability.models import CheckResult, Generation, Verdict
+from kai.observability.state import Condition, assess
 from kai.observability.store import Store
 
 __all__ = [
     "Recorder",
+    "Condition",
     "Generation",
     "CheckResult",
     "Check",
@@ -213,6 +215,19 @@ class Recorder:
                 for check in failing
             ],
         }
+
+    def condition(self) -> Condition:
+        """Which of the five states Kai is in. One indexed read.
+
+        `health()` answers a dashboard; this answers a sentence. The
+        difference is the two states a tally cannot express - a check that
+        could not run, and a database nothing has written to yet - both of
+        which used to read as "nothing is wrong". See
+        `kai/observability/state.py`.
+        """
+        return assess(
+            self._store.latest_checks(), self._store.failing_since, datetime.now(UTC)
+        )
 
     def failing_since(self, name: str):
         return self._store.failing_since(name)

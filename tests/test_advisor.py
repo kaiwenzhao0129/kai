@@ -284,17 +284,23 @@ def test_the_model_call_goes_through_the_router() -> None:
 
     Asserted on the source, the way that guard is, because the property is
     "which door did it use" and no response body can show that.
+
+    **Follows the code rather than the route.** The composition moved into
+    `backend/advice.py` when the `self_advice` action became a second caller,
+    and two copies of it would have drifted. The property is unchanged and is
+    now asserted where the call actually lives - checking the route would now
+    pass by finding nothing, which is the worst way for a guard to be green.
     """
     import ast
     import pathlib
 
-    import kai.backend.routes.observability as module
+    import kai.backend.advice as module
 
     tree = ast.parse(pathlib.Path(module.__file__).read_text(encoding="utf-8"))
     route = next(
         node
         for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "advice"
+        if isinstance(node, ast.FunctionDef) and node.name == "advice_from"
     )
     called = {
         node.func.attr
