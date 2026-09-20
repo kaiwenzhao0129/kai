@@ -107,7 +107,17 @@ nmcli con add type ethernet ifname enp89s0 con-name kai-direct \
 default route down it would black-hole everything. Verified afterwards — the
 default route still goes via `enp88s0`, and `10.10.10.0/24` is link-scoped.
 
-### The satellite's half is not, and it is asleep
+### The satellite's half is done, and the link now carries the work
+
+**Done 2026-09-20, at UCSD.** The address was already configured; what blocked
+it was the Windows firewall treating the `10.10.10.0/24` link as a *Public*
+network and dropping everything inbound, ICMP included. With the profile set to
+Private and the Ollama rule re-scoped to `10.10.10.1`, the link carries traffic:
+**ping 0.345 ms, `GET /api/version` 200 in 1.09 ms**, and the node probes online
+at 5.4 ms. `KAI_NODES` and `KAI_VISION_BASE_URL` both point at it now.
+
+So the commands below are no longer a to-do list — they are the record of what
+was run.
 
 Two PowerShell commands on the gaming PC, as administrator. **No gateway** — the
 same reason as above:
@@ -120,23 +130,93 @@ Set-NetFirewallRule -Name "Ollama-from-Venus" -RemoteAddress 10.10.10.1
 That machine also needs **Wi-Fi for internet**, because its only ethernet port is
 now on this cable.
 
-**Wake-on-LAN did not wake it.** A magic packet for `30:56:0f:42:3b:08` was sent
-to the link broadcast and to `255.255.255.255`, on ports 9 and 7, and nothing
-came back for two minutes while carrier stayed up at 2500 Mb/s. Three plausible
-reasons, all on that machine: *Wake on Magic Packet* is off in the adapter's
-properties, Windows Fast Startup disables it after a shutdown, or that MAC
-belongs to its Wi-Fi radio rather than its ethernet port. Worth fixing, because
-the right shape for a satellite is one that sleeps and is woken on demand — and
-`control.kaiwenlab.com` on this host already describes itself as *"system usage
-and wake-on-lan for every machine"*.
+#### The satellite now serves before anyone logs in
 
-**When both halves are done, point Kai at the direct address**:
+Configured on the gaming PC 2026-09-20, and it changes what "optional compute
+satellite" can mean.
+
+Ollama used to start from the Startup folder, which means *at logon*. That is
+fine for a machine someone sits at and useless for one Venus wakes: after a cold
+boot nobody is logged in, so Venus would wake the box to a machine with no
+Ollama on it. It now runs from a scheduled task instead:
+
+| | |
+|---|---|
+| task | `Ollama Server` |
+| trigger | `MSFT_TaskBootTrigger` — **at boot, no login required** |
+| identity | `NT AUTHORITY\SYSTEM`, RunLevel Highest |
+| runs | `C:\ProgramData\Ollama\start-ollama-server.cmd` |
+| on failure | restarts 3x at 1-minute intervals, no time limit |
+
+The wrapper script exists because a scheduled task cannot carry environment
+variables, and **`OLLAMA_MODELS` is load-bearing**: `OLLAMA_HOST` had been set at
+*User* scope, which a SYSTEM task never sees, and without an explicit models
+path SYSTEM looks in `systemprofile` and reports zero models while 14.2 GB sit
+untouched in the user profile. Pinned explicitly, `/api/tags` returns both
+models.
+
+**The GPU concern did not materialise, and it was tested rather than assumed.**
+Session-0 SYSTEM services can lose GPU access; here `qwen3:14b` loaded through
+the SYSTEM-run server reports fully resident in VRAM on the RX 9070 XT.
+
+Two things to hold onto:
+
+- **Ollama now runs as SYSTEM and listens on `0.0.0.0:11434`.** That is a
+  privilege increase on a listening service, and the Windows firewall rule
+  scoped to `10.10.10.1` is now the *only* thing limiting who reaches it. The
+  rule is load-bearing in a way it was not before.
+- **The tray app still autostarts from the Startup folder.** Harmless — the
+  SYSTEM server claims the port at boot, long before logon, so the tray app
+  attaches rather than fights — but two things managing one server is one more
+  than needed.
+
+Undo is `Unregister-ScheduledTask -TaskName 'Ollama Server'`.
+
+**Fast Startup is off** — `HiberbootEnabled = 0`, confirmed independently by
+`powercfg /a` reporting *"Fast Startup: This action is disabled in the current
+system policy"*. That was one of the two remaining Wake-on-LAN suspects.
+
+**None of this has survived an actual reboot yet.** A boot trigger that starts
+cleanly on demand is not the same as one that fires at boot, and Fast Startup
+only matters on a real shutdown. The test that settles both at once: full
+shutdown, magic packet from Venus, then `curl http://10.10.10.2:11434/api/version`.
+
+**Wake-on-LAN did not wake it**, and still does not — retried 2026-09-20 at
+UCSD, same result. A magic packet for `30:56:0f:42:3b:08` was sent to the link
+broadcast and to `255.255.255.255`, on ports 9 and 7, and nothing came back
+while carrier stayed up at 2500 Mb/s.
+
+Three reasons were plausible; **one is now eliminated.** That MAC is the
+ethernet NIC, not the Wi-Fi radio — it is the address answering ARP for
+`10.10.10.2` on this cable. So the cause is one of the remaining two, both
+settings on that machine: *Wake on Magic Packet* is off in the adapter's
+properties. Fast Startup has since been turned off, which removes the other —
+so if a cold-boot magic packet still fails, the adapter property is the place to
+look.
+
+Worth fixing, because the right shape for a satellite is one that sleeps and is
+woken on demand — and `control.kaiwenlab.com` on this host already describes
+itself as *"system usage and wake-on-lan for every machine"*.
+
+**Both halves are done, and Kai points at the direct address**:
 
 ```bash
 KAI_NODES=gaming-pc=ollama@http://10.10.10.2:11434
+KAI_VISION_BASE_URL=http://10.10.10.2:11434
 ```
 
-Vision frames and model traffic should not cross the router.
+Vision frames and model traffic no longer cross a router or a relay. Measured
+after the switch: `nodes: 2, nodes_present: 2`; vision reads a text card exactly
+in **1.47 s warm** while the 3080 holds steady at 10571 MiB.
+
+**One consequence to notice rather than discover.** The satellite now probes at
+4 ms instead of 28 ms, so the router prefers it for ordinary chat as well —
+conversation has moved off the local GPU for the first time. Kai still does not
+*depend* on it (with the machine off, chat answered locally in 0.58 s and
+nothing failed), but the everyday path now runs through a machine that sleeps
+and **cannot be woken remotely**. The 9070 XT is also the tighter card now:
+`qwen3:14b` plus `qwen2.5vl:7b` is 15.13 GB of ~16 GB, leaving 0.87 GB, where
+the 3080 has more room. See [`network.md`](network.md).
 
 ## Public and private stay apart
 
@@ -152,6 +232,33 @@ LAN interface at all and ufw is the second line of defence rather than the only
 one. Public sites do not go behind Tailscale; private Kai does not come out from
 behind it.
 
+## At the dorm, measured 2026-09-20
+
+The move happened. What the room actually provides, which item 13 of the
+architecture note said to verify before buying anything:
+
+| | |
+|---|---|
+| uplink | **Wi-Fi only in use** — `wlp90s0` on `RESNET-PROTECTED`; `enp88s0` has no cable and no carrier |
+| Venus's address | `100.112.71.94/18`, gateway `100.112.64.1`, public `128.54.176.213` |
+| the direct 2.5 GbE cable | **still up**, `kai-direct` survived the reboot, `10.10.10.1/24` |
+| nearest DERP | `lax`, 33.7 ms (23 ms at the house) |
+| the satellite | **online over the cable** — 0.345 ms, Ollama 0.34.2 at 100% GPU, 56.5 tok/s |
+
+**No switch is needed, and none should be bought.** Venus reaches the internet
+over Wi-Fi and reaches the gaming PC over the direct cable, which is the whole
+architecture items 14–16 were weighing options for.
+
+Two things the move broke or newly threatens, both written up in
+[`network.md`](network.md):
+
+- **Caddy came up with no network**, so every `kaiwenlab.com` host on Venus was
+  refusing connections and ACME renewal was failing silently. Dorm Wi-Fi takes
+  3m49s to associate; the Docker boot guard waits 90 s. Repaired by recreating
+  the container; **it will recur on every reboot until the timeout is raised.**
+- **UCSD's `100.112.64.0/18` is inside Tailscale's `100.64.0.0/10`.** Nothing
+  collides today. Nothing guarantees it keeps not colliding.
+
 ## Before the dorm
 
 Verified 2026-09-17: **a backup restores.** The newest archive extracts and
@@ -162,8 +269,8 @@ Still open, and most of it is not software:
 
 | | |
 |---|---|
-| the direct link | an address at each end |
-| the gaming PC | no path at all until then; give it Wi-Fi for internet |
+| ~~the direct link~~ | **done 2026-09-20** — an address and a firewall rule at each end |
+| the gaming PC | reachable on the cable; still needs Wi-Fi for its own internet |
 | HTTPS | [`https.md`](https.md) — gates the browser microphone, and so gates voice |
 | DHCP reservation | moot while the machine is off the LAN entirely |
 | dorm networking | verify what the room actually provides before buying hardware |
