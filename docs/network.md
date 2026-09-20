@@ -86,6 +86,14 @@ plainly up: it answers SSH and SMB on the LAN, half a millisecond away. So
 recorded for that machine is a tailnet address** — which is to say, Kai knows it
 by the one name that currently does not resolve to anything.
 
+> **Wrong, and corrected 2026-09-20.** `tailscaled` *is* running on that machine.
+> **Cloudflare WARP** was suppressing it — two full-tunnel WireGuard VPNs
+> competing for system-wide capture on one host. The node comes up within a
+> minute of an interactive logon and drops again. This paragraph's conclusion
+> stood unchallenged for a month because "the daemon must be stopped" is the
+> obvious reading of an offline node, and nobody looked on the machine itself.
+> See [`machines.md`](machines.md).
+
 Whatever Kai is eventually told about this machine should be told in LAN terms.
 One caveat before that happens: `192.168.0.136` is a DHCP lease and can move. A
 reservation on the ASUS, or a static lease, is the fix, and it has not been done.
@@ -287,7 +295,16 @@ and both need root:
 1. Raise the timeout `tailscale-online.service` passes to
    `wait-tailscale-ipv4` — 90 is a house number; 300 covers a four-minute
    association with room to spare.
-2. Add a guard that runs after `docker.service` and recreates Caddy when it
+2. **Raise `TimeoutStartSec` in the same unit, or step 1 does nothing.** It is
+   120, and systemd kills a `Type=oneshot` service at that point no matter what
+   argument the script was given — so a 300-second wait silently becomes a
+   120-second one, which is still short of the 229 s this Wi-Fi actually took.
+   Set it above the script's own timeout: 360 against 300.
+
+   This is the kind of pair that has to be changed together and reads as two
+   unrelated numbers. Raising one and not the other looks like a fix, passes
+   inspection, and fails at the next boot for the original reason.
+3. Add a guard that runs after `docker.service` and recreates Caddy when it
    lands with no network. The check is already written down in the drop-in's
    own comment, which is a sign it should be executed rather than described.
 
@@ -334,12 +351,14 @@ network, so Windows classified it *Public* and dropped everything inbound,
 ICMP included. Setting the profile to Private and re-scoping the Ollama rule to
 `10.10.10.1` opened it.
 
-That also settles one of the three hypotheses about Wake-on-LAN:
+That also settled one of the three hypotheses about Wake-on-LAN:
 `30:56:0f:42:3b:08` is **the ethernet NIC**, not the Wi-Fi radio, because it is
-answering on this cable. Magic packets from Venus still do not wake it — link
-broadcast and `255.255.255.255`, ports 9 and 7 — so the remaining causes are
-*Wake on Magic Packet* being off in the adapter's properties, or Windows Fast
-Startup. Both are settings on that machine, and both are still open.
+answering on this cable. **The other two were settled the same evening by a
+cold-boot test: turning Fast Startup off made Wake-on-LAN work** — full
+shutdown, magic packet, ICMP reply in 40 s. What did *not* come back with it was
+any TCP port, Ollama included; [`machines.md`](machines.md) has the measurement
+and the likely cause (the link has no gateway, so Windows cannot identify it and
+defaults it to the Public firewall profile).
 
 #### Measured once the far end answered
 

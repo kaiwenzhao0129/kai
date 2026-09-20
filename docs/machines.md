@@ -176,25 +176,176 @@ Undo is `Unregister-ScheduledTask -TaskName 'Ollama Server'`.
 `powercfg /a` reporting *"Fast Startup: This action is disabled in the current
 system policy"*. That was one of the two remaining Wake-on-LAN suspects.
 
-**None of this has survived an actual reboot yet.** A boot trigger that starts
-cleanly on demand is not the same as one that fires at boot, and Fast Startup
-only matters on a real shutdown. The test that settles both at once: full
-shutdown, magic packet from Venus, then `curl http://10.10.10.2:11434/api/version`.
+#### Cold-boot tested the same evening: half of it works
 
-**Wake-on-LAN did not wake it**, and still does not — retried 2026-09-20 at
-UCSD, same result. A magic packet for `30:56:0f:42:3b:08` was sent to the link
-broadcast and to `255.255.255.255`, on ports 9 and 7, and nothing came back
-while carrier stayed up at 2500 Mb/s.
+The test was run — full shutdown, magic packet from Venus, then poll. It split
+cleanly, and the half that failed is not the half anyone expected.
 
-Three reasons were plausible; **one is now eliminated.** That MAC is the
-ethernet NIC, not the Wi-Fi radio — it is the address answering ARP for
-`10.10.10.2` on this cable. So the cause is one of the remaining two, both
-settings on that machine: *Wake on Magic Packet* is off in the adapter's
-properties. Fast Startup has since been turned off, which removes the other —
-so if a cold-boot magic packet still fails, the adapter property is the place to
-look.
+**Wake-on-LAN works.** This is the first time, after two previous attempts
+failed:
 
-Worth fixing, because the right shape for a satellite is one that sleeps and is
+```
+shutdown            link drops 2500 -> 10 Mb/s, carrier still up, ARP FAILED
+magic packet        4 targets x3: 10.10.10.255 and 255.255.255.255, ports 9 and 7
+t+15s               link back to 2500 Mb/s
+t+40s               ICMP reply
+```
+
+**The 10 Mb/s is the tell.** A NIC holding carrier at the lowest negotiated
+speed with the host powered off is a NIC on standby power with the magic-packet
+filter armed. Watch for that number on any future WoL question: 10 Mb/s means
+armed, no carrier means not.
+
+Turning Fast Startup off is what changed, so that was the cause all along — not
+the adapter property, and certainly not the MAC belonging to the Wi-Fi radio.
+
+**The SYSTEM boot task did not deliver a reachable Ollama.** Five minutes after
+the machine woke:
+
+| | |
+|---|---|
+| ICMP | replies, 0.655 ms |
+| ARP / IPv6 NDP | `REACHABLE`, new link-local `fe80::897c:3cc7:6ff2:637e` |
+| link | 2500 Mb/s |
+| **TCP 11434** | **closed/filtered** |
+| TCP 135, 139, 445, 3389, 22 | **all closed/filtered** |
+
+The OS is plainly up — it is doing NDP and answering pings. **Every TCP port is
+blocked while ICMP passes**, which points at the firewall rather than at Ollama:
+a process that failed to start would leave one port shut, not six.
+
+#### Closed 2026-09-20: it wakes cold and serves before anyone logs in
+
+The chain works end to end. Measured from Venus against a genuinely powered-off
+machine:
+
+```
+down          link 10 Mb/s, carrier up, ARP FAILED, no ICMP
+magic packet  12 frames: 10.10.10.255 and 255.255.255.255, ports 9 and 7
+t+30s         ICMP reply        link back to 2500 Mb/s
+t+30s         GET /api/version  200 {"version":"0.34.2"}     <-- nobody logged in
+```
+
+And it is not merely listening — it is serving properly, on the GPU:
+
+| pre-logon, from Venus | |
+|---|---|
+| models | `qwen3:14b`, `qwen2.5vl:7b` |
+| `qwen3:14b` | `size_vram` 9.65 of 9.65 GB — **100% GPU** |
+| throughput | **60.0 tok/s** |
+| Kai's registry | `gaming-pc` **online at 4.1 ms** |
+
+**Session-0 SYSTEM keeps the RX 9070 XT across a cold boot**, which was the
+open question about this design and is now answered with a number rather than
+an expectation.
+
+What made it work was not a WARP setting — there is no Always On or auto-connect
+toggle in that `warp-cli`, and no MDM config to edit. The lever was **stopping
+WARP from running before logon at all**: service set to Manual, started at logon
+by a SYSTEM scheduled task so no ACL change and no UAC prompt is needed. A
+running-but-disconnected WARP installs no firewall (its log says *Firewall
+unloaded / reset to defaults*), so the deny only ever existed while it was
+auto-connecting and failing — exactly the boot window.
+
+**The tailnet is still dark pre-logon, and that is not WARP.** `RESNET-PROTECTED`
+is WPA2-Enterprise with user credentials, so the Wi-Fi does not associate until
+someone logs in — the previous boot showed it coming up at +17.8 min, with logon.
+Before that the machine has no internet at all.
+
+That is worth stating plainly because it changes what the cable is for:
+
+> **The direct link is not just the fast path to the satellite. Pre-logon it is
+> the only path.** Every remote-wake scenario depends on it, and no amount of
+> fixing Tailscale on that machine will change that while the dorm Wi-Fi needs a
+> human to log in.
+
+**WARP connected and Tailscale remain either/or**, and that is accepted rather
+than solved. With WARP up, `tailscale netcheck` reports `UDP: false` and no IPv4
+address, and the node goes offline and stays offline; the control plane is
+reachable (TLS completes) and DERP probes pass, because those are HTTPS. It is
+UDP, most likely the MASQUE tunnel. Excluding `100.64.0.0/10` does not help and
+was never the problem — it is already an API default, along with `10.0.0.0/8`.
+
+The trade is acceptable because **the direct link survives WARP connected** —
+`10.10.10.2:11434` answered throughout. During a game the primary path to that
+GPU works and only the fallback is down, which is a far smaller loss than the
+month when the fallback was down permanently and nobody knew why.
+
+#### It was Cloudflare WARP, and the boot task was innocent
+
+Diagnosed on the Windows side the same evening. **Two guesses from this end were
+wrong and are recorded as wrong**, because the right answer is more useful with
+the wrong ones beside it:
+
+| guessed here | actually |
+|---|---|
+| the link re-identified as **Public** | it is **Private** — `NetworkProfile` event 10002 logs *Category: Private* at boot +21 s |
+| the rule was scoped to Private/Domain | it is already **`Profile: Any`**, so the proposed fix was a no-op |
+| the boot task may not have fired | it fired **at boot +18 s**; `ollama.exe` started at **+21 s** |
+
+The timeline settles the boot task completely:
+
+```
+11:58:34  boot
+11:58:52  scheduled task 'Ollama Server' ran      (+18 s)
+11:58:55  ollama.exe started                      (+21 s)
+12:16:21  first interactive logon                 (+17.8 min)
+```
+
+Ollama had been listening for four and a half minutes when Venus's five-minute
+test gave up. **The SYSTEM boot task design works exactly as intended.**
+
+What blocked it was **Cloudflare WARP**, which is Always On and fail-closed.
+From its own log at boot, with the tunnel still down:
+
+```
+firewall::change: Changing catch all policy Deny->Deny
+firewall::change: Firewall disallow RFC1918 subnets     <-- 10.10.10.0/24
+```
+
+and at logon, exactly reversed:
+
+```
+firewall::change: Firewall allowing private IPs
+```
+
+**That also explains the signature that made no sense from Venus** — ICMP
+replying while all six TCP ports were filtered. WARP filters at the WFP **ALE**
+layers, which see TCP and UDP connections and do not see ICMP. A firewall that
+blocks every TCP port but answers pings is not a misconfigured Windows profile;
+it is a WFP callout driver. Worth recognising by shape next time.
+
+So the machine is reachable only **after an interactive logon**, which is
+directly opposed to the point of waking it remotely.
+
+**And it explains a much older mystery.** [`network.md`](network.md) has said
+since 2026-08-25 that `tailscaled` is not running on that machine, because the
+tailnet address never answered. It is running. WARP was eating it — the tailnet
+node came up within a minute of logon and dropped again. Two WireGuard-based
+full-tunnel VPNs competing for system-wide capture on one host is the actual
+fault, and it has cost this setup its only fallback path to the satellite for a
+month.
+
+WARP there is **consumer Free, `Switch Locked: false`** — not an org-managed
+Zero Trust profile, so it is entirely changeable.
+
+**One fix was tried and does not reach the problem.** `trusted ethernet enable`
+looks right and is not: WARP decides "am I on an ethernet network?" from the
+**primary** interface, the one carrying a default route. The direct link has no
+gateway — deliberately, `never-default` — so it is never primary, and across the
+whole boot-to-logon window WARP logged no primary interface at all. The same
+missing-gateway fact behind the "unidentified network" reading defeats this fix
+too. It should be reverted, because it would silently disable WARP on any real
+ethernet network later.
+
+~~**Wake-on-LAN did not wake it.**~~ — **resolved 2026-09-20.** It failed twice
+from *sleep*, with carrier up at 2500 Mb/s, and the three candidate causes were
+the adapter property, Fast Startup, and the MAC belonging to the Wi-Fi radio.
+The MAC was eliminated first — it is the address answering ARP on this cable.
+**Turning Fast Startup off fixed the rest**: from a full shutdown the machine
+now wakes in 40 seconds. Details above.
+
+It was worth fixing, because the right shape for a satellite is one that sleeps and is
 woken on demand — and `control.kaiwenlab.com` on this host already describes
 itself as *"system usage and wake-on-lan for every machine"*.
 
