@@ -112,7 +112,13 @@ def post(path: str, auth: str, body: dict[str, Any] | None = None) -> Any:
         # Longer than `get`: a real turn loads a model and may run a tool, and
         # a verification tool that times out before Kai answers reports a fault
         # that is its own.
-        with urllib.request.urlopen(request, timeout=180) as response:
+        #
+        # **Longer than the slowest thing a turn can wait for**, which is
+        # `vision/ollama.py`'s 180 s - a `describe_image` call against a
+        # satellite that is asleep sits there for the whole of it. At 180 s this
+        # client would have given up at the same moment, turning somebody
+        # else's timeout into a failure of its own row.
+        with urllib.request.urlopen(request, timeout=240) as response:
             return json.loads(response.read().decode())
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         return {"_error": str(exc)}
