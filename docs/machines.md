@@ -214,24 +214,72 @@ The OS is plainly up — it is doing NDP and answering pings. **Every TCP port i
 blocked while ICMP passes**, which points at the firewall rather than at Ollama:
 a process that failed to start would leave one port shut, not six.
 
-The likeliest cause is that Windows re-identified the `10.10.10.0/24` link on
-the new boot. A link with **no default gateway cannot be identified**, so it
-lands in *Unidentified networks*, which default to the **Public** profile — and
-`Set-NetConnectionProfile ... -NetworkCategory Private` applies to a network
-identity, not to an adapter, so it does not necessarily survive re-identification.
-If `Ollama-from-Venus` is scoped to Private/Domain, it stops applying.
+#### It was Cloudflare WARP, and the boot task was innocent
 
-`never-default` on Venus's side is deliberate and correct; this is the cost of
-it on the Windows side, and it wants a fix that does not depend on
-identification:
+Diagnosed on the Windows side the same evening. **Two guesses from this end were
+wrong and are recorded as wrong**, because the right answer is more useful with
+the wrong ones beside it:
 
-- scope the rule to every profile — `Set-NetFirewallRule -Name 'Ollama-from-Venus' -Profile Any`, or
-- force unidentified networks to Private in Local Security Policy.
+| guessed here | actually |
+|---|---|
+| the link re-identified as **Public** | it is **Private** — `NetworkProfile` event 10002 logs *Category: Private* at boot +21 s |
+| the rule was scoped to Private/Domain | it is already **`Profile: Any`**, so the proposed fix was a no-op |
+| the boot task may not have fired | it fired **at boot +18 s**; `ollama.exe` started at **+21 s** |
 
-**Still unproven either way:** whether the boot task fired at all. The
-discriminating check is to look at its `LastRunTime` and the `ollama` process
-start time *before* logging in changes the answer — if Ollama appears only after
-logon, the tray shortcut started it and the task did not.
+The timeline settles the boot task completely:
+
+```
+11:58:34  boot
+11:58:52  scheduled task 'Ollama Server' ran      (+18 s)
+11:58:55  ollama.exe started                      (+21 s)
+12:16:21  first interactive logon                 (+17.8 min)
+```
+
+Ollama had been listening for four and a half minutes when Venus's five-minute
+test gave up. **The SYSTEM boot task design works exactly as intended.**
+
+What blocked it was **Cloudflare WARP**, which is Always On and fail-closed.
+From its own log at boot, with the tunnel still down:
+
+```
+firewall::change: Changing catch all policy Deny->Deny
+firewall::change: Firewall disallow RFC1918 subnets     <-- 10.10.10.0/24
+```
+
+and at logon, exactly reversed:
+
+```
+firewall::change: Firewall allowing private IPs
+```
+
+**That also explains the signature that made no sense from Venus** — ICMP
+replying while all six TCP ports were filtered. WARP filters at the WFP **ALE**
+layers, which see TCP and UDP connections and do not see ICMP. A firewall that
+blocks every TCP port but answers pings is not a misconfigured Windows profile;
+it is a WFP callout driver. Worth recognising by shape next time.
+
+So the machine is reachable only **after an interactive logon**, which is
+directly opposed to the point of waking it remotely.
+
+**And it explains a much older mystery.** [`network.md`](network.md) has said
+since 2026-08-25 that `tailscaled` is not running on that machine, because the
+tailnet address never answered. It is running. WARP was eating it — the tailnet
+node came up within a minute of logon and dropped again. Two WireGuard-based
+full-tunnel VPNs competing for system-wide capture on one host is the actual
+fault, and it has cost this setup its only fallback path to the satellite for a
+month.
+
+WARP there is **consumer Free, `Switch Locked: false`** — not an org-managed
+Zero Trust profile, so it is entirely changeable.
+
+**One fix was tried and does not reach the problem.** `trusted ethernet enable`
+looks right and is not: WARP decides "am I on an ethernet network?" from the
+**primary** interface, the one carrying a default route. The direct link has no
+gateway — deliberately, `never-default` — so it is never primary, and across the
+whole boot-to-logon window WARP logged no primary interface at all. The same
+missing-gateway fact behind the "unidentified network" reading defeats this fix
+too. It should be reverted, because it would silently disable WARP on any real
+ethernet network later.
 
 ~~**Wake-on-LAN did not wake it.**~~ — **resolved 2026-09-20.** It failed twice
 from *sleep*, with carrier up at 2500 Mb/s, and the three candidate causes were

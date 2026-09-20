@@ -86,6 +86,14 @@ plainly up: it answers SSH and SMB on the LAN, half a millisecond away. So
 recorded for that machine is a tailnet address** — which is to say, Kai knows it
 by the one name that currently does not resolve to anything.
 
+> **Wrong, and corrected 2026-09-20.** `tailscaled` *is* running on that machine.
+> **Cloudflare WARP** was suppressing it — two full-tunnel WireGuard VPNs
+> competing for system-wide capture on one host. The node comes up within a
+> minute of an interactive logon and drops again. This paragraph's conclusion
+> stood unchallenged for a month because "the daemon must be stopped" is the
+> obvious reading of an offline node, and nobody looked on the machine itself.
+> See [`machines.md`](machines.md).
+
 Whatever Kai is eventually told about this machine should be told in LAN terms.
 One caveat before that happens: `192.168.0.136` is a DHCP lease and can move. A
 reservation on the ASUS, or a static lease, is the fix, and it has not been done.
