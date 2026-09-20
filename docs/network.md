@@ -295,7 +295,16 @@ and both need root:
 1. Raise the timeout `tailscale-online.service` passes to
    `wait-tailscale-ipv4` — 90 is a house number; 300 covers a four-minute
    association with room to spare.
-2. Add a guard that runs after `docker.service` and recreates Caddy when it
+2. **Raise `TimeoutStartSec` in the same unit, or step 1 does nothing.** It is
+   120, and systemd kills a `Type=oneshot` service at that point no matter what
+   argument the script was given — so a 300-second wait silently becomes a
+   120-second one, which is still short of the 229 s this Wi-Fi actually took.
+   Set it above the script's own timeout: 360 against 300.
+
+   This is the kind of pair that has to be changed together and reads as two
+   unrelated numbers. Raising one and not the other looks like a fix, passes
+   inspection, and fails at the next boot for the original reason.
+3. Add a guard that runs after `docker.service` and recreates Caddy when it
    lands with no network. The check is already written down in the drop-in's
    own comment, which is a sign it should be executed rather than described.
 
