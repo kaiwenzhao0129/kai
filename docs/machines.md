@@ -214,6 +214,63 @@ The OS is plainly up — it is doing NDP and answering pings. **Every TCP port i
 blocked while ICMP passes**, which points at the firewall rather than at Ollama:
 a process that failed to start would leave one port shut, not six.
 
+#### Closed 2026-09-20: it wakes cold and serves before anyone logs in
+
+The chain works end to end. Measured from Venus against a genuinely powered-off
+machine:
+
+```
+down          link 10 Mb/s, carrier up, ARP FAILED, no ICMP
+magic packet  12 frames: 10.10.10.255 and 255.255.255.255, ports 9 and 7
+t+30s         ICMP reply        link back to 2500 Mb/s
+t+30s         GET /api/version  200 {"version":"0.34.2"}     <-- nobody logged in
+```
+
+And it is not merely listening — it is serving properly, on the GPU:
+
+| pre-logon, from Venus | |
+|---|---|
+| models | `qwen3:14b`, `qwen2.5vl:7b` |
+| `qwen3:14b` | `size_vram` 9.65 of 9.65 GB — **100% GPU** |
+| throughput | **60.0 tok/s** |
+| Kai's registry | `gaming-pc` **online at 4.1 ms** |
+
+**Session-0 SYSTEM keeps the RX 9070 XT across a cold boot**, which was the
+open question about this design and is now answered with a number rather than
+an expectation.
+
+What made it work was not a WARP setting — there is no Always On or auto-connect
+toggle in that `warp-cli`, and no MDM config to edit. The lever was **stopping
+WARP from running before logon at all**: service set to Manual, started at logon
+by a SYSTEM scheduled task so no ACL change and no UAC prompt is needed. A
+running-but-disconnected WARP installs no firewall (its log says *Firewall
+unloaded / reset to defaults*), so the deny only ever existed while it was
+auto-connecting and failing — exactly the boot window.
+
+**The tailnet is still dark pre-logon, and that is not WARP.** `RESNET-PROTECTED`
+is WPA2-Enterprise with user credentials, so the Wi-Fi does not associate until
+someone logs in — the previous boot showed it coming up at +17.8 min, with logon.
+Before that the machine has no internet at all.
+
+That is worth stating plainly because it changes what the cable is for:
+
+> **The direct link is not just the fast path to the satellite. Pre-logon it is
+> the only path.** Every remote-wake scenario depends on it, and no amount of
+> fixing Tailscale on that machine will change that while the dorm Wi-Fi needs a
+> human to log in.
+
+**WARP connected and Tailscale remain either/or**, and that is accepted rather
+than solved. With WARP up, `tailscale netcheck` reports `UDP: false` and no IPv4
+address, and the node goes offline and stays offline; the control plane is
+reachable (TLS completes) and DERP probes pass, because those are HTTPS. It is
+UDP, most likely the MASQUE tunnel. Excluding `100.64.0.0/10` does not help and
+was never the problem — it is already an API default, along with `10.0.0.0/8`.
+
+The trade is acceptable because **the direct link survives WARP connected** —
+`10.10.10.2:11434` answered throughout. During a game the primary path to that
+GPU works and only the fallback is down, which is a far smaller loss than the
+month when the fallback was down permanently and nobody knew why.
+
 #### It was Cloudflare WARP, and the boot task was innocent
 
 Diagnosed on the Windows side the same evening. **Two guesses from this end were
