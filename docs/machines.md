@@ -176,25 +176,71 @@ Undo is `Unregister-ScheduledTask -TaskName 'Ollama Server'`.
 `powercfg /a` reporting *"Fast Startup: This action is disabled in the current
 system policy"*. That was one of the two remaining Wake-on-LAN suspects.
 
-**None of this has survived an actual reboot yet.** A boot trigger that starts
-cleanly on demand is not the same as one that fires at boot, and Fast Startup
-only matters on a real shutdown. The test that settles both at once: full
-shutdown, magic packet from Venus, then `curl http://10.10.10.2:11434/api/version`.
+#### Cold-boot tested the same evening: half of it works
 
-**Wake-on-LAN did not wake it**, and still does not — retried 2026-09-20 at
-UCSD, same result. A magic packet for `30:56:0f:42:3b:08` was sent to the link
-broadcast and to `255.255.255.255`, on ports 9 and 7, and nothing came back
-while carrier stayed up at 2500 Mb/s.
+The test was run — full shutdown, magic packet from Venus, then poll. It split
+cleanly, and the half that failed is not the half anyone expected.
 
-Three reasons were plausible; **one is now eliminated.** That MAC is the
-ethernet NIC, not the Wi-Fi radio — it is the address answering ARP for
-`10.10.10.2` on this cable. So the cause is one of the remaining two, both
-settings on that machine: *Wake on Magic Packet* is off in the adapter's
-properties. Fast Startup has since been turned off, which removes the other —
-so if a cold-boot magic packet still fails, the adapter property is the place to
-look.
+**Wake-on-LAN works.** This is the first time, after two previous attempts
+failed:
 
-Worth fixing, because the right shape for a satellite is one that sleeps and is
+```
+shutdown            link drops 2500 -> 10 Mb/s, carrier still up, ARP FAILED
+magic packet        4 targets x3: 10.10.10.255 and 255.255.255.255, ports 9 and 7
+t+15s               link back to 2500 Mb/s
+t+40s               ICMP reply
+```
+
+**The 10 Mb/s is the tell.** A NIC holding carrier at the lowest negotiated
+speed with the host powered off is a NIC on standby power with the magic-packet
+filter armed. Watch for that number on any future WoL question: 10 Mb/s means
+armed, no carrier means not.
+
+Turning Fast Startup off is what changed, so that was the cause all along — not
+the adapter property, and certainly not the MAC belonging to the Wi-Fi radio.
+
+**The SYSTEM boot task did not deliver a reachable Ollama.** Five minutes after
+the machine woke:
+
+| | |
+|---|---|
+| ICMP | replies, 0.655 ms |
+| ARP / IPv6 NDP | `REACHABLE`, new link-local `fe80::897c:3cc7:6ff2:637e` |
+| link | 2500 Mb/s |
+| **TCP 11434** | **closed/filtered** |
+| TCP 135, 139, 445, 3389, 22 | **all closed/filtered** |
+
+The OS is plainly up — it is doing NDP and answering pings. **Every TCP port is
+blocked while ICMP passes**, which points at the firewall rather than at Ollama:
+a process that failed to start would leave one port shut, not six.
+
+The likeliest cause is that Windows re-identified the `10.10.10.0/24` link on
+the new boot. A link with **no default gateway cannot be identified**, so it
+lands in *Unidentified networks*, which default to the **Public** profile — and
+`Set-NetConnectionProfile ... -NetworkCategory Private` applies to a network
+identity, not to an adapter, so it does not necessarily survive re-identification.
+If `Ollama-from-Venus` is scoped to Private/Domain, it stops applying.
+
+`never-default` on Venus's side is deliberate and correct; this is the cost of
+it on the Windows side, and it wants a fix that does not depend on
+identification:
+
+- scope the rule to every profile — `Set-NetFirewallRule -Name 'Ollama-from-Venus' -Profile Any`, or
+- force unidentified networks to Private in Local Security Policy.
+
+**Still unproven either way:** whether the boot task fired at all. The
+discriminating check is to look at its `LastRunTime` and the `ollama` process
+start time *before* logging in changes the answer — if Ollama appears only after
+logon, the tray shortcut started it and the task did not.
+
+~~**Wake-on-LAN did not wake it.**~~ — **resolved 2026-09-20.** It failed twice
+from *sleep*, with carrier up at 2500 Mb/s, and the three candidate causes were
+the adapter property, Fast Startup, and the MAC belonging to the Wi-Fi radio.
+The MAC was eliminated first — it is the address answering ARP on this cable.
+**Turning Fast Startup off fixed the rest**: from a full shutdown the machine
+now wakes in 40 seconds. Details above.
+
+It was worth fixing, because the right shape for a satellite is one that sleeps and is
 woken on demand — and `control.kaiwenlab.com` on this host already describes
 itself as *"system usage and wake-on-lan for every machine"*.
 

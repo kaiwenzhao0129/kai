@@ -334,12 +334,14 @@ network, so Windows classified it *Public* and dropped everything inbound,
 ICMP included. Setting the profile to Private and re-scoping the Ollama rule to
 `10.10.10.1` opened it.
 
-That also settles one of the three hypotheses about Wake-on-LAN:
+That also settled one of the three hypotheses about Wake-on-LAN:
 `30:56:0f:42:3b:08` is **the ethernet NIC**, not the Wi-Fi radio, because it is
-answering on this cable. Magic packets from Venus still do not wake it — link
-broadcast and `255.255.255.255`, ports 9 and 7 — so the remaining causes are
-*Wake on Magic Packet* being off in the adapter's properties, or Windows Fast
-Startup. Both are settings on that machine, and both are still open.
+answering on this cable. **The other two were settled the same evening by a
+cold-boot test: turning Fast Startup off made Wake-on-LAN work** — full
+shutdown, magic packet, ICMP reply in 40 s. What did *not* come back with it was
+any TCP port, Ollama included; [`machines.md`](machines.md) has the measurement
+and the likely cause (the link has no gateway, so Windows cannot identify it and
+defaults it to the Public firewall profile).
 
 #### Measured once the far end answered
 
