@@ -219,6 +219,38 @@ Then the satellite (Phase C: pull its power mid-chat, bring it back), then voice
 section lists each row and what it must not become: no new module, no second
 anything, no refactor.
 
+### In flight: the "Poised Confidante" persona (2026-09-23)
+
+A persona for Kai exists as data and **has not been applied or tested live.**
+Pick it up from here rather than re-deriving it.
+
+- **File:** [`deploy/personas/poised-confidante.toml`](deploy/personas/poised-confidante.toml)
+  — the existing Module 33 schema (`docs/personality.md`), no code change. Poised,
+  dry, lightly teasing and understatedly flirtatious; drops banter when a task
+  needs focus; no customer-service filler; never submissive. Seven traits, one
+  at "very" (`loyal` 0.85), `playfully teasing` lowest (0.6) so growth can move it.
+- **Verified offline only:** parses with `Personality.parse`, renders a ~590-token
+  system prompt with the mood preamble, and a save/load round trip reproduces the
+  profile and prompt exactly.
+- **Apply on Venus:** back up `~/kai/data/personality.toml` first (it is
+  overwritten), then `PUT /personality` with the token (live next turn) or copy the
+  file over it and restart `kai-backend`.
+- **Then check against `qwen3:14b`:** (1) every reply still starts with a mood
+  marker — the plain preamble measured 12/12, and the persona's added advice on
+  which marker to prefer (`<relaxed>`/`<neutral>` at rest, `<excited>` rare,
+  never `<angry>` at Kaiwen) is **unmeasured**; (2) banter stops on a task and on
+  a serious topic; (3) `./deploy/daily-life.py ask` still passes B1/B2.
+- **Decisions already made, do not reopen:** no new module, layer, dataclass or
+  emotion. The controller stays persona-agnostic — the persona shapes which of
+  the **8 feelings** (`device.EMOTIONS`) the model picks, not the mapping. The
+  "nine states" in `phase-5.md` mix feelings with activities. The inspiration
+  characters' names are deliberately kept out of the prompt.
+- **Not possible yet: TTS voice parameters** (medium pitch, 0.95x). Kai has no
+  text-to-speech at all — `SpeechConfig` is STT only — so the prompt only makes
+  replies speakable. Voice parameters belong to Phase D voice work.
+- **Optional follow-up, not started:** a more composed face means smaller
+  amplitudes in `backend/_face.py` (`FACES`), which is a renderer change.
+
 Phase 4, for the reasoning that still holds:
 
 The distinction it turns on:
