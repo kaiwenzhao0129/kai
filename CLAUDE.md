@@ -325,6 +325,27 @@ directories rather than two machines.
 (`~/.ssh/kai_deploy`, SSH alias `github-kai`). The dev checkout pushes over HTTPS
 through the `gh` credential helper.
 
+**Administration has two paths, and they fail independently — added 2026-09-23.**
+
+- **Tailscale SSH**, handled inside `tailscaled` on the tailnet interface. Convenient,
+  identity-based, no keys — and it **dies with the tailnet**, which it did twice on
+  2026-09-23 while the dorm Wi-Fi flapped.
+- **OpenSSH on the direct cable**, `ListenAddress 10.10.10.1` and nothing else
+  (`/etc/ssh/sshd_config.d/10-kai-direct.conf`). Key-only, `AllowUsers kaiwen`,
+  `PermitRootLogin no`, `PasswordAuthentication no`. Reachable from exactly one
+  machine — the gaming PC at `10.10.10.2` — over a point-to-point cable that is on
+  neither the Wi-Fi nor the tailnet.
+
+Why it was needed: with the tailnet down *and* the display blanked, there was no way
+into a machine sitting 0.3 ms away on a healthy cable. Two traps worth knowing if this
+is ever rebuilt. **Ubuntu ships `ssh.socket` enabled**, and socket activation ignores
+`sshd_config`'s `ListenAddress` entirely — it must be disabled in favour of
+`ssh.service` or the bind silently becomes `0.0.0.0`, which would shadow Tailscale SSH.
+And the drop-in must exist *before* `apt install`, so the first start is never wrong.
+
+`sudo` over this path still needs a password, so it is an operator's path, not a root
+recovery path. Root recovery is still Tailscale SSH or the physical console.
+
 **A `gh` token with `repo` scope now lives on this machine** (keyring, account
 `kaiwenzhao0129`). This is the real cost of retiring the VM: the isolation that
 used to keep push credentials off the runtime host is gone. The dev/runtime split
@@ -353,8 +374,10 @@ follow, and all three surprise somebody eventually:
   because tools are enabled. Those are errors rather than warnings on purpose.
   Read the token out of that file; it is not written down anywhere else.
 - **The bind is the tailnet address, not `0.0.0.0`.** Deliberate: the socket is
-  then not on the LAN interface at all, so ufw is the second line of defence
-  rather than the only one. Reaching Kai from the dorm Wi-Fi or the direct
+  then not on the LAN interface at all. That was written as "ufw is the second
+  line of defence rather than the only one" — **which was never true**: ufw is
+  inactive, so the bind address *is* the only line. The bind is still the right
+  design; the comfort taken from a firewall that is not running was not. Reaching Kai from the dorm Wi-Fi or the direct
   link would need the bind changed, not just a firewall rule. Kai reaches the
   gaming PC outbound over the cable, which needs no inbound socket here.
 
@@ -476,7 +499,8 @@ has never been exercised.
 `RESNET-PROTECTED`, 100.112.71.94/18, gateway 100.112.64.1, public
 128.54.176.213, no IPv6; direct link `enp89s0` 10.10.10.1/24 at 2500 Mb/s;
 Tailscale `100.68.170.10`; `virbr0` 192.168.122.1/24; `docker0` 172.17.0.1/16;
-`br-f2472b3d71b8` 172.18.0.1/16. ufw active. `enp88s0` has no cable; both SFP+
+`br-f2472b3d71b8` 172.18.0.1/16. **ufw is `inactive`** — measured 2026-09-23;
+this line read *active*. `enp88s0` has no cable; both SFP+
 ports unused. Previously ethernet 192.168.0.63/24 at the house (2026-09-14) and
 Wi-Fi 10.168.168.239/24 before that.
 
