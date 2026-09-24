@@ -534,9 +534,7 @@ def _default_serves(node: Any) -> tuple[bool, str]:
 
     if node.runtime is not Runtime.OLLAMA:
         return (False, f"{node.name}: {node.runtime} has no adapter to call")
-    model = next(
-        (m.name for m in node.models if "completion" in m.capabilities), None
-    )
+    model = next((m.name for m in node.models if "completion" in m.capabilities), None)
     if model is None:
         return (False, f"{node.name}: lists no runnable completion model")
     try:
@@ -580,8 +578,7 @@ def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
         return passed(expected, note)
     return failed(
         expected,
-        f"{len(present)} node(s) answer but none can generate: "
-        f"{', '.join(hollow)}",
+        f"{len(present)} node(s) answer but none can generate: {', '.join(hollow)}",
     )
 
 
@@ -608,7 +605,11 @@ BUILTIN: Sequence[Check] = (
         "The invariant the tool system rests on still holds.",
         _writes_still_require_confirmation,
     ),
-    Check("node-present", "At least one machine can serve a generation.", _a_node_is_present),
+    Check(
+        "node-present",
+        "At least one machine can serve a generation.",
+        _a_node_is_present,
+    ),
     Check(
         "backup-recent",
         "Something is still being written to the backup disk.",
