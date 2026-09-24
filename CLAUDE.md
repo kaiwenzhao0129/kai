@@ -171,6 +171,25 @@ the satellite was firewalled off, then `1/2` after it came back.
 **`POST /nodes/refresh`** ("Probe them now") exists and should be used in a test
 rather than waiting on the timer.
 
+**Resolved the same day — the satellite serves again.** The runner was gone
+because **Norton** was on this machine: it intercepted TLS (which is what broke
+`winget` with `0x8a15005e`) and was the standing suspect for deleting
+`llama-server.exe`. The user uninstalled Norton; the winget certificate went
+back to genuine Microsoft, `winget upgrade Ollama.Ollama` installed 0.34.4 with
+a verified hash, and `lib\ollama\llama-server.exe` returned and **persists**
+(Windows Defender leaves it alone). The satellite now generates `qwen3:14b` at
+~62 tok/s and loads `qwen2.5vl:7b`, both resident on the RX 9070 XT. **C5 now
+passes through Kai**: `/chat/image` answered "A red circle." via `qwen2.5vl:7b`
+in 5.8 s while Venus's 3080 kept `qwen3:14b` resident — the model-swap-free
+vision split this repo was designed around, finally demonstrated end to end.
+
+So the earlier claims of `qwen3:14b` at 56.5-60 tok/s on the satellite are true
+again, and vision on the idle card is real. What does **not** revert is the
+`node-present` finding: it happened to be reporting a serving node this time,
+but only by luck — the check still proves the API answers, not that it can
+generate. That is a check to sharpen (an existing seam, not a new module), not a
+thing this fix closed.
+
 ## Workspace separation
 
 Work and personal projects are kept in separate trees on this host:
