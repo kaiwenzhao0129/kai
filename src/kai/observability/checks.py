@@ -512,8 +512,44 @@ def _backups_are_recent(parts: dict[str, Any]) -> Outcome:
     return passed(expected, seen)
 
 
+def _default_serves(node: Any) -> tuple[bool, str]:
+    """Ask one node to actually generate a token.
+
+    The honest test of a node, and the reason this check was rewritten: a
+    machine can list a model it has installed and still be unable to run it.
+    That is exactly how the gaming PC sat `present` for a day after its Ollama
+    runner was deleted - `/api/tags` kept answering, so the probe called it
+    online, and nothing noticed it could not serve a single token. `/api/ps`
+    could not tell the difference either: an empty loaded-model list reads the
+    same on a healthy idle node and a broken one. Only a generation separates
+    them, so this pays for one - at the self-check's slow cadence, never on the
+    two-second probe.
+
+    Returns (could_generate, detail). Injected as `parts["serves"]` in tests so
+    they stay hermetic; the default is the real thing.
+    """
+    from kai.brain.adapters.ollama import OllamaAdapter
+    from kai.brain.messages import Message
+    from kai.nodes.models import Runtime
+
+    if node.runtime is not Runtime.OLLAMA:
+        return (False, f"{node.name}: {node.runtime} has no adapter to call")
+    model = next((m.name for m in node.models if "completion" in m.capabilities), None)
+    if model is None:
+        return (False, f"{node.name}: lists no runnable completion model")
+    try:
+        adapter = OllamaAdapter(model=model, base_url=node.base_url, timeout=60.0)
+        reply = adapter.complete([Message(role="user", content="Reply: ok")])
+        text = (reply.text or "").strip()
+    except Exception as exc:  # noqa: BLE001 - the failure is the result
+        return (False, f"{node.name}: {type(exc).__name__}")
+    if not text:
+        return (False, f"{node.name}: empty response")
+    return (True, node.name)
+
+
 def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
-    expected = "at least one node answers"
+    expected = "at least one node can serve a generation"
     nodes = parts.get("nodes")
     if nodes is None:
         return skipped(expected, "no registry")
@@ -525,9 +561,25 @@ def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
         return skipped(expected, "no nodes are registered")
     nodes.refresh()
     present = nodes.present()
-    if present:
-        return passed(expected, f"{', '.join(n.name for n in present)}")
-    return failed(expected, "every registered node is offline")
+    if not present:
+        return failed(expected, "every registered node is offline")
+    # Answering a probe is not the same as being able to run a model. Ask each
+    # present node to generate; the check passes only if one actually does.
+    serves = parts.get("serves", _default_serves)
+    served: list[str] = []
+    hollow: list[str] = []
+    for node in present:
+        ok, detail = serves(node)
+        (served if ok else hollow).append(detail)
+    if served:
+        note = f"serving: {', '.join(served)}"
+        if hollow:
+            note += f"; present but not serving: {', '.join(hollow)}"
+        return passed(expected, note)
+    return failed(
+        expected,
+        f"{len(present)} node(s) answer but none can generate: {', '.join(hollow)}",
+    )
 
 
 BUILTIN: Sequence[Check] = (
@@ -553,7 +605,11 @@ BUILTIN: Sequence[Check] = (
         "The invariant the tool system rests on still holds.",
         _writes_still_require_confirmation,
     ),
-    Check("node-present", "At least one machine answers.", _a_node_is_present),
+    Check(
+        "node-present",
+        "At least one machine can serve a generation.",
+        _a_node_is_present,
+    ),
     Check(
         "backup-recent",
         "Something is still being written to the backup disk.",
