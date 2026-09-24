@@ -476,6 +476,44 @@ def test_a_registry_whose_nodes_are_all_down_does_fail(recorder):
     assert "offline" in result.observed
 
 
+def test_a_present_node_that_cannot_generate_fails(recorder):
+    """Presence is not ability. A node can answer metadata and still be unable
+    to run a model - the gaming PC did for a day after its Ollama runner was
+    deleted. node-present must catch that, not report a hollow 2/2."""
+    from kai.nodes import Node, Probe, Registry, Runtime
+
+    registry = Registry(
+        [Node(name="gaming-pc", base_url="http://x", runtime=Runtime.OLLAMA)],
+        prober=lambda runtime, url, timeout: Probe(ok=True),
+    )
+    result = recorder.evaluate(
+        {
+            "nodes": registry,
+            "serves": lambda node: (False, f"{node.name}: llama-server missing"),
+        },
+        only="node-present",
+    )[0]
+    assert result.verdict is Verdict.FAIL
+    assert "none can generate" in result.observed
+    assert "llama-server missing" in result.observed
+
+
+def test_a_present_node_that_generates_passes(recorder):
+    """The other side of the same distinction: a node that actually serves."""
+    from kai.nodes import Node, Probe, Registry, Runtime
+
+    registry = Registry(
+        [Node(name="venus", base_url="http://x", runtime=Runtime.OLLAMA)],
+        prober=lambda runtime, url, timeout: Probe(ok=True),
+    )
+    result = recorder.evaluate(
+        {"nodes": registry, "serves": lambda node: (True, node.name)},
+        only="node-present",
+    )[0]
+    assert result.verdict is Verdict.PASS
+    assert "serving: venus" in result.observed
+
+
 def test_health_says_how_long_something_has_been_broken(recorder):
     """ "brain-answers is failing" says something is wrong; "failing since
     yesterday morning" says the reboot broke it."""
