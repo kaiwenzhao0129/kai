@@ -206,8 +206,10 @@ Character Integration* — is the current plan and succeeds
 [`specs/phase-4.md`](specs/phase-4.md). Its first rule: **do not build Module
 38.** Thirty-eight modules (0-37) exist; the work is making them one character.
 
-**The next concrete step is hardware verification, and it has not been recorded
-as run.** On Venus:
+**Hardware verification has been run — 2026-09-23.** Phase A passes 8/8; the
+`unit` row needed a fix first, because it asked the *system* manager about a
+*user* unit and so failed against a backend answering in 0.03 s. Phase B is
+half-settled — see below. On Venus:
 
 ```bash
 ./deploy/daily-life.py verify     # Phase A: is this a working Kai at all?
@@ -219,38 +221,47 @@ Then the satellite (Phase C: pull its power mid-chat, bring it back), then voice
 section lists each row and what it must not become: no new module, no second
 anything, no refactor.
 
-### In flight: the "Poised Confidante" persona (2026-09-23)
+### Applied: the "Poised Confidante" persona (2026-09-23)
 
-A persona for Kai exists as data and **has not been applied or tested live.**
-Pick it up from here rather than re-deriving it.
+**Applied and tested live on Venus.** It was data-only before; it is now the
+running profile. `PUT /personality` (whole-object replace, effective next turn,
+no restart). The profile it replaced was still the **default stub** — `role = "a
+local-first personal assistant"`, empty purpose/values/relationship, two traits —
+so **no promoted trait was lost**; the backup is
+`~/kai/data/personality.toml.bak-20260923-183540`. All seven traits render and
+`acting_traits` leads with `very loyal`.
 
 - **File:** [`deploy/personas/poised-confidante.toml`](deploy/personas/poised-confidante.toml)
-  — the existing Module 33 schema (`docs/personality.md`), no code change. Poised,
-  dry, lightly teasing and understatedly flirtatious; drops banter when a task
-  needs focus; no customer-service filler; never submissive. Seven traits, one
-  at "very" (`loyal` 0.85), `playfully teasing` lowest (0.6) so growth can move it.
-- **Verified offline only:** parses with `Personality.parse`, renders a ~590-token
-  system prompt with the mood preamble, and a save/load round trip reproduces the
-  profile and prompt exactly.
-- **Apply on Venus:** back up `~/kai/data/personality.toml` first (it is
-  overwritten), then `PUT /personality` with the token (live next turn) or copy the
-  file over it and restart `kai-backend`.
-- **Then check against `qwen3:14b`:** (1) every reply still starts with a mood
-  marker — the plain preamble measured 12/12, and the persona's added advice on
-  which marker to prefer (`<relaxed>`/`<neutral>` at rest, `<excited>` rare,
-  never `<angry>` at Kaiwen) is **unmeasured**; (2) banter stops on a task and on
-  a serious topic; (3) `./deploy/daily-life.py ask` still passes B1/B2.
-- **Decisions already made, do not reopen:** no new module, layer, dataclass or
-  emotion. The controller stays persona-agnostic — the persona shapes which of
-  the **8 feelings** (`device.EMOTIONS`) the model picks, not the mapping. The
-  "nine states" in `phase-5.md` mix feelings with activities. The inspiration
-  characters' names are deliberately kept out of the prompt.
-- **Not possible yet: TTS voice parameters** (medium pitch, 0.95x). Kai has no
-  text-to-speech at all — `SpeechConfig` is STT only — so the prompt only makes
-  replies speakable. Voice parameters belong to Phase D voice work.
-- **Optional follow-up, not started:** a more composed face means smaller
-  amplitudes in `backend/_face.py` (`FACES`), which is a renderer change.
-
+  — the existing Module 33 schema, no code change.
+- **Mood markers: measured, and the measurement has a trap in it.** The marker
+  never appears in the reply text, because `routes/chat.py` does
+  `felt, answer = mood_marker.split(answer)` and feeds it to `mood.felt()` and
+  `device.update()`. Looking for `<relaxed>` in `ChatResponse.text` therefore
+  finds nothing **by design** — read `GET /personality` →
+  `layers.dynamic.mood`, or `GET /device`, instead. Measured that way, a
+  conversational turn goes `mood None → relaxed` and the device with it, so the
+  persona's added advice — resting state `<relaxed>`/`<neutral>` — is now
+  confirmed rather than assumed. **Terse replies omit the marker**: `"391."` and
+  `"144."` both left the mood unset. Note `PUT /personality` does *not* reset the
+  mood and the mood decays, so only a `None → value` transition is evidence.
+- **Banter behaviour holds.** Crisp on a task, teasing dropped entirely on a
+  painful topic, and no filler, emoji or asterisk stage directions in any reply.
+  The voice varies between turns, though: the same `"morning"` gave
+  *"Morning. Sleep well?"* once and *"Good morning. How can I assist you today?"*
+  another time. That is the model, not the profile.
+- **B2 passes. B1 still skips, and the reason is structural, not a fault.**
+  `context.py`'s `CONDITION_PREAMBLE` — *"Something is currently wrong with
+  you… Use read_own_condition for the fuller picture"* — is inserted **only when
+  a check is actually failing**. With zero failing checks there is no block, so
+  nothing points the model at the tool and there is nothing to report:
+  `tools: none` and *"nothing is wrong"* are both correct. Measured 0/7 tool
+  calls across two profiles, **including the old stub**, which is what rules the
+  persona out as a cause. **B1 can only be proven by inducing a failing check**
+  and asking while it is failing; until then it is unproven rather than passed.
+- **Unchanged from the plan:** no new module, layer, dataclass or emotion; the
+  controller stays persona-agnostic. TTS voice parameters remain impossible —
+  `SpeechConfig` is STT only. The smaller face amplitudes in `backend/_face.py`
+  are still an optional follow-up, not started.
 Phase 4, for the reasoning that still holds:
 
 The distinction it turns on:
