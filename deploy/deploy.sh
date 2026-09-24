@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Pull the tested version from GitHub and reinstall it.
+#
+# Code is edited in ~/kai/repos/kai and pushed to GitHub; this host only ever
+# runs what has been pushed. Do not edit files under ~/kai/app directly - the
+# next deploy will overwrite them.
+set -euo pipefail
+
+APP=~/kai/app
+cd "$APP"
+
+if ! git diff --quiet || ! git diff --cached --quiet; then
+    echo "refusing to deploy: ~/kai/app has local modifications" >&2
+    git status --short >&2
+    exit 1
+fi
+
+echo "==> pulling"
+git pull --ff-only
+
+echo "==> installing"
+.venv/bin/python -m pip install -q -e ".[dev]"
+
+echo "==> tests"
+.venv/bin/python -m pytest -q
+
+# Restart the running backend so a code change actually takes effect. Without
+# this, `pip install -e` updates the files on disk but the long-running process
+# keeps the old modules in memory, and "deployed" prints for code that is not
+# live - which is exactly how a node-present fix looked deployed on 2026-09-24
+# while the backend still ran the old check. Editable-install alone is not a
+# deploy for anything the backend has already imported.
+#
+# Only restart if it is actually running: a deploy should not start a service
+# that was deliberately stopped. The wait is because the unit cannot bind until
+# tailscale0 has an address, so a slow-Wi-Fi boot shows as a few retries.
+echo "==> restarting kai-backend"
+if systemctl --user is-active --quiet kai-backend.service; then
+    systemctl --user restart kai-backend.service
+    for _ in $(seq 1 30); do
+        systemctl --user is-active --quiet kai-backend.service && break
+        sleep 1
+    done
+    state=$(systemctl --user is-active kai-backend.service || true)
+    echo "    kai-backend: ${state}"
+    if [ "${state}" != "active" ]; then
+        echo "    WARNING: backend did not come back active - check" \
+             "'journalctl --user -u kai-backend'" >&2
+    fi
+else
+    echo "    kai-backend is not running; left as-is (start it yourself if intended)"
+fi
+
+echo "==> deployed $(git log --oneline -1)"
