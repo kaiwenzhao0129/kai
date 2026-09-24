@@ -68,25 +68,52 @@ and **re-measured 2026-09-14 after the mini PC was moved**.
 [`docs/network.md`](docs/network.md) is that inspection and is committed next to
 this file; read it rather than this summary.
 
-**The two machines are now in the same house**, on one LAN behind an ASUS router
-in AP mode: Venus on ethernet at `192.168.0.63`, the gaming PC at
-`192.168.0.136`, **0.35 ms** apart. They share the public address
-`68.109.94.27`, which is how we know it is one premises and not two subnets that
-look alike.
+**Both machines are in a UCSD dorm room, as of 2026-09-20**, joined by a
+direct 2.5 GbE cable and nothing else:
 
-This paragraph used to say they were at different premises and 86-95 ms apart
-through a Tailscale relay. That was true on 2026-08-25 and is the reasoning
-Modules 11, 12 and 29 were built on, so **the specs still argue from it** — read
-those as provenance and `docs/network.md` as current state.
+| | Venus | Gaming PC |
+|---|---|---|
+| internet | Wi-Fi `wlp90s0` on `RESNET-PROTECTED`, `100.112.71.94/18` | its own Wi-Fi |
+| direct link | `enp89s0`, `10.10.10.1/24`, `never-default` (NM profile `kai-direct`) | `10.10.10.2/24`, no gateway |
+| tailnet | `100.68.170.10` | `desktop-i5bam9i`, up after logon only |
 
-**Something answers now, as of the evening of 2026-09-14.** Ollama 0.34.0 is
-installed on the gaming PC, bound to `0.0.0.0:11434` with a Windows Firewall
-rule admitting only `192.168.0.63`, serving `qwen3:14b` at **100% GPU** on the
-RX 9070 XT (52 tok/s, verified from Venus). Kai is configured for it:
+**0.345 ms** across the cable. `enp88s0` has no cable at the dorm. Measured in
+[`docs/network.md`](docs/network.md) under *Re-measured 2026-09-20, at UCSD*,
+and in [`docs/machines.md`](docs/machines.md) under *At the dorm*.
+
+The history, kept because other documents reason from it: on 2026-08-25 the
+machines were at different premises, 86-95 ms apart through a Tailscale relay
+(the basis for Modules 11, 12 and 29); from 2026-09-14 to the move they were on
+one house LAN at `192.168.0.63` / `192.168.0.136`. **Any `192.168.0.x` address
+in this repository is a house measurement, not current state.**
+
+**The satellite serves over the cable.** Ollama 0.34.2 on the gaming PC, bound
+to `0.0.0.0:11434` with the Windows Firewall rule `Ollama-from-Venus` admitting
+only `10.10.10.1`, serving `qwen3:14b` at **100% GPU** on the RX 9070 XT
+(56.5-60 tok/s, verified from Venus). Kai is configured for it:
 
 ```
-KAI_NODES=gaming-pc=ollama@http://192.168.0.136:11434
+KAI_NODES=gaming-pc=ollama@http://10.10.10.2:11434
+KAI_VISION_BASE_URL=http://10.10.10.2:11434
 ```
+
+It first answered on 2026-09-14 at `192.168.0.136`; it moved to the cable on
+2026-09-20.
+
+**It wakes on demand and serves before anyone logs in** — closed 2026-09-20.
+Wake-on-LAN works now that Fast Startup is off (magic packet → answering in
+~30-40 s); Ollama runs from a SYSTEM boot task, not the Startup folder. What had
+blocked it pre-logon was **Cloudflare WARP**, Always On and fail-closed, which
+denies RFC1918 traffic while it is failing to connect — ICMP answers, every TCP
+port is filtered. WARP's service is now Manual and started at logon. Before
+logon the cable is the *only* path to that machine: its Wi-Fi is
+WPA2-Enterprise with user credentials and does not associate until someone
+logs in.
+
+**Chat now routes there.** The satellite probes at ~4 ms, so the router prefers
+it for ordinary conversation — the first time chat has left the 3080. Kai does
+not depend on it: with the machine off, chat answered locally in 0.58 s and
+nothing failed.
 
 `ollama`, not `lm-studio`: `brain.adapters.PROVIDERS` is `("ollama", "echo")`,
 so an LM Studio node would be probed and never called. `/status` reports
@@ -148,7 +175,8 @@ Infrastructure before features. Current priority:
 
 1. Protect existing data — *backups run nightly since 2026-09-05*
 2. Reliable storage
-3. Reliable networking — *ethernet since 2026-09-14; both machines on one LAN*
+3. Reliable networking — *at UCSD since 2026-09-20: Venus on dorm Wi-Fi, the
+   gaming PC on a direct 2.5 GbE cable. The Wi-Fi's slow boot is an open item*
 4. Reliable development environment
 5. Git/GitHub workflow
 6. Runtime environment
@@ -158,7 +186,7 @@ Infrastructure before features. Current priority:
    GPU work does not need one*
 9. Local AI services
 10. Gaming PC compute — *first node live 2026-09-14: Ollama on an RX 9070 XT,
-    registered and online*
+    registered and online; on the direct link, with Wake-on-LAN, since 2026-09-20*
 11. **Kai functionality ← we are here**
 
 Do not jump to 9–11 while 2–8 are unbuilt.
@@ -172,9 +200,58 @@ since v1.
 
 ### What we are doing next
 
-**Read [`specs/phase-4.md`](specs/phase-4.md) before starting anything.** It is
-the owner's master plan for what comes after the web UI, and it changes what
-counts as progress.
+**Read [`specs/phase-5.md`](specs/phase-5.md) before starting anything**, then
+[`docs/audit-2026-09-18.md`](docs/audit-2026-09-18.md). Phase 5 — *Kai v1.1:
+Character Integration* — is the current plan and succeeds
+[`specs/phase-4.md`](specs/phase-4.md). Its first rule: **do not build Module
+38.** Thirty-eight modules (0-37) exist; the work is making them one character.
+
+**The next concrete step is hardware verification, and it has not been recorded
+as run.** On Venus:
+
+```bash
+./deploy/daily-life.py verify     # Phase A: is this a working Kai at all?
+./deploy/daily-life.py ask        # Phase B: does it know how it is, without obsessing?
+```
+
+Then the satellite (Phase C: pull its power mid-chat, bring it back), then voice
+→ vision → companion → a day of living with it (Phase D). The audit's last
+section lists each row and what it must not become: no new module, no second
+anything, no refactor.
+
+### In flight: the "Poised Confidante" persona (2026-09-23)
+
+A persona for Kai exists as data and **has not been applied or tested live.**
+Pick it up from here rather than re-deriving it.
+
+- **File:** [`deploy/personas/poised-confidante.toml`](deploy/personas/poised-confidante.toml)
+  — the existing Module 33 schema (`docs/personality.md`), no code change. Poised,
+  dry, lightly teasing and understatedly flirtatious; drops banter when a task
+  needs focus; no customer-service filler; never submissive. Seven traits, one
+  at "very" (`loyal` 0.85), `playfully teasing` lowest (0.6) so growth can move it.
+- **Verified offline only:** parses with `Personality.parse`, renders a ~590-token
+  system prompt with the mood preamble, and a save/load round trip reproduces the
+  profile and prompt exactly.
+- **Apply on Venus:** back up `~/kai/data/personality.toml` first (it is
+  overwritten), then `PUT /personality` with the token (live next turn) or copy the
+  file over it and restart `kai-backend`.
+- **Then check against `qwen3:14b`:** (1) every reply still starts with a mood
+  marker — the plain preamble measured 12/12, and the persona's added advice on
+  which marker to prefer (`<relaxed>`/`<neutral>` at rest, `<excited>` rare,
+  never `<angry>` at Kaiwen) is **unmeasured**; (2) banter stops on a task and on
+  a serious topic; (3) `./deploy/daily-life.py ask` still passes B1/B2.
+- **Decisions already made, do not reopen:** no new module, layer, dataclass or
+  emotion. The controller stays persona-agnostic — the persona shapes which of
+  the **8 feelings** (`device.EMOTIONS`) the model picks, not the mapping. The
+  "nine states" in `phase-5.md` mix feelings with activities. The inspiration
+  characters' names are deliberately kept out of the prompt.
+- **Not possible yet: TTS voice parameters** (medium pitch, 0.95x). Kai has no
+  text-to-speech at all — `SpeechConfig` is STT only — so the prompt only makes
+  replies speakable. Voice parameters belong to Phase D voice work.
+- **Optional follow-up, not started:** a more composed face means smaller
+  amplitudes in `backend/_face.py` (`FACES`), which is a renderer change.
+
+Phase 4, for the reasoning that still holds:
 
 The distinction it turns on:
 
@@ -212,8 +289,10 @@ Two rules from that document apply to work starting today:
   are separated into layers, not into independent systems, and the model never
   touches raw animation.
 
-Phase 1 of that plan — finish and stabilise the web UI — is where the work
-currently is. `/chat` streams, runs tools, and is reachable from a phone.
+Phase 4's structured personality (33), growth (34), companion controller (35),
+self-critique (36) and upgrade advisor (37) are built. `/` is now the one web
+page — face, chat and console together — and Kai reads its own health checks
+(`read_own_condition`) and mentions a failure when it matters.
 
 Feature work for item 11 is specified module-by-module in [`specs/`](specs/).
 Those specs sequence *features*; this list sequences *infrastructure*. Each spec
@@ -264,14 +343,15 @@ follow, and all three surprise somebody eventually:
   Read the token out of that file; it is not written down anywhere else.
 - **The bind is the tailnet address, not `0.0.0.0`.** Deliberate: the socket is
   then not on the LAN interface at all, so ufw is the second line of defence
-  rather than the only one. Reaching Kai from the house LAN would need the bind
-  changed, not just a firewall rule — and since 2026-09-14 that LAN is where the
-  gaming PC lives (`enp88s0` 192.168.0.63; the Wi-Fi interface this bullet used
-  to name is down).
+  rather than the only one. Reaching Kai from the dorm Wi-Fi or the direct
+  link would need the bind changed, not just a firewall rule. Kai reaches the
+  gaming PC outbound over the cable, which needs no inbound socket here.
 
 The cost is that the service cannot start before `tailscale0` has an address.
 `Restart=always` retries, so a boot where Tailscale is slow shows up as a few
-failed starts rather than a dead backend.
+failed starts rather than a dead backend. **At the dorm Tailscale is slow every
+boot** — the Wi-Fi takes ~3m49s to associate — which is harmless here and not
+harmless for Caddy (see *Known open items*).
 
 `deploy.sh` refuses to run if the checkout has local modifications, which
 enforces the "never edit runtime files on the host" rule mechanically rather
@@ -381,12 +461,13 @@ not required for containerised GPU work.
 registers the `nvidia` runtime. 0 containers, 1 image. GPU-in-Docker is wired but
 has never been exercised.
 
-**Network** — re-measured 2026-09-14 after the move. Ethernet `enp88s0`
-192.168.0.63/24 at 1000 Mb/s, gateway 192.168.0.1 (the ASUS); Tailscale
-`100.68.170.10`; `virbr0` 192.168.122.1/24; `docker0` 172.17.0.1/16;
-`br-f2472b3d71b8` 172.18.0.1/16. ufw active. Wi-Fi `wlp90s0` is down and
-unused, as are both SFP+ ports. Previously Wi-Fi 10.168.168.239/24 at the old
-site.
+**Network** — re-measured 2026-09-20 at UCSD. Wi-Fi `wlp90s0` on
+`RESNET-PROTECTED`, 100.112.71.94/18, gateway 100.112.64.1, public
+128.54.176.213, no IPv6; direct link `enp89s0` 10.10.10.1/24 at 2500 Mb/s;
+Tailscale `100.68.170.10`; `virbr0` 192.168.122.1/24; `docker0` 172.17.0.1/16;
+`br-f2472b3d71b8` 172.18.0.1/16. ufw active. `enp88s0` has no cable; both SFP+
+ports unused. Previously ethernet 192.168.0.63/24 at the house (2026-09-14) and
+Wi-Fi 10.168.168.239/24 before that.
 
 **Always-on services** — Sunshine (LizardByte) is an enabled user service listening
 on `0.0.0.0` ports 47984/47989/47990/48010, for Moonlight remote desktop. The host
@@ -407,11 +488,21 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   wrong disk and felt safe using Jellyfin's. Corrected 2026-09-05, and stated by
   UUID because this file already warns two sections above that the device
   letters swapped once and must not be trusted.
-- ~~**The host is on Wi-Fi, not ethernet.**~~ — **resolved 2026-09-14**, by the
-  machine being moved rather than by anyone deciding. `enp88s0` is up at
-  1000 Mb/s full duplex and `wlp90s0` has no carrier. The box also has two
-  unused SFP+ ports if 1 GbE ever becomes the limit; nothing measured says it
-  is.
+- **The host is on Wi-Fi again, since the move to UCSD on 2026-09-20**, and it
+  broke something. It was on ethernet at the house from 2026-09-14. Dorm Wi-Fi
+  takes ~3m49s to associate; the Docker boot guard waits 90 s for a Tailscale
+  address, gives up, and Caddy — the one container that binds `TS_BIND` —
+  comes up `Up` with **no network**: every `kaiwenlab.com` host refuses
+  connections and ACME renewal fails silently. Recreating the container fixes
+  it until the next reboot. The durable fix is three changes, all needing root
+  (so under the infrastructure policy above): raise the wait
+  `tailscale-online.service` passes to `wait-tailscale-ipv4` (90 → 300), **and**
+  its `TimeoutStartSec` (120 → 360) — raising one without the other does
+  nothing — and add a guard that recreates Caddy when it lands with no network.
+  Detail in `docs/network.md`.
+- **UCSD's `100.112.64.0/18` sits inside Tailscale's `100.64.0.0/10`.** No
+  collision today, because every tailnet peer is outside it. Luck, not design:
+  a peer assigned an address in that /18 would become unreachable from Venus.
 - **Docker data and the Ollama models both live on `/`** (the 930 GB NVMe), not
   on either bulk disk. This is now the intended arrangement, not an accident —
   the NVMe is the fast disk and models belong there. 746 GB free, so there is
@@ -433,18 +524,20 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
 - ~~The gaming PC's network/API architecture remains uninspected.~~ —
   **resolved 2026-08-25**, written up in `docs/network.md` and acted on by
   Module 29. **Superseded 2026-09-14**: the machine is no longer at another
-  site. It is on this LAN at `192.168.0.136`, 0.35 ms away, and the argument
-  that remote work is only sensible when nobody is waiting no longer follows
-  from distance.
+  site. It was on the house LAN at `192.168.0.136`, 0.35 ms away, and since
+  2026-09-20 it is on a direct cable at `10.10.10.2`, 0.345 ms away. Either way
+  the argument that remote work is only sensible when nobody is waiting no
+  longer follows from distance.
 - ~~**Nothing on the gaming PC answers.**~~ — **resolved 2026-09-14.** Ollama
-  0.34.0 serves `qwen3:14b` there at 100% GPU; `KAI_NODES` is set to its LAN
-  address and both nodes report online.
+  serves `qwen3:14b` there at 100% GPU (0.34.2 since the move; re-checked);
+  `KAI_NODES` points at `10.10.10.2` and both nodes report online.
 
-  **What is still open is the address.** `192.168.0.136` is a DHCP lease with no
-  reservation, and `tailscaled` remains stopped on that machine, so there is no
-  second name to fall back to. When the lease moves, the node goes offline and
-  Kai reports it accurately and unhelpfully. A reservation on the ASUS is a
-  click and nobody has made it.
+  ~~**What is still open is the address.**~~ — **moot since 2026-09-20.** The
+  DHCP-lease worry belonged to the house LAN; the node is now at the static
+  `10.10.10.2` on the direct cable. `tailscaled` *is* running on that machine —
+  the long-standing claim that it was stopped was Cloudflare WARP suppressing
+  it. WARP-connected and Tailscale remain either/or there (WARP takes the UDP),
+  so during a game the cable works and only the tailnet fallback is down.
 - **Re-check the GPU after any Ollama upgrade on the gaming PC.** RDNA4
   (`gfx1201`) needs ROCm 7.x kernels; the Windows installer shipped ROCm 6.4.2
   for much of 2026, and that mismatch does not error — it serves from the CPU at
