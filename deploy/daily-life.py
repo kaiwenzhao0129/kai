@@ -229,19 +229,33 @@ def unit_row() -> tuple[str, str, str]:
     Skipped rather than failed where there is no `systemctl`, so this is still
     usable from a laptop over the tailnet - which is the only way to run it at
     all when the machine it asks about is the one that is down.
+
+    Both scopes are asked, because on Venus `kai-backend` is a **user** unit in
+    `~/.config/systemd/user/` and no system unit of that name exists. Asking
+    only the system manager reported `inactive` against a backend that was
+    serving turns in 0.03 s, and because this is the first row it then claimed
+    the seven healthy rows under it as consequences - the exact failure shape
+    the ordering above is meant to prevent. A scope is a fact about where the
+    unit was installed, not about whether Kai is up, so the passing detail
+    names which manager answered.
     """
     if shutil.which("systemctl") is None:
         return row("unit", SKIP, "no systemctl here; ask the host itself")
-    result = subprocess.run(
-        ["systemctl", "is-active", "kai-backend"],
-        capture_output=True,
-        text=True,
-        check=False,
+    states: dict[str, str] = {}
+    for scope, argv in (
+        ("system", ["systemctl", "is-active", "kai-backend"]),
+        ("user", ["systemctl", "--user", "is-active", "kai-backend"]),
+    ):
+        result = subprocess.run(argv, capture_output=True, text=True, check=False)
+        states[scope] = result.stdout.strip() or "unknown"
+        if states[scope] == "active":
+            return row("unit", PASS, f"kai-backend is active ({scope} scope)")
+    return row(
+        "unit",
+        FAIL,
+        f"kai-backend is {states['system']} (system) and {states['user']} (user)"
+        " - journalctl -u kai-backend, or --user -u kai-backend",
     )
-    state = result.stdout.strip() or "unknown"
-    if state == "active":
-        return row("unit", PASS, "kai-backend is active")
-    return row("unit", FAIL, f"kai-backend is {state} - journalctl -u kai-backend")
 
 
 def verify(auth: str) -> int:
