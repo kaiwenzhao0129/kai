@@ -310,9 +310,22 @@ it was to read `deploy/` and guess. Worse, the unit pinned
 backend bound the tailnet address, and because it was an *override* it beat the
 config that had the right answer. The bridge now follows the deployment.
 
-## What is deliberately not here
+## The deploy script
 
-`deploy.sh` still lives only on the host. It refuses to run against a dirty
-checkout, which is the rule that keeps the host running pushed code rather than
-someone's working tree — worth bringing into the repository, but it is a
-separate change from this one.
+`deploy.sh` now lives here — the "separate change" the previous version of this
+section said was worth making. It pulls `origin/main` into `~/kai/app`,
+reinstalls the editable package, runs the tests, **restarts the backend**, and
+reports the new HEAD. It refuses to run against a dirty checkout, which is the
+rule that keeps the host running pushed code rather than someone's working tree.
+
+The restart is not optional. `pip install -e` updates the files on disk, but the
+long-running backend keeps the old modules in memory until it is restarted, so
+without it a code deploy prints "deployed" for code that is not yet live — which
+is exactly how a `node-present` fix looked deployed on 2026-09-24 while the
+backend still ran the old check. It restarts only when the service is already
+running (a deploy should not start a service that was deliberately stopped) and
+waits for it to come back, because the unit cannot bind until `tailscale0` has
+an address.
+
+Install it to the host with `cp deploy/deploy.sh ~/kai/deploy.sh` — it runs from
+`~/kai/`, one level above this checkout.
