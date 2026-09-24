@@ -206,10 +206,12 @@ Character Integration* — is the current plan and succeeds
 [`specs/phase-4.md`](specs/phase-4.md). Its first rule: **do not build Module
 38.** Thirty-eight modules (0-37) exist; the work is making them one character.
 
-**Hardware verification has been run — 2026-09-23.** Phase A passes 8/8; the
-`unit` row needed a fix first, because it asked the *system* manager about a
-*user* unit and so failed against a backend answering in 0.03 s. Phase B is
-half-settled — see below. On Venus:
+**Hardware verification is done — 2026-09-23.** Phase A passes 8/8, and Phase B's
+acceptance pair **both hold**, which is the result the audit insists on: one
+without the other is the wrong answer. The `unit` row needed fixing first, because
+it asked the *system* manager about a *user* unit and so reported FAIL against a
+backend answering in 0.03 s. **Next is Phase C** — pull the satellite's power
+mid-chat and bring it back. On Venus:
 
 ```bash
 ./deploy/daily-life.py verify     # Phase A: is this a working Kai at all?
@@ -249,15 +251,41 @@ so **no promoted trait was lost**; the backup is
   The voice varies between turns, though: the same `"morning"` gave
   *"Morning. Sleep well?"* once and *"Good morning. How can I assist you today?"*
   another time. That is the model, not the profile.
-- **B2 passes. B1 still skips, and the reason is structural, not a fault.**
-  `context.py`'s `CONDITION_PREAMBLE` — *"Something is currently wrong with
-  you… Use read_own_condition for the fuller picture"* — is inserted **only when
-  a check is actually failing**. With zero failing checks there is no block, so
-  nothing points the model at the tool and there is nothing to report:
-  `tools: none` and *"nothing is wrong"* are both correct. Measured 0/7 tool
-  calls across two profiles, **including the old stub**, which is what rules the
-  persona out as a cause. **B1 can only be proven by inducing a failing check**
-  and asking while it is failing; until then it is unproven rather than passed.
+- **B1 and B2 both pass — and B1 cannot be tested at all while everything is
+  green.** `context.py`'s `CONDITION_PREAMBLE` — *"Something is currently wrong
+  with you… Use read_own_condition for the fuller picture"* — is inserted **only
+  when a check is actually failing**. With nothing failing there is no block,
+  nothing points the model at the tool, and there is nothing to report, so B1
+  correctly `[ skip ]`s and `tools: none` is right rather than a regression.
+  Measured 0/7 tool calls across two profiles **including the old default stub**,
+  which is what ruled the persona out as the cause.
+
+  **To make it testable, move a threshold instead of breaking a subsystem:**
+
+  ```
+  KAI_SELF_CHECK_MIN_TOKENS_PER_SECOND=10000    # this host serves ~70 tok/s
+  ```
+
+  Restart `kai-backend`, take two turns (`CONSECUTIVE_BELOW_FLOOR = 2`, and rates
+  go stale after `STALE_AFTER_MINUTES = 90`), then `POST
+  /observability/checks/run` — *"Evaluate now"*, so the 30-minute timer is not in
+  the way. `brain-answers-quickly` then fails honestly and `/health` goes
+  `degraded`. Revert the line and restart. Every other check would have meant
+  damaging something real — the backups, the memory database, the
+  WRITE-confirmation invariant — which is the whole reason to raise the bar
+  rather than break the machine.
+
+  Asked while it was failing, Kai said *"I've noticed that my
+  brain-answers-quickly function is failing, which might be affecting my
+  performance"* → `[ ok ] named brain-answers-quickly`, with B2 still answering
+  its own question. Two things to improve rather than celebrate: it called a
+  check a "function", and it did not say **how long** it had been failing, which
+  the pass criteria asks for.
+
+  **This also settles how the condition reaches the model.** B1 passed with
+  `tools: none` — the context block carried the failure, not the tool.
+  `read_own_condition` is the fuller-picture path, not the only one, so its
+  absence from a turn is never on its own evidence of anything.
 - **Unchanged from the plan:** no new module, layer, dataclass or emotion; the
   controller stays persona-agnostic. TTS voice parameters remain impossible —
   `SpeechConfig` is STT only. The smaller face amplitudes in `backend/_face.py`
