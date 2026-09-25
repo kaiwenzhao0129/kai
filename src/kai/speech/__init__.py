@@ -15,6 +15,7 @@ Specification: `specs/04-speech.md`
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -127,6 +128,16 @@ class WhisperTranscriber:
         return self._device
 
     def _build(self, device: str):
+        # faster-whisper asks the HuggingFace API for a newer revision on every
+        # load, even for a model already in the cache. On a flaky or restricted
+        # network that TCP connect hangs rather than fails, and because the load
+        # runs on the request path it froze the whole backend - health included -
+        # on the first voice call (traced 2026-09-25). The models are provisioned
+        # ahead of time here, so load from the cache and do not phone home.
+        # `setdefault`, so a host that must fetch a model first can still opt in
+        # with HF_HUB_OFFLINE=0 in the environment.
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
         from faster_whisper import WhisperModel
 
         compute = self._config.compute_type
