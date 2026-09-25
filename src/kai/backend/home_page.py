@@ -383,8 +383,20 @@ say.addEventListener("keydown", (event) => {
 // this page on :8443. The clip goes to `/chat/voice`, which transcribes and
 // answers in one trip (Module 27): `heard` becomes the person's line, `text`
 // Kai's. No audio comes back - the speaker belongs to the device.
+//
+// The first cut of this shipped and never once reached the server: it recorded
+// only until a *second* tap, so a person who tapped, spoke and waited for an
+// answer - the obvious thing - recorded forever and sent nothing (traced
+// 2026-09-25: mic permission granted, zero POST /chat/voice). Two changes fix
+// that for good. One, it auto-stops after a breath of silence, so you tap once
+// and talk; a second tap still sends immediately, and a hard cap means it can
+// never run away. Two, it decodes the recording to 16 kHz mono WAV in the
+// browser before sending, so the server never has to guess a container/codec
+// (Safari records mp4, Chrome webm/opus) - a WAV whisper always reads, and a
+// tenth the bytes over the dorm wifi.
 const mic = document.getElementById("mic");
-let recorder = null, chunks = [], recording = false;
+let recorder = null, chunks = [], recording = false, mediaStream = null;
+let vadCtx = null, vadRAF = null, hardCap = null, heardSpeech = false;
 
 // Over plain HTTP `navigator.mediaDevices` is undefined; hide the button rather
 // than offer one that cannot work.
@@ -392,35 +404,162 @@ if (!navigator.mediaDevices || !window.MediaRecorder) {
   mic.style.display = "none";
 }
 
+// Record in whatever this browser actually supports; let it choose if none of
+// these are offered rather than throwing from the constructor.
+function pickMime() {
+  const want = ["audio/webm;codecs=opus", "audio/webm",
+                "audio/ogg;codecs=opus", "audio/mp4", "audio/aac"];
+  const supported = window.MediaRecorder.isTypeSupported;
+  for (const t of want) {
+    if (supported && supported(t)) return t;
+  }
+  return "";
+}
+
 async function startRecording() {
-  let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
   } catch (err) {
     bubble("kai", "I can't reach a microphone - allow mic access and try again.");
     return;
   }
-  chunks = [];
-  recorder = new MediaRecorder(stream);
-  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  recorder.onstop = async () => {
-    stream.getTracks().forEach((track) => track.stop());
-    await sendVoice(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
-  };
-  recorder.start();
+  chunks = []; heardSpeech = false;
+  const mime = pickMime();
+  try {
+    recorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime })
+                    : new MediaRecorder(mediaStream);
+  } catch (err) {
+    teardownStream();
+    bubble("kai", "This browser can't record audio (" + (err.message || err) + ").");
+    return;
+  }
+  recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = onRecorderStop;
+  recorder.start(200);            // flush every 200ms so a short clip is never lost
   recording = true;
   mic.classList.add("recording");
   mic.title = "Stop and send";
+  startVAD();                     // auto-stop after a pause
+  hardCap = setTimeout(stopRecording, 30000);  // never record forever
+}
+
+function teardownStream() {
+  if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
+  mediaStream = null;
+  stopVAD();
+  clearTimeout(hardCap); hardCap = null;
 }
 
 function stopRecording() {
-  if (recorder && recording) recorder.stop();
+  if (recorder && recording && recorder.state !== "inactive") {
+    try { recorder.stop(); } catch (_) { /* already stopping */ }
+  }
   recording = false;
   mic.classList.remove("recording");
   mic.title = "Talk to Kai";
+  stopVAD();
+  clearTimeout(hardCap); hardCap = null;
 }
 
-async function sendVoice(blob) {
+// Voice-activity auto-stop: watch the mic's own level and end the take once we
+// have heard speech and then a clear pause. A pure nicety layered over the tap -
+// if the AudioContext is blocked or silent, the hard cap and a second tap still
+// send - so it never becomes the thing that breaks recording.
+function startVAD() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    vadCtx = new AC();
+    const src = vadCtx.createMediaStreamSource(mediaStream);
+    const an = vadCtx.createAnalyser();
+    an.fftSize = 1024;
+    src.connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    const SPEAK = 0.012, SILENCE_MS = 1100, MIN_MS = 400;
+    let silentFor = 0, elapsed = 0, last = performance.now();
+    const tick = () => {
+      if (!recording) return;
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const v = (buf[i] - 128) / 128; sum += v * v;
+      }
+      const rms = Math.sqrt(sum / buf.length);
+      const now = performance.now(), d = now - last; last = now; elapsed += d;
+      if (rms > SPEAK) { heardSpeech = true; silentFor = 0; }
+      else if (heardSpeech) { silentFor += d; }
+      if (heardSpeech && silentFor > SILENCE_MS && elapsed > MIN_MS) {
+        stopRecording(); return;
+      }
+      vadRAF = requestAnimationFrame(tick);
+    };
+    vadRAF = requestAnimationFrame(tick);
+  } catch (_) { /* no VAD; tap-to-send and the hard cap still work */ }
+}
+
+function stopVAD() {
+  if (vadRAF) cancelAnimationFrame(vadRAF);
+  vadRAF = null;
+  if (vadCtx) { vadCtx.close().catch(() => {}); vadCtx = null; }
+}
+
+async function onRecorderStop() {
+  teardownStream();
+  const mime = (recorder && recorder.mimeType) || "audio/webm";
+  const blob = new Blob(chunks, { type: mime });
+  if (!blob.size) return;         // nothing captured - stay silent, do not send
+  let payload = blob, type = blob.type || "audio/webm";
+  try { payload = await toWav16k(blob); type = "audio/wav"; }
+  catch (_) { /* decode failed; send the raw clip and let the server try */ }
+  await sendVoice(payload, type);
+}
+
+// Decode whatever the recorder produced and re-encode it as 16 kHz mono 16-bit
+// PCM WAV - the format faster-whisper reads with no container guesswork.
+async function toWav16k(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+  ctx.close().catch(() => {});
+  const chan = decoded.numberOfChannels, len = decoded.length;
+  const mono = new Float32Array(len);
+  for (let c = 0; c < chan; c++) {
+    const d = decoded.getChannelData(c);
+    for (let i = 0; i < len; i++) mono[i] += d[i] / chan;
+  }
+  const outRate = 16000, inRate = decoded.sampleRate;
+  const outLen = Math.round(len * outRate / inRate);
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {           // linear resample, plenty for speech
+    const t = i * inRate / outRate;
+    const i0 = Math.floor(t), i1 = Math.min(i0 + 1, len - 1), f = t - i0;
+    out[i] = mono[i0] * (1 - f) + mono[i1] * f;
+  }
+  return encodeWav(out, outRate);
+}
+
+function encodeWav(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buf);
+  const wr = (o, s) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i));
+  };
+  wr(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); wr(8, "WAVE");
+  wr(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true); view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  wr(36, "data"); view.setUint32(40, samples.length * 2, true);
+  let o = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2;
+  }
+  return new Blob([view], { type: "audio/wav" });
+}
+
+async function sendVoice(blob, type) {
   const heard = bubble("you", "");
   heard.innerHTML =
     '<span class="dots"><span></span><span></span><span></span></span>';
@@ -429,8 +568,11 @@ async function sendVoice(blob) {
     '<span class="dots"><span></span><span></span><span></span></span>';
   send.disabled = true; mic.disabled = true;
   try {
+    const ext = type === "audio/wav" ? "wav"
+              : type.includes("mp4") ? "mp4"
+              : type.includes("ogg") ? "ogg" : "webm";
     const form = new FormData();
-    form.append("audio", blob, "voice.webm");
+    form.append("audio", blob, "voice." + ext);
     form.append("conversation_id", await conversationId());
     form.append("use_tools", document.getElementById("tools").checked);
     const res = await fetch("/chat/voice", { method: "POST", body: form });
