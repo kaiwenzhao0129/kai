@@ -9,8 +9,6 @@ credential beside the message box.
 
 from __future__ import annotations
 
-from kai.backend._face import FACE_JS, FACE_SVG
-from kai.backend.companion_page import PAGE as COMPANION
 from kai.backend.device import EMOTIONS
 from kai.backend.home_page import PAGE, render
 
@@ -21,15 +19,17 @@ def test_the_page_is_served(client):
     assert "text/html" in response.headers["content-type"]
 
 
-def test_there_is_one_face_not_two():
-    """Both surfaces embed the same constants.
-
-    A second copy would drift, and a companion whose two renderings disagree is
-    the box of parts `device.py` exists to prevent.
+def test_the_face_is_the_3d_avatar():
+    """The face on `/` is the 3D avatar served from /avatar, booted as an ES
+    module. There is deliberately no 2D face here anymore - the /companion page
+    keeps the 2D face; this surface is the character on the left, chat on the
+    right. A regressed import map or module path would silently blank the face.
     """
-    assert FACE_SVG in PAGE
-    assert FACE_SVG in COMPANION
-    assert FACE_JS in PAGE
+    assert 'type="importmap"' in PAGE
+    assert "/avatar/kai-avatar.js" in PAGE
+    assert 'id="avatar3d"' in PAGE
+    # The 2D face is gone from this surface on purpose.
+    assert 'id="face2d"' not in PAGE
 
 
 def test_every_mood_lights_the_room():
