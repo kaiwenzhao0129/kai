@@ -204,3 +204,22 @@ def test_transcribe_still_returns_only_a_transcript(voice, heard):
     body = response.json()
     assert body["text"] == heard.text
     assert "route" not in body
+
+
+def test_silence_is_answered_calmly_not_with_a_422(voice, heard):
+    """Whisper returns an empty string for silence, a cough, or speech it could
+    not make out. `ChatRequest` rejects an empty prompt - rightly, everywhere
+    else - so without a guard a person who clicks the microphone and says
+    nothing gets a 422 surfaced as a failed request. They should get a calm
+    reply and see that nothing was heard.
+
+    Found by pushing a silent clip through the live endpoint after voice
+    reached the browser: 26 s of real faster-whisper, then a 422."""
+    heard.text = ""  # the app transcribes through this same object
+    response = _say(voice)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["heard"]["text"] == ""
+    assert "catch" in body["text"].lower()
+    assert body["model"] == ""  # no model was consulted for an empty turn

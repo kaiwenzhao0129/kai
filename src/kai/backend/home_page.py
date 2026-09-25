@@ -437,7 +437,7 @@ async function sendVoice(blob) {
     if (res.status === 501) throw new Error("no-speech");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
-    heard.textContent = data.heard || "(couldn't make that out)";
+    heard.textContent = (data.heard && data.heard.text) || "(couldn't make that out)";
     if (data.text) { answer.textContent = data.text; }
     else { answer.remove(); }
   } catch (err) {
