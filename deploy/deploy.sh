@@ -47,6 +47,37 @@ if systemctl --user is-active --quiet kai-backend.service; then
         echo "    WARNING: backend did not come back active - check" \
              "'journalctl --user -u kai-backend'" >&2
     fi
+
+    # Warm the model so the first real message is not a cold reload. A restart
+    # drops qwen3:14b from the 3080, and reloading it costs ~10s on the request
+    # path - which lands on whoever sends the first message, i.e. exactly the
+    # person testing the deploy, who then reports "still laggy". One throwaway
+    # turn loads the chat model at the backend's own context size and warms the
+    # recall embedder up front. Best effort: a warm-up that fails or times out
+    # must never fail the deploy, and it records nothing (no conversation_id).
+    if [ "${state}" = "active" ]; then
+        echo "==> warming the model"
+        base="http://100.68.170.10:8765"
+        for _ in $(seq 1 30); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${base}/health" || true)
+            [ "${code}" = "200" ] && break
+            sleep 1
+        done
+        token=$(grep -E '^KAI_AUTH_TOKEN=' .env | cut -d= -f2- || true)
+        if [ -n "${token}" ]; then
+            if curl -sS --max-time 90 -o /dev/null \
+                -H "Authorization: Bearer ${token}" \
+                -H "Content-Type: application/json" \
+                -d '{"prompt":"warm up","history":[],"use_tools":false,"recall":true}' \
+                "${base}/chat"; then
+                echo "    model warm"
+            else
+                echo "    warm-up skipped (non-fatal)"
+            fi
+        else
+            echo "    no token in .env; skipping warm-up"
+        fi
+    fi
 else
     echo "    kai-backend is not running; left as-is (start it yourself if intended)"
 fi
