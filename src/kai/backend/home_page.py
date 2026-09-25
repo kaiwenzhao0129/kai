@@ -118,9 +118,21 @@ body::after {
   display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: .3rem; padding: 1.6rem 1.2rem; min-height: 0;
 }
-#stage { width: min(78%, 330px); }
-#stage svg { width: 100%; height: auto; display: block;
+/* The face is either the 2D SVG or the 3D avatar, stacked in the same box and
+   crossfaded: the SVG shows instantly and always works; the 3D avatar loads
+   behind it and, once its model is ready, fades in over the top. If WebGL or the
+   model fails, the SVG simply stays. */
+#stage { position: relative; width: min(94%, 380px); height: min(52vh, 500px); }
+#face2d, #avatar3d {
+  position: absolute; inset: 0; display: flex;
+  align-items: center; justify-content: center; transition: opacity .7s ease;
+}
+#face2d svg { width: min(82%, 300px); height: auto; display: block;
   filter: drop-shadow(0 22px 34px hsl(var(--mood) / .30)); }
+#avatar3d { opacity: 0; }
+#avatar3d canvas { width: 100% !important; height: 100% !important; display: block; }
+#stage.three #face2d { opacity: 0; pointer-events: none; }
+#stage.three #avatar3d { opacity: 1; }
 .name {
   font-family: "IBM Plex Serif", Georgia, serif; font-size: 1.45rem;
   letter-spacing: -.01em; margin-top: .6rem;
@@ -221,7 +233,7 @@ body::after {
 @media (max-width: 860px) {
   body { overflow: auto; }
   .shell { grid-template-columns: 1fr; height: auto; }
-  #stage { width: min(58%, 210px); }
+  #stage { width: min(70%, 260px); height: 42vh; }
   .talk { height: 74vh; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -232,7 +244,10 @@ body::after {
 _BODY: Final[str] = """
 <div class="shell">
   <section class="glass stage">
-    <div id="stage">FACE</div>
+    <div id="stage">
+      <div id="face2d">FACE</div>
+      <div id="avatar3d" aria-hidden="true"></div>
+    </div>
     <div class="name">Kai</div>
     <div class="mood" id="mood">connecting</div>
     <div class="tiles">
@@ -242,9 +257,10 @@ _BODY: Final[str] = """
       <span class="tile" id="t-model">model <b>-</b></span>
     </div>
     <div class="links">
+      <a href="#" id="facetoggle" title="2D face or 3D avatar">2D / 3D</a>
       <a href="/console">console</a>
       <a href="/diary">diary</a>
-      <a href="/companion">face only</a>
+      <a href="/avatar/">avatar</a>
     </div>
   </section>
 
@@ -660,17 +676,81 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
 say.focus();
 """
 
+# The 3D avatar is an ES module served from /avatar (Module 35), and it pulls
+# Three.js + three-vrm from a CDN via this import map. Pinned to the same versions
+# as /avatar/index.html so the two surfaces resolve the identical files.
+_THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+_ADDONS_URL = "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+_VRM_URL = "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.4.0/lib/three-vrm.module.js"
+_IMPORTMAP: Final[str] = f"""
+<script type="importmap">
+{{
+  "imports": {{
+    "three": "{_THREE_URL}",
+    "three/addons/": "{_ADDONS_URL}",
+    "@pixiv/three-vrm": "{_VRM_URL}"
+  }}
+}}
+</script>
+"""
+
+# Progressive enhancement to 3D. The 2D face renders instantly and is the
+# fallback; this boots the avatar behind it and crossfades in once the model is
+# ready (see `#stage.three`). The avatar takes the same `/device/stream` feed, so
+# it reacts to the real Kai. A per-browser choice keeps a weak device on 2D.
+_AVATAR_JS: Final[str] = """
+import { boot } from "/avatar/kai-avatar.js";
+
+const stage = document.getElementById("stage");
+const host = document.getElementById("avatar3d");
+
+let want3d = true;
+try { want3d = (localStorage.getItem("kai-face") || "3d") !== "2d"; } catch (_) {}
+
+// The toggle flips the stored choice and reloads - simpler and safer than tearing
+// a live WebGL context down mid-session.
+const toggle = document.getElementById("facetoggle");
+if (toggle) {
+  toggle.textContent = want3d ? "use 2D" : "use 3D";
+  toggle.addEventListener("click", (e) => {
+    e.preventDefault();
+    try { localStorage.setItem("kai-face", want3d ? "2d" : "3d"); } catch (_) {}
+    location.reload();
+  });
+}
+
+if (want3d && window.WebGLRenderingContext) {
+  boot({
+    container: host,
+    feed: true,
+    onError: () => stage.classList.remove("three"),
+  })
+    .then((avatar) => {
+      if (avatar && avatar.vrm) stage.classList.add("three");
+    })
+    .catch(() => stage.classList.remove("three"));
+}
+"""
+
 PAGE: Final[str] = (
     '<!doctype html>\n<html lang="en">\n<head>\n'
     '<meta charset="utf-8">\n'
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-    "<title>Kai</title>\n<style>" + _STYLE + FACE_CSS + "</style>\n</head>\n"
+    "<title>Kai</title>\n"
+    + _IMPORTMAP
+    + "<style>"
+    + _STYLE
+    + FACE_CSS
+    + "</style>\n</head>\n"
     '<body data-activity="idle" data-emotion="neutral" data-live="no"'
     ' data-blink="no">\n'
     + _BODY.replace("FACE", FACE_SVG)
     + "<script>\n"
     + _JS
     + FACE_JS
+    + "\n</script>\n"
+    + '<script type="module">\n'
+    + _AVATAR_JS
     + "\n</script>\n</body>\n</html>\n"
 )
 
