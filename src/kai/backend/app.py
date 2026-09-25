@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from kai import __version__
 from kai.backend import nightly
@@ -137,6 +140,36 @@ def _start_up(brain: Brain, memory: Memory) -> None:
         memory.index()
 
     threading.Thread(target=run, name="kai-startup", daemon=True).start()
+
+
+def _mount_avatar(app: FastAPI) -> None:
+    """Serve the 3D companion (Module 35) and its models under ``/avatar``.
+
+    The whole reason this is here rather than on a standalone static server is
+    origin: the avatar's live ``/device/stream`` feed and the browser microphone
+    both need the same secure origin the backend already has, and a separate
+    server has neither. Served from Kai, the face finally reacts to the real Kai.
+
+    Two mounts, two homes. The JS/HTML are source and ship in the repo, next to
+    this file. The VRM models are large binaries that do not belong in git; they
+    live under ``KAI_AVATAR_DIR`` (default ``~/kai/avatar``) and are mounted
+    separately. The models mount is registered first so ``/avatar/avatars/...``
+    resolves there rather than to the (model-less) package directory.
+
+    Best effort by design: a missing directory skips its mount instead of
+    failing startup. A host with no models still serves the page, and the
+    wardrobe shows its own "model not found" rather than taking the backend down.
+    """
+    models = (
+        Path(os.environ.get("KAI_AVATAR_DIR", "~/kai/avatar")).expanduser() / "avatars"
+    )
+    if models.is_dir():
+        app.mount(
+            "/avatar/avatars", StaticFiles(directory=models), name="avatar-models"
+        )
+    package = Path(__file__).parent / "avatar"
+    if package.is_dir():
+        app.mount("/avatar", StaticFiles(directory=package, html=True), name="avatar")
 
 
 def create_app(
@@ -454,4 +487,8 @@ def create_app(
     app.include_router(device_routes.router)
     app.include_router(console_routes.router)
     app.include_router(pending.router)
+    # After the routers, so no static file can shadow an endpoint. The mounts are
+    # guarded by auth like everything else - see auth.py, which lets the cookie
+    # read /avatar/ on the same footing as /companion.
+    _mount_avatar(app)
     return app
