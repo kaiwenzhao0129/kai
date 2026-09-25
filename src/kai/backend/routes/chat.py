@@ -483,6 +483,24 @@ async def chat_voice(
     # afterwards is thinking, and `_answer` sets that.
     transcript = interface.hear(data, language)
 
+    if not transcript.text.strip():
+        # Whisper heard nothing it could turn into words - silence, a cough, a
+        # room tone. `ChatRequest` rejects an empty prompt, rightly, because an
+        # empty turn is a bug everywhere else; but here it is a person who
+        # clicked the microphone and said nothing, or was not made out. Answer
+        # that calmly and consult no model, rather than surfacing a 422.
+        return ChatResponse(
+            text="I didn't catch that - say it again?",
+            model="",
+            provider="",
+            conversation_id=conversation_id,
+            heard={
+                "text": transcript.text,
+                "language": transcript.language,
+                "duration_s": transcript.duration_s,
+            },
+        )
+
     response = _answer(
         ChatRequest(
             prompt=transcript.text,
