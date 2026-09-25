@@ -9,7 +9,7 @@
 // VRM 0.x into avatars/manuka/, then add a variant line below.
 
 export const KAI_CATALOG = {
-  basePath: "./",
+  basePath: "/avatar/",
   defaultCharacter: "manuka",
 
   characters: {
