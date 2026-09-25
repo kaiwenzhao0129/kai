@@ -731,7 +731,7 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
       warned = false;
       onConn(true);
     };
-    es.onmessage = (ev) => {
+    const onFrame = (ev) => {
       try {
         const frame = JSON.parse(ev.data);
         // The same stream can carry wardrobe commands, e.g.
@@ -749,6 +749,15 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
         console.warn("[kai-avatar] bad frame", e);
       }
     };
+    // device.py emits NAMED events (`event: state`), and EventSource delivers a
+    // named event only to a matching addEventListener - never to `onmessage`,
+    // which fires for unnamed/`message` frames alone. Listening for `state` is
+    // what actually wires the avatar to Kai; without it the feed connected and
+    // nothing ever moved. `onmessage` stays for any default-typed frame (e.g. a
+    // wardrobe command pushed down the same stream). Heartbeats are `event:
+    // heartbeat` and are ignored by not being listened for.
+    es.addEventListener("state", onFrame);
+    es.onmessage = onFrame;
     es.onerror = () => {
       onConn(false);
       es.close();
