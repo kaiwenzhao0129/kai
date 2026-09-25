@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import mimetypes
 import os
+import stat
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -11,7 +13,8 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import Response
+from starlette.datastructures import Headers
+from starlette.responses import FileResponse, Response
 
 from kai import __version__
 from kai.backend import nightly
@@ -144,25 +147,53 @@ def _start_up(brain: Brain, memory: Memory) -> None:
     threading.Thread(target=run, name="kai-startup", daemon=True).start()
 
 
-class _CachedStaticFiles(StaticFiles):
-    """StaticFiles that stamps a ``Cache-Control`` max-age on what it serves.
+class _AvatarStaticFiles(StaticFiles):
+    """StaticFiles for the VRM models: pre-compressed transport + a long max-age.
 
-    For the VRM models only. A character model is tens to a couple hundred MB and
-    changes rarely, so the win that matters for load time is not re-downloading it
-    every visit: a week's max-age turns the second and later loads (a returning
-    phone, the kiosk after a browser restart) into a cache hit rather than even a
-    revalidation round trip. The JS/HTML are served by a plain StaticFiles instead,
-    so a deploy shows up immediately rather than being pinned for a week. When a
-    model is replaced its URL should change (a new filename in the catalog) so the
-    cache does not serve the old bytes.
+    Two load-time wins, both lossless and both leaving the model file untouched -
+    which matters because the VRM extensions cannot survive a generic mesh
+    optimizer (verified: gltf-transform drops `VRM`). So instead of rewriting the
+    model:
+
+    * **Pre-compressed transport.** A VRM this size is mostly facial morph-target
+      deltas, which are largely zero and so compress ~4x with plain gzip (Manuka:
+      165 MB -> 38 MB). If a sibling ``<file>.gz`` exists and the client accepts
+      gzip, serve those bytes with ``Content-Encoding: gzip``; the browser inflates
+      them back to the exact original the loader expects. Generate the ``.gz`` with
+      ``gzip -9 -k`` next to each model (deploy/README); without it, the raw file
+      is served, so this is a pure speed-up with no correctness dependency.
+    * **A week's max-age**, so a returning device (a phone, the kiosk after a
+      browser restart) takes the model from cache rather than re-fetching it. The
+      JS/HTML use a plain StaticFiles so a deploy is never pinned. Replace a model
+      under a new filename in the catalog so a stale cache never serves old bytes.
+
+    Range requests bypass the pre-compressed path (a ranged read of a whole-file
+    gzip would be wrong); the loader fetches the whole file, so this does not bite.
     """
 
     def __init__(self, *, directory: str | os.PathLike[str], max_age: int) -> None:
         self.max_age = max_age
         super().__init__(directory=directory)
 
-    def file_response(self, *args: Any, **kwargs: Any) -> Response:
-        response = super().file_response(*args, **kwargs)
+    async def get_response(self, path: str, scope: Any) -> Response:
+        headers = Headers(scope=scope)
+        method = scope.get("method", "GET")
+        wants_gzip = "gzip" in headers.get("accept-encoding", "")
+        ranged = "range" in headers
+        # GET only: HEAD falls through to super() so it does not send a body, and a
+        # ranged read is served raw (a range into a whole-file gzip is meaningless).
+        if wants_gzip and not ranged and method == "GET":
+            full, stat_result = self.lookup_path(path + ".gz")
+            if stat_result is not None and stat.S_ISREG(stat_result.st_mode):
+                media_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+                response: Response = FileResponse(
+                    full, stat_result=stat_result, media_type=media_type
+                )
+                response.headers["Content-Encoding"] = "gzip"
+                response.headers["Vary"] = "Accept-Encoding"
+                response.headers["Cache-Control"] = f"public, max-age={self.max_age}"
+                return response
+        response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = f"public, max-age={self.max_age}"
         return response
 
@@ -189,11 +220,11 @@ def _mount_avatar(app: FastAPI) -> None:
         Path(os.environ.get("KAI_AVATAR_DIR", "~/kai/avatar")).expanduser() / "avatars"
     )
     if models.is_dir():
-        # A week, so a returning device serves the model from cache rather than
-        # re-fetching a large file it already has.
+        # Pre-compressed transport + a week's max-age, so a large model is sent
+        # small and only once per device. See _AvatarStaticFiles.
         app.mount(
             "/avatar/avatars",
-            _CachedStaticFiles(directory=models, max_age=7 * 24 * 60 * 60),
+            _AvatarStaticFiles(directory=models, max_age=7 * 24 * 60 * 60),
             name="avatar-models",
         )
     package = Path(__file__).parent / "avatar"
