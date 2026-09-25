@@ -106,6 +106,17 @@ def test_the_cookie_still_cannot_say_anything(secured) -> None:
     assert response.status_code == 401
 
 
+def test_the_cookie_may_speak_by_voice(secured) -> None:
+    """Voice joined the talking allowlist (`COOKIE_POSTS`). The browser reaches
+    the microphone only over HTTPS and only with the cookie, so a 401 here would
+    put voice behind the token the page deliberately does not carry. An empty
+    post is 422, not 401 - it passed auth and failed validation, which is the
+    proof that auth let it through."""
+    response = with_cookie(secured).post("/chat/voice")
+    assert response.status_code != 401, response.status_code
+    assert response.status_code == 422
+
+
 def test_the_page_carries_no_conversation(secured) -> None:
     """The whole argument for letting the cookie near a chat page.
 

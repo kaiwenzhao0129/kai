@@ -197,6 +197,20 @@ body::after {
   font-weight: 500; transition: background 1.2s ease, opacity .2s ease;
 }
 #send:disabled { opacity: .45; cursor: default; }
+#mic {
+  border: none; border-radius: 14px; padding: .62rem .72rem; cursor: pointer;
+  background: rgba(127,127,127,.12); color: var(--ink);
+  display: grid; place-items: center; transition: background .2s ease;
+}
+#mic:hover { background: rgba(127,127,127,.2); }
+#mic svg { width: 1.05rem; height: 1.05rem; display: block; }
+#mic:disabled { opacity: .45; cursor: default; }
+#mic.recording { background: hsl(var(--mood) / .92); color: #fff; }
+#mic.recording { animation: micpulse 1.3s ease-in-out infinite; }
+@keyframes micpulse {
+  0%, 100% { box-shadow: 0 0 0 0 hsl(var(--mood) / .5); }
+  50% { box-shadow: 0 0 0 .4rem hsl(var(--mood) / 0); }
+}
 .lets {
   display: flex; align-items: center; gap: .3rem; padding: 0 .85rem .6rem;
   font-size: .76rem; color: var(--muted);
@@ -239,6 +253,15 @@ _BODY: Final[str] = """
     <form class="compose" id="compose">
       <textarea id="say" rows="1" placeholder="Talk to Kai&#8230;"
                 autocomplete="off"></textarea>
+      <button id="mic" type="button" title="Talk to Kai"
+              aria-label="Record a voice message">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true">
+          <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+          <path d="M19 10a7 7 0 0 1-14 0"/>
+          <line x1="12" y1="17" x2="12" y2="21"/></svg>
+      </button>
       <button id="send" type="submit">Send</button>
     </form>
     <label class="lets">
@@ -354,6 +377,82 @@ say.addEventListener("keydown", (event) => {
     document.getElementById("compose").requestSubmit();
   }
 });
+
+
+// Voice. `getUserMedia` needs a secure context, which `tailscale serve` gives
+// this page on :8443. The clip goes to `/chat/voice`, which transcribes and
+// answers in one trip (Module 27): `heard` becomes the person's line, `text`
+// Kai's. No audio comes back - the speaker belongs to the device.
+const mic = document.getElementById("mic");
+let recorder = null, chunks = [], recording = false;
+
+// Over plain HTTP `navigator.mediaDevices` is undefined; hide the button rather
+// than offer one that cannot work.
+if (!navigator.mediaDevices || !window.MediaRecorder) {
+  mic.style.display = "none";
+}
+
+async function startRecording() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    bubble("kai", "I can't reach a microphone - allow mic access and try again.");
+    return;
+  }
+  chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  recorder.onstop = async () => {
+    stream.getTracks().forEach((track) => track.stop());
+    await sendVoice(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+  };
+  recorder.start();
+  recording = true;
+  mic.classList.add("recording");
+  mic.title = "Stop and send";
+}
+
+function stopRecording() {
+  if (recorder && recording) recorder.stop();
+  recording = false;
+  mic.classList.remove("recording");
+  mic.title = "Talk to Kai";
+}
+
+async function sendVoice(blob) {
+  const heard = bubble("you", "");
+  heard.innerHTML =
+    '<span class="dots"><span></span><span></span><span></span></span>';
+  const answer = bubble("kai", "");
+  answer.innerHTML =
+    '<span class="dots"><span></span><span></span><span></span></span>';
+  send.disabled = true; mic.disabled = true;
+  try {
+    const form = new FormData();
+    form.append("audio", blob, "voice.webm");
+    form.append("conversation_id", await conversationId());
+    form.append("use_tools", document.getElementById("tools").checked);
+    const res = await fetch("/chat/voice", { method: "POST", body: form });
+    if (res.status === 501) throw new Error("no-speech");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    heard.textContent = data.heard || "(couldn't make that out)";
+    if (data.text) { answer.textContent = data.text; }
+    else { answer.remove(); }
+  } catch (err) {
+    answer.remove();
+    heard.textContent = err.message === "no-speech"
+      ? "Voice isn't set up on this machine."
+      : "Something went wrong with that recording.";
+    heard.className = "msg kai";
+  } finally {
+    send.disabled = false; mic.disabled = false;
+  }
+}
+
+mic.addEventListener("click", () => (recording ? stopRecording() : startRecording()));
+
 
 document.getElementById("compose").addEventListener("submit", async (event) => {
   event.preventDefault();

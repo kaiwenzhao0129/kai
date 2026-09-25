@@ -120,6 +120,7 @@ def test_every_other_endpoint_is_protected(secured) -> None:
         ("get", "/memory/recall"),
         ("post", "/memory/conversations"),
         ("post", "/chat/stream"),
+        ("post", "/chat/voice"),
     ]:
         call = getattr(secured, method)
         response = call(path) if method == "get" else call(path, json={})

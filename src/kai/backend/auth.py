@@ -121,8 +121,15 @@ it."""
 
 SAFE_METHODS = frozenset({"GET", "HEAD"})
 
-COOKIE_POSTS = frozenset({"/chat/stream", "/memory/conversations"})
-"""The one POST the cookie may make, added 2026-09-17.
+COOKIE_POSTS = frozenset({"/chat/stream", "/chat/voice", "/memory/conversations"})
+"""The POSTs the cookie may make, added 2026-09-17 and 2026-09-24.
+
+`/chat/voice` joined `/chat/stream` for the same reason and on the same
+terms: it is talking, not writing. It transcribes and answers but takes
+no action a stolen cookie could not already take through `/chat/stream`
+- a write still needs a confirmation token the cookie does not carry.
+Without it the browser microphone, finally reachable now that the page is
+served over HTTPS, would reach a 401 instead of Kai.
 
 Everything above this argues that the cookie reads and never writes, and that
 rule bought something real: a stolen cookie could see Kai and not act as Kai.
