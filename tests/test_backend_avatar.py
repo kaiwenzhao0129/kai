@@ -1,0 +1,114 @@
+"""Module 35: the 3D companion, served by Kai itself.
+
+The whole point of moving the avatar off its throwaway static server and onto the
+backend is origin: only then do its `/device/stream` feed and the browser
+microphone share the one secure origin they both need. So the tests that matter
+are that the page and its scripts actually serve, that the large model files come
+from the out-of-git asset dir rather than the package, and that the read-only
+cookie reaches all of it and still cannot write.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from fastapi.testclient import TestClient
+
+from kai.backend.app import create_app
+from kai.backend.auth import cookie_value
+from kai.brain import Brain
+
+
+def test_the_page_and_scripts_are_served(client):
+    """The source half of the mount: index.html and the ES modules beside it."""
+    page = client.get("/avatar/")
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    assert "kai-avatar.js" in page.text
+
+    js = client.get("/avatar/kai-avatar.js")
+    assert js.status_code == 200
+    assert "setKaiState" in js.text
+
+    # The wardrobe lives in a subdirectory; a broken relative import would 404.
+    wardrobe = client.get("/avatar/wardrobe/wardrobe.js")
+    assert wardrobe.status_code == 200
+    assert "class Wardrobe" in wardrobe.text
+
+    catalog = client.get("/avatar/kai-catalog.js")
+    assert catalog.status_code == 200
+    assert "KAI_CATALOG" in catalog.text
+
+
+def test_models_come_from_the_asset_dir_not_the_package(
+    monkeypatch, tmp_path, config, adapter, memory, personality, planner, diary
+):
+    """A VRM is a large binary and must never be in git. It is served from
+    KAI_AVATAR_DIR/avatars, and that mount takes precedence over the package so
+    `/avatar/avatars/...` resolves to the asset dir even though `/avatar` is also
+    mounted."""
+    (tmp_path / "avatars" / "manuka").mkdir(parents=True)
+    (tmp_path / "avatars" / "manuka" / "MANUKA.vrm").write_bytes(b"VRM-PROBE")
+    monkeypatch.setenv("KAI_AVATAR_DIR", str(tmp_path))
+
+    app = create_app(
+        config=config,
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        personality=personality,
+        planner=planner,
+        diary=diary,
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        got = client.get("/avatar/avatars/manuka/MANUKA.vrm")
+        assert got.status_code == 200
+        assert got.content == b"VRM-PROBE"
+
+
+def test_a_missing_asset_dir_does_not_break_startup(
+    monkeypatch, tmp_path, config, adapter, memory, personality, planner, diary
+):
+    """Static assets: a host with no models still serves the page. The models
+    mount is skipped rather than raising, so the backend comes up regardless."""
+    monkeypatch.setenv("KAI_AVATAR_DIR", str(tmp_path / "nowhere"))
+    app = create_app(
+        config=config,
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        personality=personality,
+        planner=planner,
+        diary=diary,
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.get("/avatar/kai-avatar.js").status_code == 200
+        assert client.get("/avatar/avatars/manuka/MANUKA.vrm").status_code == 404
+
+
+def test_a_cookie_reads_the_avatar_and_cannot_post(
+    monkeypatch, tmp_path, config, adapter, memory, personality, planner, diary
+):
+    """The face rides on the same read-only cookie as `/companion`: it loads the
+    scripts and the model, and - like everywhere else - it cannot write."""
+    (tmp_path / "avatars").mkdir(parents=True)
+    (tmp_path / "avatars" / "probe.vrm").write_bytes(b"VRM-PROBE")
+    monkeypatch.setenv("KAI_AVATAR_DIR", str(tmp_path))
+
+    secret = "a-token-for-this-test"
+    app = create_app(
+        config=replace(config, backend=replace(config.backend, auth_token=secret)),
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        personality=personality,
+        planner=planner,
+        diary=diary,
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        # No credential at all: even the presentation assets are behind the port.
+        assert client.get("/avatar/kai-avatar.js").status_code == 401
+
+        client.cookies.set("kai_diary", cookie_value(secret))
+        assert client.get("/avatar/kai-avatar.js").status_code == 200
+        assert client.get("/avatar/avatars/probe.vrm").status_code == 200
+        # The read cookie stops at reading: a POST under /avatar is not a write it
+        # is allowed to make, the same gate that stands between talking and doing.
+        assert client.post("/avatar/kai-avatar.js").status_code == 401

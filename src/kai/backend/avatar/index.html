@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kai</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg1: #10131a;
+        --bg2: #1a2030;
+        --fg: #e7ecf5;
+        --hud: rgba(18, 22, 32, 0.82);
+        --line: rgba(120, 140, 180, 0.22);
+        --accent: #6ea8ff;
+        --ok: #58d19b;
+        --bad: #e0685f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: radial-gradient(120% 120% at 50% 15%, var(--bg2), var(--bg1) 70%);
+        font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        color: var(--fg);
+      }
+      /* The renderer canvas fills this. */
+      #stage {
+        position: fixed;
+        inset: 0;
+      }
+      #stage canvas {
+        display: block;
+      }
+
+      /* --- boot / error banner --- */
+      #banner {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        padding: 10px 14px;
+        text-align: center;
+        background: var(--hud);
+        border-bottom: 1px solid var(--line);
+        backdrop-filter: blur(6px);
+        transition: opacity 0.4s;
+      }
+      #banner.gone {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #banner b {
+        color: var(--accent);
+      }
+      #banner code {
+        color: var(--fg);
+        background: rgba(255, 255, 255, 0.06);
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      #banner.error {
+        border-bottom-color: var(--bad);
+      }
+
+      /* --- debug HUD (press 'd') --- */
+      #hud {
+        position: fixed;
+        left: 16px;
+        bottom: 16px;
+        width: 300px;
+        max-height: 78vh;
+        overflow: auto;
+        padding: 14px;
+        background: var(--hud);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        backdrop-filter: blur(8px);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+      }
+      #hud.hidden {
+        display: none;
+      }
+      #hud h1 {
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #9fb2d4;
+        margin: 0 0 4px;
+      }
+      #hud .sub {
+        color: #7f8ba6;
+        margin: 0 0 12px;
+        font-size: 11px;
+      }
+      #hud .group {
+        margin: 0 0 12px;
+      }
+      #hud .label {
+        color: #8fa0c2;
+        font-size: 10px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin: 0 0 6px;
+      }
+      #hud .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      button.chip {
+        cursor: pointer;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--fg);
+        padding: 5px 9px;
+        border-radius: 8px;
+        font: inherit;
+        font-size: 12px;
+        transition:
+          background 0.15s,
+          border-color 0.15s;
+      }
+      button.chip:hover {
+        background: rgba(110, 168, 255, 0.16);
+        border-color: var(--accent);
+      }
+      button.chip.on {
+        background: rgba(110, 168, 255, 0.28);
+        border-color: var(--accent);
+      }
+      #status {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+        font-size: 11px;
+        color: #9fb2d4;
+      }
+      #status .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 6px;
+        background: #666;
+        vertical-align: middle;
+      }
+      #status .dot.ok {
+        background: var(--ok);
+      }
+      #status .dot.bad {
+        background: var(--bad);
+      }
+      .hint {
+        position: fixed;
+        right: 14px;
+        bottom: 14px;
+        color: #63708c;
+        font-size: 11px;
+      }
+    </style>
+
+    <!-- No bundler: ESM straight from CDN via an import map. Pinned versions so
+         a serve on a flaky link resolves the same files every time. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+          "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.4.0/lib/three-vrm.module.js"
+        }
+      }
+    </script>
+  </head>
+
+  <body>
+    <div id="stage"></div>
+
+    <div id="banner">
+      Loading <b>Kai</b> …
+    </div>
+
+    <div id="hud" class="hidden">
+      <h1>Kai · companion debug</h1>
+      <p class="sub">
+        Press <b>d</b> to hide. These call the same <code>setKaiState()</code>
+        the backend feed does.
+      </p>
+
+      <div class="group">
+        <p class="label">Emotion (device.py EMOTIONS)</p>
+        <div class="row" id="emotions"></div>
+      </div>
+
+      <div class="group">
+        <p class="label">Activity</p>
+        <div class="row" id="activities"></div>
+      </div>
+
+      <div class="group">
+        <p class="label">Persona aliases</p>
+        <div class="row" id="aliases"></div>
+      </div>
+
+      <div class="group">
+        <p class="label">Mouth sync (Phase D1 stub)</p>
+        <div class="row" id="visemes"></div>
+      </div>
+
+      <div id="status">
+        <span><span class="dot" id="conn-dot"></span><span id="conn-text">feed: connecting…</span></span><br />
+        <span id="state-text" style="color: #7f8ba6"></span>
+      </div>
+    </div>
+
+    <div class="hint">press <b>d</b> for controls</div>
+
+    <script type="module">
+      import { boot } from "./kai-avatar.js";
+
+      const banner = document.getElementById("banner");
+      const hud = document.getElementById("hud");
+      const connDot = document.getElementById("conn-dot");
+      const connText = document.getElementById("conn-text");
+      const stateText = document.getElementById("state-text");
+
+      let bannerTimer = null;
+      function showBanner(html, isError = false) {
+        banner.innerHTML = html;
+        banner.classList.toggle("error", isError);
+        banner.classList.remove("gone");
+        clearTimeout(bannerTimer);
+        if (!isError) bannerTimer = setTimeout(() => banner.classList.add("gone"), 2500);
+      }
+
+      // Toggle the HUD with 'd'.
+      addEventListener("keydown", (e) => {
+        if (e.key === "d" || e.key === "D") hud.classList.toggle("hidden");
+      });
+
+      const avatar = await boot({
+        container: document.getElementById("stage"),
+        feed: true,
+        onStatus: (s) => {
+          if (s.connected !== undefined) {
+            connDot.className = "dot " + (s.connected ? "ok" : "bad");
+            connText.textContent = s.connected
+              ? "feed: /device/stream connected"
+              : "feed: reconnecting…";
+          }
+          if (s.emotion) {
+            stateText.textContent = `emotion ${s.emotion} · activity ${s.activity} · expr ${s.expression}`;
+            markActive("emotions", s.emotion);
+            markActive("activities", s.activity);
+          }
+        },
+        onError: (e) =>
+          showBanner(
+            `Could not load the avatar — ${String(e?.message ?? e).replace(/</g, "&lt;")}. ` +
+              `Check the path in <code>kai-catalog.js</code>. The lit scene is up; error in the console.`,
+            true,
+          ),
+      });
+
+      if (avatar.vrm) showBanner("<b>Kai</b> is here. Press <b>d</b> for controls.");
+
+      // --- build the debug chips -------------------------------------------
+      const EMOTIONS = [
+        "neutral",
+        "happy",
+        "sad",
+        "angry",
+        "relaxed",
+        "surprised",
+        "confused",
+        "excited",
+      ];
+      const ACTIVITIES = ["idle", "listening", "thinking", "speaking"];
+      const ALIASES = ["amused", "teasing", "focused", "playful", "content", "puzzled"];
+      const VISEMES = ["A", "I", "U", "E", "O"];
+
+      function chip(text, onClick) {
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.textContent = text;
+        b.dataset.value = text;
+        b.onclick = onClick;
+        return b;
+      }
+      function fill(id, items, onClick) {
+        const host = document.getElementById(id);
+        items.forEach((it) => host.appendChild(chip(it, () => onClick(it))));
+      }
+      function markActive(groupId, value) {
+        document
+          .querySelectorAll(`#${groupId} .chip`)
+          .forEach((c) => c.classList.toggle("on", c.dataset.value === value));
+      }
+
+      // Emotions/activities update a local state object so you can combine them.
+      let dbg = { emotion: "neutral", activity: "idle" };
+      fill("emotions", EMOTIONS, (e) => {
+        dbg.emotion = e;
+        window.setKaiState({ ...dbg });
+        markActive("emotions", e);
+      });
+      fill("activities", ACTIVITIES, (a) => {
+        dbg.activity = a;
+        window.setKaiState({ ...dbg });
+        markActive("activities", a);
+      });
+      fill("aliases", ALIASES, (a) => window.setKaiState(a));
+
+      // Mouth sync: fire the viseme, then release after a beat so you see it.
+      fill("visemes", VISEMES, (v) => {
+        window.updateMouthSync(v);
+        setTimeout(() => window.updateMouthSync(null), 260);
+      });
+    </script>
+  </body>
+</html>

@@ -119,7 +119,35 @@ to go: a page that showed a conversation would hand the small credential the
 most personal thing here, and there would be no argument left for scoping
 it."""
 
+AVATAR_PREFIX = "/avatar/"
+"""The 3D companion's static assets, opened to the cookie 2026-09-25.
+
+A prefix, not an exact path, because a page of geometry is a tree of files - the
+module, the wardrobe scripts, and the VRM models - rather than the single URL
+every entry in `COOKIE_PATHS` is. It is the smallest widening yet and by the same
+test the others passed: what it exposes is presentation. The `.js` is already
+public logic and the `.vrm` is a character model - not a memory, a transcript or
+a pending write, and strictly less than `/device/stream` already streams. It is
+`GET`/`HEAD` only, so the cookie loads the face and, as everywhere else, cannot
+act as Kai. The reason it must be here at all is the same one that opened
+`/device/stream`: a face served behind auth whose assets are not is a face that
+renders once and then 401s every model it reaches for."""
+
 SAFE_METHODS = frozenset({"GET", "HEAD"})
+
+
+def _cookie_readable(path: str) -> bool:
+    """Paths the read-only cookie may GET: the listed pages, and any avatar asset.
+
+    ``/avatar`` bare is allowed as well as ``/avatar/...`` so the redirect
+    StaticFiles issues from the mount root is not blocked before it can happen.
+    """
+    return (
+        path in COOKIE_PATHS
+        or path == AVATAR_PREFIX.rstrip("/")
+        or path.startswith(AVATAR_PREFIX)
+    )
+
 
 COOKIE_POSTS = frozenset({"/chat/stream", "/chat/voice", "/memory/conversations"})
 """The POSTs the cookie may make, added 2026-09-17 and 2026-09-24.
@@ -209,7 +237,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         jar = request.cookies.get(COOKIE_NAME)
         if jar is None or not secrets.compare_digest(jar, self._cookie):
             return False
-        reading = request.url.path in COOKIE_PATHS and request.method in SAFE_METHODS
+        reading = _cookie_readable(request.url.path) and request.method in SAFE_METHODS
         talking = request.url.path in COOKIE_POSTS and request.method == "POST"
         return reading or talking
 
@@ -228,7 +256,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         )
         # A browser asking for a page gets the login form, not a JSON error it
         # would render as text. Anything else gets the 401 it can act on.
-        if request.url.path in COOKIE_PATHS and _wants_html(request):
+        if _cookie_readable(request.url.path) and _wants_html(request):
             return RedirectResponse("/login", status_code=303)
         return JSONResponse(
             status_code=401,

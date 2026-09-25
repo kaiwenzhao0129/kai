@@ -1,0 +1,745 @@
+// kai-avatar.js — Module 35 (Companion), 3D upgrade.
+//
+// A VRM avatar for Kai, rendered on the Venus iGPU, replacing the 2D mood
+// markers in backend/_face.py. It consumes the same /device/stream SSE feed the
+// 2D face did — {activity, emotion, expression, attention, gaze:{yaw,pitch}} —
+// so the brain never learns about blendshapes: it emits an emotion, the
+// companion controller turns it into a VRM `expression` preset, and this only
+// renders what it is told.
+//
+// No bundler. Loaded as an ES module via the importmap in index.html.
+//
+// Public API (also on window, for the console and the backend feed):
+//   setKaiState(state)        — string emotion, alias, or a full state object
+//   updateMouthSync(phoneme)  — Phase D1 viseme stub, 'A'|'I'|'U'|'E'|'O'|null
+//   connectFeed(url)          — wire to the SSE device stream (auto-called)
+//   KaiAvatar                 — the live instance, for poking from the console
+//   KaiWardrobe               — character/outfit/accessory swaps (wardrobe/bridge.js)
+//
+// Models are owned by the wardrobe (wardrobe/wardrobe.js): it loads, swaps and
+// disposes them, and `avatar.vrm` always points at whatever is live. Characters
+// and outfits are listed in kai-catalog.js. On a swap the emotion, pose, blink
+// and gaze state below carry straight over — they live on the Avatar, not the VRM.
+
+import * as THREE from "three";
+import { VRMExpressionPresetName } from "@pixiv/three-vrm";
+import { Wardrobe } from "./wardrobe/wardrobe.js";
+import { createWardrobeAPI } from "./wardrobe/bridge.js";
+import { createWardrobeHUD } from "./wardrobe/hud.js";
+import { KAI_CATALOG } from "./kai-catalog.js";
+
+// ---------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------
+
+const CONFIG = {
+  character: null, // null → KAI_CATALOG.defaultCharacter; or ?character=shinra
+  variant: null, // null → that character's defaultVariant; or ?variant=...
+  // 'sequential' frees the old model before fetching the next: lowest peak VRAM
+  // on the iGPU (Manuka alone carries ~460 face morph targets). 'overlap' keeps
+  // the old one on screen during the fetch instead.
+  swapStrategy: "sequential",
+  // Re-aim the camera at the new head height when the CHARACTER changes (outfit
+  // swaps keep the camera exactly where it is). Offset is head-bone → camera y.
+  autoFrame: true,
+  frameOffset: 0.0,
+  feedUrl: "/device/stream", // the same SSE the 2D face read
+  // How fast expression weights chase their targets. Per-second rate fed to an
+  // exponential smoother, so it is frame-rate independent — see lerpTowards().
+  expressionResponse: 9.0,
+  poseResponse: 6.0, // head tilt / lean, a touch slower than the face
+  gazeResponse: 12.0, // eyes settle fastest
+  breathRate: 0.28, // breaths per second-ish (sin frequency, Hz)
+  breathDepth: 0.035, // radians of spine/chest sway
+  blinkMinS: 3.0,
+  blinkMaxS: 7.0,
+  blinkDownS: 0.06, // eyelid closing time
+  blinkUpS: 0.11, // and opening, a little slower, reads as natural
+  saccadeMinS: 1.2,
+  saccadeMaxS: 4.5,
+  saccadeAmp: 0.045, // radians of eye wander
+};
+
+// ---------------------------------------------------------------------------
+// The emotion → VRM mapping.
+//
+// Kai's eight emotions (backend/device.py EMOTIONS) are the six VRM presets
+// plus `confused` and `excited`, which VRM has no blendshape for. Those two are
+// expressed as blends of presets plus a pose, which is exactly the translation
+// the comment in device.py says the companion controller exists to do — we just
+// do the last step of it here, in the renderer, where the geometry lives.
+//
+// Each state is:  { expr: {presetOrName: weight}, pose: {tilt, lean, browHint} }
+//   expr  — target expression weights, lerped, not snapped.
+//   pose  — head tilt (z), forward lean (x), and a "brow hint" that stands in
+//           for brow-down/squint on models whose VRM lacks a brow expression:
+//           a small partial-blink that reads as a squint without closing the
+//           eyes. If the model DOES define custom `browDown`/`squint`
+//           expressions, list them in `expr` and they win — unknown names are
+//           silently ignored by hasExpression().
+// ---------------------------------------------------------------------------
+
+const P = VRMExpressionPresetName; // {happy, angry, sad, relaxed, surprised, neutral, blink, aa, ...}
+
+const STATES = {
+  // The six that are VRM presets outright.
+  neutral: { expr: { [P.Neutral]: 1.0 }, pose: {} },
+  happy: { expr: { [P.Happy]: 1.0 }, pose: { tilt: 0.04 } },
+  sad: { expr: { [P.Sad]: 1.0 }, pose: { lean: -0.03, tilt: -0.02 } },
+  angry: { expr: { [P.Angry]: 1.0 }, pose: { lean: 0.05, browHint: 0.35 } },
+  relaxed: { expr: { [P.Relaxed]: 1.0 }, pose: {} },
+  surprised: { expr: { [P.Surprised]: 1.0 }, pose: { lean: -0.05 } },
+
+  // The two that are not — blended, with a pose to carry the difference.
+  // confused: a little sad, a little surprised, head cocked. Reads as "that
+  // does not add up" rather than either ingredient alone.
+  confused: {
+    expr: { [P.Sad]: 0.35, [P.Surprised]: 0.35, browDown: 0.3, squint: 0.2 },
+    pose: { tilt: 0.14, browHint: 0.25 },
+  },
+  // excited: brighter and more surprised than happy, chin up, no squint.
+  excited: {
+    expr: { [P.Happy]: 0.85, [P.Surprised]: 0.4 },
+    pose: { lean: 0.04, tilt: -0.03 },
+  },
+};
+
+// Activities (backend ACTIVITIES: idle, listening, thinking, speaking) are an
+// orthogonal axis. They do not replace the emotion; they add a small overlay —
+// this is the "neutral-while-idle vs neutral-while-thinking" distinction the
+// device.py docstring insists a renderer must be able to show.
+const ACTIVITY_OVERLAY = {
+  idle: {},
+  listening: { pose: { tilt: 0.06 } }, // head cocked, attentive
+  thinking: { pose: { browHint: 0.3, lean: 0.02 }, gazeDrift: 0.09 }, // focused: squint + eyes wander up/aside
+  speaking: {}, // mouth is driven by updateMouthSync, so nothing here
+};
+
+// The persona's flavour names (from deploy/personas/poised-confidante.toml and
+// the phase-5 spec) resolve onto the real vocabulary, so either can be sent.
+const ALIASES = {
+  amused: "happy",
+  teasing: { emotion: "happy", pose: { tilt: 0.16 } }, // happy + a knowing head-tilt
+  focused: { emotion: "neutral", activity: "thinking" }, // neutral + brow-down/squint
+  playful: "excited",
+  content: "relaxed",
+  puzzled: "confused",
+};
+
+// Viseme stub mapping (Phase D1). VRM's mouth presets are aa/ih/ou/ee/oh.
+const VISEME = {
+  A: P.Aa,
+  I: P.Ih,
+  U: P.Ou,
+  E: P.Ee,
+  O: P.Oh,
+};
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+// Frame-rate-independent approach-to-target. `response` is roughly "how many
+// e-folds per second"; dt is the frame time. This is the well-behaved cousin of
+// THREE.MathUtils.lerp(current, target, k): same idea, but the step adapts to
+// the frame length so a 30fps and a 144fps machine settle at the same speed.
+function lerpTowards(current, target, response, dt) {
+  const k = 1 - Math.exp(-response * dt);
+  return THREE.MathUtils.lerp(current, target, k);
+}
+
+function randRange(a, b) {
+  return a + Math.random() * (b - a);
+}
+
+// ---------------------------------------------------------------------------
+// The avatar
+// ---------------------------------------------------------------------------
+
+class Avatar {
+  constructor(container) {
+    this.container = container;
+    this.clock = new THREE.Clock();
+    this.time = 0;
+
+    // Expression weight state: what each expression is now, and where it is
+    // headed. The render loop closes the gap every frame — nothing is ever
+    // snapped to a target.
+    this.exprCurrent = {}; // {name: weight}
+    this.exprTarget = {}; // {name: weight}
+    this.visemeName = null; // active viseme, driven separately from emotion
+    this.visemeTarget = 0;
+    this.visemeCurrent = 0;
+
+    // Pose targets (added on top of the captured rest pose).
+    this.poseTarget = { tilt: 0, lean: 0, browHint: 0 };
+    this.poseCurrent = { tilt: 0, lean: 0, browHint: 0 };
+
+    // Gaze: base direction from the backend feed, plus autonomous saccade.
+    this.gazeBase = { yaw: 0, pitch: 0 };
+    this.gazeSaccade = { yaw: 0, pitch: 0 };
+    this.gazeCurrent = { yaw: 0, pitch: 0 };
+    this.gazeDrift = 0; // extra wander while "thinking"
+
+    // Blink is a transient pulse layered over whatever the eyes are doing.
+    this.blinkWeight = 0;
+    this.blinkPhase = "idle"; // idle | closing | opening
+    this.blinkNextAt = randRange(CONFIG.blinkMinS, CONFIG.blinkMaxS);
+    this.blinkT = 0;
+
+    this.saccadeNextAt = randRange(CONFIG.saccadeMinS, CONFIG.saccadeMaxS);
+    this.saccadeT = 0;
+
+    this.restRotations = new Map(); // bone → THREE.Euler captured at load
+
+    this._initThree();
+    this._initLights();
+    this._initWardrobe();
+    window.addEventListener("resize", () => this._onResize());
+
+    this.currentEmotion = "neutral";
+    this.currentActivity = "idle";
+    this._lastExpression = null; // the feed's derived preset, re-applied on swaps
+    this.onStatus = () => {}; // overridden by the page for the debug HUD
+  }
+
+  /** The live VRM. Owned by the wardrobe; null while a model is swapping in. */
+  get vrm() {
+    return this.wardrobe?.vrm ?? null;
+  }
+
+  // --- 1. Base rendering & lighting ----------------------------------------
+
+  _initThree() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // MToon is an anime/flat shader. ACES tone mapping crushes and desaturates
+    // it; leaving tone mapping off and outputting sRGB keeps the textures
+    // reading as the artist authored them, which is the whole point of MToon.
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+
+    // Framed on the head and shoulders — a companion you talk to, not a full
+    // body shot. Adjust `camera.position`/`target` for a different crop.
+    this.camera = new THREE.PerspectiveCamera(28, w / h, 0.1, 20);
+    this.camera.position.set(0, 1.32, 1.35);
+    this.cameraTarget = new THREE.Vector3(0, 1.32, 0);
+    this.camera.lookAt(this.cameraTarget);
+  }
+
+  _initLights() {
+    // A key directional light does the shaping; ambient lifts the shadows so
+    // MToon does not go muddy. Kept deliberately below 1.5 combined so bright
+    // anime textures do not blow out to white.
+    const key = new THREE.DirectionalLight(0xffffff, 1.15);
+    key.position.set(1.0, 1.6, 1.4); // front-ish, slightly above and to one side
+    this.scene.add(key);
+
+    const rim = new THREE.DirectionalLight(0xdfe8ff, 0.35);
+    rim.position.set(-1.2, 1.2, -1.0); // cool back-fill, separates from the bg
+    this.scene.add(rim);
+
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+
+    // A soft floor disc under the feet — grounds the avatar and makes the lit
+    // scene obviously 3D before (and if) the VRM loads. Purely cosmetic.
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.85, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0x1b2233,
+        roughness: 0.9,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.55,
+      }),
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.001;
+    this.scene.add(disc);
+  }
+
+  // The wardrobe does the loading (vertex/joint pruning, VRM0 rotation, shader
+  // pre-compile) and the disposal. We only re-bind to each model it hands us.
+  _initWardrobe() {
+    this.wardrobe = new Wardrobe({
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      catalog: KAI_CATALOG,
+      lookAtTarget: null, // _applyGaze / _onVrmChange decide bones vs lookAt
+      swapStrategy: CONFIG.swapStrategy,
+      // alpha canvas over a CSS gradient, so name the veil colour (index.html --bg1)
+      transition: { ms: 180, color: "#10131a" },
+    });
+    this.wardrobe.addEventListener("vrmchange", (e) => this._onVrmChange(e.detail));
+  }
+
+  async load(characterId = CONFIG.character, variantId = CONFIG.variant) {
+    return this.wardrobe.loadCharacter(characterId ?? KAI_CATALOG.defaultCharacter, variantId ?? undefined);
+  }
+
+  // Fires once per swap, after the new model is in the scene and before its
+  // first frame. Everything Kai "is" right now lives on this object, so the new
+  // body just inherits it: same emotion, same blink/breath/saccade timers.
+  _onVrmChange({ vrm, previous }) {
+    this._captureRestPose(); // bones are still at rest here
+
+    // Re-target the current emotion against THIS model's expression set, then
+    // snap the in-flight weights onto it so there is no ease-in from neutral.
+    this.exprTarget = this._buildExprTarget(this._lastExpression);
+    const em = vrm.expressionManager;
+    if (em) {
+      for (const [name, w] of Object.entries(this.exprCurrent)) {
+        if (this.hasExpression(name)) em.setValue(name, w);
+      }
+    }
+
+    // Gaze: eye bones if the model has them, otherwise the shared lookAt target.
+    const hasEyeBones = this._bone("leftEye") && this._bone("rightEye");
+    if (vrm.lookAt) vrm.lookAt.target = hasEyeBones ? null : this._lookTarget ?? null;
+
+    if (CONFIG.autoFrame && previous.characterId !== this.wardrobe.characterId) {
+      this._frameHead();
+    }
+  }
+
+  // Keep the head-and-shoulders crop when characters differ in height.
+  _frameHead() {
+    const head = this._bone("head");
+    if (!head) return;
+    this.vrm.scene.updateMatrixWorld(true);
+    const y = head.getWorldPosition(new THREE.Vector3()).y + CONFIG.frameOffset;
+    this.camera.position.y = y;
+    this.cameraTarget.y = y;
+    this.camera.lookAt(this.cameraTarget);
+  }
+
+  _captureRestPose() {
+    this.restRotations.clear();
+    for (const name of ["spine", "chest", "upperChest", "neck", "head"]) {
+      const bone = this._bone(name);
+      if (bone) this.restRotations.set(name, bone.rotation.clone());
+    }
+  }
+
+  _bone(name) {
+    return this.vrm?.humanoid?.getNormalizedBoneNode(name) || null;
+  }
+
+  hasExpression(name) {
+    return !!this.vrm?.expressionManager?.getExpression?.(name);
+  }
+
+  // --- 2. Emotion state mapper (the API) -----------------------------------
+
+  // Accepts:
+  //   "happy"                              a Kai emotion
+  //   "teasing"                            a persona alias
+  //   {emotion, activity, expression, gaze} a full /device/stream frame
+  setKaiState(state) {
+    let emotion, activity, expression, gaze, aliasPose;
+
+    if (typeof state === "string") {
+      const resolved = ALIASES[state] ?? state;
+      if (typeof resolved === "string") {
+        emotion = resolved;
+      } else {
+        emotion = resolved.emotion;
+        activity = resolved.activity;
+        aliasPose = resolved.pose; // applied after the pose reset below
+      }
+    } else if (state && typeof state === "object") {
+      emotion = state.emotion;
+      activity = state.activity;
+      expression = state.expression; // the VRM preset the controller derived
+      gaze = state.gaze;
+    }
+
+    if (emotion && !STATES[emotion]) {
+      // Unknown word: keep the current face rather than blanking it.
+      console.warn(`[kai-avatar] unknown emotion "${emotion}", ignoring`);
+      emotion = null;
+    }
+
+    if (emotion) this.currentEmotion = emotion;
+    if (activity) this.currentActivity = activity;
+
+    // Build the target weight set from the emotion, then let the backend's own
+    // derived `expression` preset override if it named one we can render — it
+    // is the more specific signal (it already folded in the activity).
+    const base = STATES[this.currentEmotion] || STATES.neutral;
+    const overlay = ACTIVITY_OVERLAY[this.currentActivity] || {};
+
+    this._lastExpression = expression || null;
+    this.exprTarget = this._buildExprTarget(expression);
+
+    // Pose = emotion pose + activity pose overlay.
+    this.poseTarget = { tilt: 0, lean: 0, browHint: 0 };
+    Object.assign(this.poseTarget, base.pose || {});
+    // An alias's own pose (teasing's knowing tilt) replaces the emotion's.
+    // It used to be assigned before this reset and silently lost.
+    if (aliasPose) Object.assign(this.poseTarget, aliasPose);
+    if (overlay.pose) {
+      for (const [k, v] of Object.entries(overlay.pose)) {
+        this.poseTarget[k] = (this.poseTarget[k] || 0) + v;
+      }
+    }
+    this.gazeDrift = overlay.gazeDrift || 0;
+
+    // Gaze from the feed (radians). Absent → look ahead.
+    if (gaze && typeof gaze.yaw === "number") {
+      this.gazeBase = { yaw: gaze.yaw, pitch: gaze.pitch || 0 };
+    }
+
+    this.onStatus({
+      emotion: this.currentEmotion,
+      activity: this.currentActivity,
+      expression: expression || "(from emotion)",
+    });
+  }
+
+  // Target weights for the current emotion, limited to what the live model can
+  // render. Split out so a model swap can re-run it against the new body.
+  _buildExprTarget(expression) {
+    const base = STATES[this.currentEmotion] || STATES.neutral;
+    const target = {};
+    for (const [name, w] of Object.entries(base.expr)) {
+      if (this.hasExpression(name)) target[name] = w;
+    }
+    if (expression && this.hasExpression(expression)) {
+      // A single preset the controller chose for this instant; blend it in
+      // strongly but keep any emotion weight so excited/confused still read.
+      target[expression] = Math.max(target[expression] || 0, 0.9);
+    }
+    return target;
+  }
+
+  // --- 4. Viseme pre-wiring (Phase D1) -------------------------------------
+
+  // Wire this to the TTS output stream later: call with the current phoneme as
+  // frames arrive, and null (or "sil") on silence. Only one viseme is open at a
+  // time; it is lerped like everything else, so speech does not chatter.
+  updateMouthSync(phoneme) {
+    if (!phoneme || phoneme === "sil") {
+      this.visemeTarget = 0;
+      return;
+    }
+    const preset = VISEME[String(phoneme).toUpperCase()];
+    if (!preset || !this.hasExpression(preset)) {
+      this.visemeTarget = 0;
+      return;
+    }
+    // Switching viseme: zero the old one on the way (handled in the loop) and
+    // open the new one.
+    this.visemeName = preset;
+    this.visemeTarget = 0.85;
+  }
+
+  // --- 3. Client-side idling (autonomy) + the render loop ------------------
+
+  _updateBreathing() {
+    if (!this.vrm) return;
+    const sway = Math.sin(this.time * CONFIG.breathRate * Math.PI * 2);
+    // Spine and chest sway together but the chest a little more, so the breath
+    // reads in the shoulders. Applied on top of the captured rest rotation so
+    // it never accumulates.
+    for (const [name, factor] of [
+      ["spine", 0.5],
+      ["chest", 1.0],
+      ["upperChest", 0.7],
+    ]) {
+      const bone = this._bone(name);
+      const rest = this.restRotations.get(name);
+      if (bone && rest) {
+        bone.rotation.x = rest.x + sway * CONFIG.breathDepth * factor;
+      }
+    }
+  }
+
+  _updatePose(dt) {
+    // Head tilt (z) and forward lean (x), plus the browHint squint, chased
+    // toward their targets. Applied over the rest pose of neck+head.
+    for (const key of ["tilt", "lean", "browHint"]) {
+      this.poseCurrent[key] = lerpTowards(
+        this.poseCurrent[key],
+        this.poseTarget[key],
+        CONFIG.poseResponse,
+        dt,
+      );
+    }
+    const neck = this._bone("neck");
+    const head = this._bone("head");
+    const neckRest = this.restRotations.get("neck");
+    const headRest = this.restRotations.get("head");
+    // Split the tilt/lean across neck and head so it looks articulated, not
+    // like the whole skull is on a hinge.
+    if (neck && neckRest) {
+      neck.rotation.z = neckRest.z + this.poseCurrent.tilt * 0.5;
+      neck.rotation.x = neckRest.x + this.poseCurrent.lean * 0.5;
+    }
+    if (head && headRest) {
+      head.rotation.z = headRest.z + this.poseCurrent.tilt * 0.5;
+      head.rotation.x = headRest.x + this.poseCurrent.lean * 0.5;
+    }
+    // browHint → a partial blink that reads as a squint, but only if the model
+    // has no real brow/squint expression already carrying it.
+    if (!this.hasExpression("browDown") && !this.hasExpression("squint")) {
+      this._squint = this.poseCurrent.browHint * 0.4; // capped so eyes stay open
+    } else {
+      this._squint = 0;
+    }
+  }
+
+  _updateBlink(dt) {
+    this.blinkT += dt;
+    if (this.blinkPhase === "idle" && this.blinkT >= this.blinkNextAt) {
+      this.blinkPhase = "closing";
+      this.blinkT = 0;
+    } else if (this.blinkPhase === "closing") {
+      this.blinkWeight = Math.min(1, this.blinkT / CONFIG.blinkDownS);
+      if (this.blinkWeight >= 1) {
+        this.blinkPhase = "opening";
+        this.blinkT = 0;
+      }
+    } else if (this.blinkPhase === "opening") {
+      this.blinkWeight = Math.max(0, 1 - this.blinkT / CONFIG.blinkUpS);
+      if (this.blinkWeight <= 0) {
+        this.blinkPhase = "idle";
+        this.blinkT = 0;
+        this.blinkNextAt = randRange(CONFIG.blinkMinS, CONFIG.blinkMaxS);
+      }
+    }
+  }
+
+  _updateSaccades(dt) {
+    this.saccadeT += dt;
+    if (this.saccadeT >= this.saccadeNextAt) {
+      // Jump to a new small offset, biased upward/aside while thinking.
+      const amp = CONFIG.saccadeAmp + this.gazeDrift;
+      this.gazeSaccade = {
+        yaw: randRange(-amp, amp),
+        pitch: randRange(-amp, amp) + this.gazeDrift * 0.5,
+      };
+      this.saccadeT = 0;
+      this.saccadeNextAt = randRange(CONFIG.saccadeMinS, CONFIG.saccadeMaxS);
+    }
+  }
+
+  _applyGaze(dt) {
+    const targetYaw = this.gazeBase.yaw + this.gazeSaccade.yaw;
+    const targetPitch = this.gazeBase.pitch + this.gazeSaccade.pitch;
+    this.gazeCurrent.yaw = lerpTowards(
+      this.gazeCurrent.yaw,
+      targetYaw,
+      CONFIG.gazeResponse,
+      dt,
+    );
+    this.gazeCurrent.pitch = lerpTowards(
+      this.gazeCurrent.pitch,
+      targetPitch,
+      CONFIG.gazeResponse,
+      dt,
+    );
+
+    // Prefer the eye bones the spec asked for; fall back to VRM lookAt (many
+    // models have no eye bones and drive the eyes through lookAt instead).
+    const le = this._bone("leftEye");
+    const re = this._bone("rightEye");
+    if (le && re) {
+      le.rotation.x = re.rotation.x = -this.gazeCurrent.pitch;
+      le.rotation.y = re.rotation.y = this.gazeCurrent.yaw;
+    } else if (this.vrm?.lookAt) {
+      if (!this._lookTarget) {
+        this._lookTarget = new THREE.Object3D();
+        this.scene.add(this._lookTarget);
+        this.vrm.lookAt.target = this._lookTarget;
+      }
+      // Place a target a metre out, offset by the gaze angles.
+      this._lookTarget.position.set(
+        this.camera.position.x + Math.sin(this.gazeCurrent.yaw),
+        this.camera.position.y + Math.sin(this.gazeCurrent.pitch),
+        this.camera.position.z,
+      );
+    }
+  }
+
+  _applyExpressions(dt) {
+    const em = this.vrm?.expressionManager;
+    if (!em) return;
+
+    // Chase every target weight; also chase any currently-set expression that
+    // has dropped out of the target set back down to zero.
+    const names = new Set([
+      ...Object.keys(this.exprCurrent),
+      ...Object.keys(this.exprTarget),
+    ]);
+    for (const name of names) {
+      const target = this.exprTarget[name] || 0;
+      const now = this.exprCurrent[name] || 0;
+      const next = lerpTowards(now, target, CONFIG.expressionResponse, dt);
+      this.exprCurrent[name] = next;
+      if (this.hasExpression(name)) em.setValue(name, next);
+    }
+
+    // Viseme, lerped on its own channel so speech is smooth. When the active
+    // viseme changes, the previous one is not in exprTarget so it decays above
+    // only if it was an emotion expression — visemes are handled here instead.
+    this.visemeCurrent = lerpTowards(
+      this.visemeCurrent,
+      this.visemeTarget,
+      CONFIG.expressionResponse * 1.6,
+      dt,
+    );
+    if (this.visemeName && this.hasExpression(this.visemeName)) {
+      em.setValue(this.visemeName, this.visemeCurrent);
+    }
+
+    // Blink and the squint-hint are layered last so they always win over a
+    // resting-face weight on the same lids.
+    if (this.hasExpression(P.Blink)) {
+      const lid = Math.max(this.blinkWeight, this._squint || 0);
+      em.setValue(P.Blink, lid);
+    }
+  }
+
+  animate() {
+    const dt = Math.min(this.clock.getDelta(), 0.05); // clamp: tab-switch spikes
+    this.time += dt;
+
+    if (this.vrm) {
+      this._updateBreathing();
+      this._updatePose(dt);
+      this._updateBlink(dt);
+      this._updateSaccades(dt);
+      this._applyGaze(dt);
+      this._applyExpressions(dt);
+      this.vrm.update(dt); // MUST come after we set weights/bones
+    }
+    this.renderer.render(this.scene, this.camera);
+    requestAnimationFrame(() => this.animate());
+  }
+
+  _onResize() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SSE feed — the same /device/stream the 2D face read.
+// ---------------------------------------------------------------------------
+
+function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
+  let es;
+  let closed = false;
+  let backoff = 2000; // grows to a ceiling so a missing endpoint does not flood
+  let warned = false;
+  const MAX_BACKOFF = 30000;
+
+  const open = () => {
+    if (closed) return;
+    es = new EventSource(url);
+    es.onopen = () => {
+      backoff = 2000; // reset once we are actually connected
+      warned = false;
+      onConn(true);
+    };
+    es.onmessage = (ev) => {
+      try {
+        const frame = JSON.parse(ev.data);
+        // The same stream can carry wardrobe commands, e.g.
+        //   {"type":"wardrobe.loadCharacter","character":"manuka","variant":"default"}
+        //   {"type":"wardrobe.toggleLayer","layer":"apron","state":false}
+        // Everything else is a state frame, exactly as before.
+        if (typeof frame?.type === "string" && frame.type.startsWith("wardrobe.")) {
+          window.KaiWardrobe?.dispatch(frame).then((ack) => {
+            if (!ack.ok) console.warn("[kai-avatar] wardrobe:", ack.error, frame);
+          });
+        } else {
+          avatar.setKaiState(frame);
+        }
+      } catch (e) {
+        console.warn("[kai-avatar] bad frame", e);
+      }
+    };
+    es.onerror = () => {
+      onConn(false);
+      es.close();
+      if (!warned) {
+        // Warn once, not every retry. A standalone serve (no kai-backend on
+        // this origin) will never have /device/stream; that is fine, the HUD
+        // still drives the avatar. Point CONFIG.feedUrl at the backend origin
+        // (e.g. "https://<tailnet-name>:8443/device/stream") to wire it live.
+        console.warn(
+          `[kai-avatar] ${url} unreachable; retrying with backoff. ` +
+            "This is expected when served without the backend on the same origin.",
+        );
+        warned = true;
+      }
+      setTimeout(open, backoff);
+      backoff = Math.min(backoff * 1.8, MAX_BACKOFF); // the dorm wifi flaps
+    };
+  };
+  open();
+  return () => {
+    closed = true;
+    if (es) es.close();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+
+export async function boot({ container, feed = true, onStatus, onError }) {
+  const avatar = new Avatar(container);
+  if (onStatus) avatar.onStatus = onStatus;
+  avatar.animate(); // render immediately (empty scene) so failures are visible
+
+  // Expose the API the prompt asked for.
+  window.setKaiState = (s) => avatar.setKaiState(s);
+  window.updateMouthSync = (p) => avatar.updateMouthSync(p);
+  window.KaiAvatar = avatar;
+
+  // Wardrobe API + the top-right HUD. `setMood` routes into Kai's own emotion
+  // mapper, so "wardrobe.setMood" and a feed frame mean the same thing.
+  window.KaiWardrobe = createWardrobeAPI(avatar.wardrobe, {
+    expressionDriver: {
+      get mood() {
+        return avatar.currentEmotion;
+      },
+      setMood: (mood) => avatar.setKaiState(mood),
+    },
+  });
+  createWardrobeHUD(window.KaiWardrobe, avatar.wardrobe);
+
+  const params = new URLSearchParams(location.search);
+  try {
+    await avatar.load(params.get("character") ?? CONFIG.character, params.get("variant") ?? CONFIG.variant);
+  } catch (e) {
+    console.error("[kai-avatar] failed to load avatar", e);
+    if (onError) onError(e);
+    // Leave the lit empty scene up; the HUD shows the error.
+  }
+
+  if (feed) {
+    window.KaiFeed = connectFeed(
+      avatar,
+      CONFIG.feedUrl,
+      (ok) => onStatus && onStatus({ connected: ok }),
+    );
+  }
+  return avatar;
+}
+
+export { CONFIG, STATES, ALIASES, VISEME };
