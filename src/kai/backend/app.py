@@ -7,9 +7,11 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
 
 from kai import __version__
 from kai.backend import nightly
@@ -142,6 +144,29 @@ def _start_up(brain: Brain, memory: Memory) -> None:
     threading.Thread(target=run, name="kai-startup", daemon=True).start()
 
 
+class _CachedStaticFiles(StaticFiles):
+    """StaticFiles that stamps a ``Cache-Control`` max-age on what it serves.
+
+    For the VRM models only. A character model is tens to a couple hundred MB and
+    changes rarely, so the win that matters for load time is not re-downloading it
+    every visit: a week's max-age turns the second and later loads (a returning
+    phone, the kiosk after a browser restart) into a cache hit rather than even a
+    revalidation round trip. The JS/HTML are served by a plain StaticFiles instead,
+    so a deploy shows up immediately rather than being pinned for a week. When a
+    model is replaced its URL should change (a new filename in the catalog) so the
+    cache does not serve the old bytes.
+    """
+
+    def __init__(self, *, directory: str | os.PathLike[str], max_age: int) -> None:
+        self.max_age = max_age
+        super().__init__(directory=directory)
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = f"public, max-age={self.max_age}"
+        return response
+
+
 def _mount_avatar(app: FastAPI) -> None:
     """Serve the 3D companion (Module 35) and its models under ``/avatar``.
 
@@ -164,8 +189,12 @@ def _mount_avatar(app: FastAPI) -> None:
         Path(os.environ.get("KAI_AVATAR_DIR", "~/kai/avatar")).expanduser() / "avatars"
     )
     if models.is_dir():
+        # A week, so a returning device serves the model from cache rather than
+        # re-fetching a large file it already has.
         app.mount(
-            "/avatar/avatars", StaticFiles(directory=models), name="avatar-models"
+            "/avatar/avatars",
+            _CachedStaticFiles(directory=models, max_age=7 * 24 * 60 * 60),
+            name="avatar-models",
         )
     package = Path(__file__).parent / "avatar"
     if package.is_dir():
