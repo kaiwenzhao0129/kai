@@ -58,6 +58,18 @@ const CONFIG = {
   saccadeMinS: 1.2,
   saccadeMaxS: 4.5,
   saccadeAmp: 0.045, // radians of eye wander
+  // Idle motion (Stage C). A companion at rest should stand, shift its weight and
+  // glance around - not hang frozen in the VRM's T-pose. Everything here layers
+  // over the captured rest pose so nothing accumulates or fights the emotion pose.
+  idleArmDown: 1.18, // radians the upper arms drop from the T-pose to the sides
+  idleElbowBend: 0.12, // a little bend so the arms are not ramrod-straight
+  swayRate: 0.11, // Hz - a slow weight shift through the hips
+  swayAmp: 0.022, // radians of that sway
+  lookAroundMinS: 5.0, // how often the gaze wanders to a new point in the room...
+  lookAroundMaxS: 13.0,
+  lookAroundAmp: 0.22, // ...how far it goes (radians)...
+  lookAroundHoldS: 1.7, // ...and how long it rests there before coming back
+  headFollowGaze: 0.28, // the head turns this fraction of the way toward the gaze
 };
 
 // ---------------------------------------------------------------------------
@@ -190,6 +202,12 @@ class Avatar {
     this.saccadeNextAt = randRange(CONFIG.saccadeMinS, CONFIG.saccadeMaxS);
     this.saccadeT = 0;
 
+    // A slow "look across the room and back", layered on top of the micro-saccades.
+    this.lookAround = { yaw: 0, pitch: 0 };
+    this.lookAroundT = 0;
+    this.lookAroundNextAt = randRange(CONFIG.lookAroundMinS, CONFIG.lookAroundMaxS);
+    this._lookingAround = false;
+
     this.restRotations = new Map(); // bone → THREE.Euler captured at load
 
     this._initThree();
@@ -290,6 +308,7 @@ class Avatar {
   // body just inherits it: same emotion, same blink/breath/saccade timers.
   _onVrmChange({ vrm, previous }) {
     this._captureRestPose(); // bones are still at rest here
+    this._applyIdlePose(); // drop the arms out of the T-pose into a relaxed stance
 
     // Re-target the current emotion against THIS model's expression set, then
     // snap the in-flight weights onto it so there is no ease-in from neutral.
@@ -323,10 +342,26 @@ class Avatar {
 
   _captureRestPose() {
     this.restRotations.clear();
-    for (const name of ["spine", "chest", "upperChest", "neck", "head"]) {
+    for (const name of ["hips", "spine", "chest", "upperChest", "neck", "head"]) {
       const bone = this._bone(name);
       if (bone) this.restRotations.set(name, bone.rotation.clone());
     }
+  }
+
+  // The VRM rest pose is a T-pose - arms straight out to the sides, which reads as
+  // "model viewer", not "someone in the room with you". Drop the arms once per
+  // model, statically: nothing else in the loop touches the arms, so a single set
+  // holds. Verified against Manuka: a positive Z rotation lowers the left arm and
+  // a negative Z lowers the right, bringing both down into a relaxed A-pose.
+  _applyIdlePose() {
+    const rotZ = (name, z) => {
+      const bone = this._bone(name);
+      if (bone) bone.rotation.z = z;
+    };
+    rotZ("leftUpperArm", CONFIG.idleArmDown);
+    rotZ("rightUpperArm", -CONFIG.idleArmDown);
+    rotZ("leftLowerArm", CONFIG.idleElbowBend);
+    rotZ("rightLowerArm", -CONFIG.idleElbowBend);
   }
 
   _bone(name) {
@@ -480,13 +515,19 @@ class Avatar {
     const headRest = this.restRotations.get("head");
     // Split the tilt/lean across neck and head so it looks articulated, not
     // like the whole skull is on a hinge.
+    // The head turns a fraction of the way toward where the eyes are looking, so a
+    // glance across the room carries the whole face, not just the eyeballs. Split
+    // across neck and head so it reads as articulated rather than a hinge.
+    const follow = this.gazeCurrent.yaw * CONFIG.headFollowGaze;
     if (neck && neckRest) {
       neck.rotation.z = neckRest.z + this.poseCurrent.tilt * 0.5;
       neck.rotation.x = neckRest.x + this.poseCurrent.lean * 0.5;
+      neck.rotation.y = neckRest.y + follow * 0.5;
     }
     if (head && headRest) {
       head.rotation.z = headRest.z + this.poseCurrent.tilt * 0.5;
       head.rotation.x = headRest.x + this.poseCurrent.lean * 0.5;
+      head.rotation.y = headRest.y + follow * 0.5;
     }
     // browHint → a partial blink that reads as a squint, but only if the model
     // has no real brow/squint expression already carrying it.
@@ -532,9 +573,43 @@ class Avatar {
     }
   }
 
+  // A slow weight shift through the hips, over the captured rest so it never
+  // accumulates. Two sines at different rates so it reads as breathing-adjacent
+  // idle, not a metronome.
+  _updateIdleBody() {
+    const hips = this._bone("hips");
+    const rest = this.restRotations.get("hips");
+    if (!hips || !rest) return;
+    const t = this.time * CONFIG.swayRate * Math.PI * 2;
+    hips.rotation.z = rest.z + Math.sin(t) * CONFIG.swayAmp;
+    hips.rotation.y = rest.y + Math.sin(t * 0.5) * CONFIG.swayAmp * 0.5;
+  }
+
+  // Every few seconds the gaze drifts to a new point in the room, holds, and
+  // returns - the thing that most separates "alive" from "screensaver". It only
+  // sets a target; _applyGaze lerps to it, so the move is smooth, and the head
+  // follows a fraction of the way (see _updatePose) so it is not just the eyes.
+  _updateLookAround(dt) {
+    this.lookAroundT += dt;
+    if (this._lookingAround) {
+      if (this.lookAroundT >= CONFIG.lookAroundHoldS) {
+        this.lookAround = { yaw: 0, pitch: 0 };
+        this._lookingAround = false;
+        this.lookAroundT = 0;
+        this.lookAroundNextAt = randRange(CONFIG.lookAroundMinS, CONFIG.lookAroundMaxS);
+      }
+    } else if (this.lookAroundT >= this.lookAroundNextAt) {
+      const a = CONFIG.lookAroundAmp;
+      this.lookAround = { yaw: randRange(-a, a), pitch: randRange(-a * 0.4, a * 0.4) };
+      this._lookingAround = true;
+      this.lookAroundT = 0;
+    }
+  }
+
   _applyGaze(dt) {
-    const targetYaw = this.gazeBase.yaw + this.gazeSaccade.yaw;
-    const targetPitch = this.gazeBase.pitch + this.gazeSaccade.pitch;
+    const targetYaw = this.gazeBase.yaw + this.gazeSaccade.yaw + this.lookAround.yaw;
+    const targetPitch =
+      this.gazeBase.pitch + this.gazeSaccade.pitch + this.lookAround.pitch;
     this.gazeCurrent.yaw = lerpTowards(
       this.gazeCurrent.yaw,
       targetYaw,
@@ -615,9 +690,11 @@ class Avatar {
 
     if (this.vrm) {
       this._updateBreathing();
+      this._updateIdleBody();
       this._updatePose(dt);
       this._updateBlink(dt);
       this._updateSaccades(dt);
+      this._updateLookAround(dt);
       this._applyGaze(dt);
       this._applyExpressions(dt);
       this.vrm.update(dt); // MUST come after we set weights/bones
