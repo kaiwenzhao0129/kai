@@ -54,8 +54,6 @@ from __future__ import annotations
 
 from typing import Final
 
-from kai.backend._face import FACE_CSS, FACE_JS, FACE_SVG
-
 _STYLE: Final[str] = """
 :root {
   color-scheme: light dark;
@@ -118,21 +116,20 @@ body::after {
   display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: .3rem; padding: 1.6rem 1.2rem; min-height: 0;
 }
-/* The face is either the 2D SVG or the 3D avatar, stacked in the same box and
-   crossfaded: the SVG shows instantly and always works; the 3D avatar loads
-   behind it and, once its model is ready, fades in over the top. If WebGL or the
-   model fails, the SVG simply stays. */
-#stage { position: relative; width: min(94%, 380px); height: min(52vh, 500px); }
-#face2d, #avatar3d {
+/* The 3D avatar is the face. It renders into a canvas that fills the stage, over
+   the mood-lit background. No 2D fallback: this surface is the avatar. */
+#stage { position: relative; width: min(96%, 400px); height: min(56vh, 540px); }
+#avatar3d {
   position: absolute; inset: 0; display: flex;
-  align-items: center; justify-content: center; transition: opacity .7s ease;
+  align-items: center; justify-content: center; opacity: 0;
+  transition: opacity .7s ease;
 }
-#face2d svg { width: min(82%, 300px); height: auto; display: block;
-  filter: drop-shadow(0 22px 34px hsl(var(--mood) / .30)); }
-#avatar3d { opacity: 0; }
+#avatar3d.ready { opacity: 1; }
 #avatar3d canvas { width: 100% !important; height: 100% !important; display: block; }
-#stage.three #face2d { opacity: 0; pointer-events: none; }
-#stage.three #avatar3d { opacity: 1; }
+#avatar3d .avatar-note {
+  color: var(--faint); font-size: .82rem; text-align: center; padding: 0 1rem;
+  font-family: "IBM Plex Serif", Georgia, serif; font-style: italic;
+}
 .name {
   font-family: "IBM Plex Serif", Georgia, serif; font-size: 1.45rem;
   letter-spacing: -.01em; margin-top: .6rem;
@@ -245,7 +242,6 @@ _BODY: Final[str] = """
 <div class="shell">
   <section class="glass stage">
     <div id="stage">
-      <div id="face2d">FACE</div>
       <div id="avatar3d" aria-hidden="true"></div>
     </div>
     <div class="name">Kai</div>
@@ -257,10 +253,9 @@ _BODY: Final[str] = """
       <span class="tile" id="t-model">model <b>-</b></span>
     </div>
     <div class="links">
-      <a href="#" id="facetoggle" title="2D face or 3D avatar">2D / 3D</a>
       <a href="/console">console</a>
       <a href="/diary">diary</a>
-      <a href="/avatar/">avatar</a>
+      <a href="/avatar/">full screen</a>
     </div>
   </section>
 
@@ -596,7 +591,7 @@ async function sendVoice(blob, type) {
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     heard.textContent = (data.heard && data.heard.text) || "(couldn't make that out)";
-    if (data.text) { answer.textContent = data.text; }
+    if (data.text) { answer.textContent = data.text; talkFor(data.text); }
     else { answer.remove(); }
   } catch (err) {
     answer.remove();
@@ -610,6 +605,33 @@ async function sendVoice(blob, type) {
 }
 
 mic.addEventListener("click", () => (recording ? stopRecording() : startRecording()));
+
+
+// Mouth movement while Kai answers: drive the avatar's viseme channel so she looks
+// like she is speaking the reply. Procedural on purpose - anime talking reads fine
+// without real phonemes, and real lip-sync will arrive with TTS. A no-op when the
+// 3D avatar is absent (window.updateMouthSync undefined), so the 2D-less page and
+// any future fallback are both safe.
+let mouthTimer = null, talkStop = null;
+const VISEMES = ["A", "I", "U", "E", "O"];
+function startTalking() {
+  if (!window.updateMouthSync) return;
+  stopTalking();
+  mouthTimer = setInterval(() => {
+    window.updateMouthSync(VISEMES[(Math.random() * VISEMES.length) | 0]);
+  }, 110);
+}
+function stopTalking() {
+  if (mouthTimer) { clearInterval(mouthTimer); mouthTimer = null; }
+  if (talkStop) { clearTimeout(talkStop); talkStop = null; }
+  if (window.updateMouthSync) window.updateMouthSync(null);
+}
+// For the one-shot voice reply (no token stream to bound it): talk for a spell
+// scaled to the reply length, then close.
+function talkFor(text) {
+  startTalking();
+  talkStop = setTimeout(stopTalking, Math.min(7000, 700 + (text || "").length * 45));
+}
 
 
 document.getElementById("compose").addEventListener("submit", async (event) => {
@@ -659,7 +681,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
         const body = (frame.match(/^data: (.*)$/m) || [])[1];
         if (kind !== "token" || !body) continue;
         const token = JSON.parse(body).text || "";
-        if (first) { answer.textContent = ""; first = false; }
+        if (first) { answer.textContent = ""; first = false; startTalking(); }
         answer.textContent += token;
         log.scrollTop = log.scrollHeight;
       }
@@ -669,6 +691,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     answer.remove();
     bubble("err", "Kai did not answer: " + err.message);
   } finally {
+    stopTalking();
     send.disabled = false;
     say.focus();
   }
@@ -694,41 +717,41 @@ _IMPORTMAP: Final[str] = f"""
 </script>
 """
 
-# Progressive enhancement to 3D. The 2D face renders instantly and is the
-# fallback; this boots the avatar behind it and crossfades in once the model is
-# ready (see `#stage.three`). The avatar takes the same `/device/stream` feed, so
-# it reacts to the real Kai. A per-browser choice keeps a weak device on 2D.
+# The 3D avatar IS the face here - there is no 2D fallback. It boots into the
+# left column and takes the same `/device/stream` feed, so it reacts to the real
+# Kai; its emotion also lights the room and sets the mood label (the job FACE_JS
+# used to do), so this page needs only one feed. A note shows if WebGL is absent
+# or the model cannot load, rather than a blank box.
 _AVATAR_JS: Final[str] = """
 import { boot } from "/avatar/kai-avatar.js";
 
-const stage = document.getElementById("stage");
 const host = document.getElementById("avatar3d");
+const note = (text) => {
+  host.innerHTML = '<p class="avatar-note">' + text + "</p>";
+  host.classList.add("ready");
+};
 
-let want3d = true;
-try { want3d = (localStorage.getItem("kai-face") || "3d") !== "2d"; } catch (_) {}
-
-// The toggle flips the stored choice and reloads - simpler and safer than tearing
-// a live WebGL context down mid-session.
-const toggle = document.getElementById("facetoggle");
-if (toggle) {
-  toggle.textContent = want3d ? "use 2D" : "use 3D";
-  toggle.addEventListener("click", (e) => {
-    e.preventDefault();
-    try { localStorage.setItem("kai-face", want3d ? "2d" : "3d"); } catch (_) {}
-    location.reload();
-  });
-}
-
-if (want3d && window.WebGLRenderingContext) {
+if (!window.WebGLRenderingContext) {
+  note("This device can't show the 3D avatar (no WebGL).");
+} else {
   boot({
     container: host,
     feed: true,
-    onError: () => stage.classList.remove("three"),
+    // The avatar's feed is this page's only feed, so route its state into the
+    // room lighting and the mood label that FACE_JS used to drive.
+    onStatus: (s) => {
+      if (s.connected !== undefined && window.onKaiLive) window.onKaiLive(s.connected);
+      if (s.emotion && window.onKaiState) {
+        window.onKaiState({ emotion: s.emotion, activity: s.activity });
+      }
+    },
+    onError: () => note("Kai's avatar could not load."),
   })
     .then((avatar) => {
-      if (avatar && avatar.vrm) stage.classList.add("three");
+      if (avatar && avatar.vrm) host.classList.add("ready");
+      else note("Kai's avatar could not load.");
     })
-    .catch(() => stage.classList.remove("three"));
+    .catch(() => note("Kai's avatar could not load."));
 }
 """
 
@@ -736,18 +759,11 @@ PAGE: Final[str] = (
     '<!doctype html>\n<html lang="en">\n<head>\n'
     '<meta charset="utf-8">\n'
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-    "<title>Kai</title>\n"
-    + _IMPORTMAP
-    + "<style>"
-    + _STYLE
-    + FACE_CSS
-    + "</style>\n</head>\n"
-    '<body data-activity="idle" data-emotion="neutral" data-live="no"'
-    ' data-blink="no">\n'
-    + _BODY.replace("FACE", FACE_SVG)
+    "<title>Kai</title>\n" + _IMPORTMAP + "<style>" + _STYLE + "</style>\n</head>\n"
+    "<body>\n"
+    + _BODY
     + "<script>\n"
     + _JS
-    + FACE_JS
     + "\n</script>\n"
     + '<script type="module">\n'
     + _AVATAR_JS
