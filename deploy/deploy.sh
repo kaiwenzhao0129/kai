@@ -82,4 +82,20 @@ else
     echo "    kai-backend is not running; left as-is (start it yourself if intended)"
 fi
 
+# Keep a gzip sibling next to each avatar model so the backend can serve it
+# pre-compressed (a VRM is mostly zero-ish morph deltas and gzips ~4x; see
+# _AvatarStaticFiles). Idempotent: only (re)compress when the .gz is missing or
+# older than its .vrm. Models live outside the repo, under KAI_AVATAR_DIR.
+avatar_dir=$(grep -E '^KAI_AVATAR_DIR=' .env 2>/dev/null | cut -d= -f2- || true)
+avatar_dir=${avatar_dir:-$HOME/kai/avatar}
+avatar_dir=${avatar_dir/#\~/$HOME}
+if [ -d "${avatar_dir}/avatars" ]; then
+    echo "==> compressing avatar models"
+    find "${avatar_dir}/avatars" -type f -name '*.vrm' | while read -r vrm; do
+        if [ ! -f "${vrm}.gz" ] || [ "${vrm}" -nt "${vrm}.gz" ]; then
+            gzip -9 -k -f "${vrm}" && echo "    gz: $(basename "${vrm}")"
+        fi
+    done
+fi
+
 echo "==> deployed $(git log --oneline -1)"

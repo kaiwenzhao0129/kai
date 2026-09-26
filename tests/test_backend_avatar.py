@@ -10,6 +10,7 @@ cookie reaches all of it and still cannot write.
 
 from __future__ import annotations
 
+import gzip
 from dataclasses import replace
 
 from fastapi.testclient import TestClient
@@ -63,6 +64,68 @@ def test_models_come_from_the_asset_dir_not_the_package(
         got = client.get("/avatar/avatars/manuka/MANUKA.vrm")
         assert got.status_code == 200
         assert got.content == b"VRM-PROBE"
+
+
+def test_models_are_cached_but_scripts_are_not(
+    monkeypatch, tmp_path, config, adapter, memory, personality, planner, diary
+):
+    """Load time: a returning device should not re-fetch a large model it already
+    has, so the model carries a max-age. The scripts must NOT, or a deploy would be
+    pinned in caches for a week - they are served by a plain StaticFiles."""
+    (tmp_path / "avatars" / "manuka").mkdir(parents=True)
+    (tmp_path / "avatars" / "manuka" / "MANUKA.vrm").write_bytes(b"VRM-PROBE")
+    monkeypatch.setenv("KAI_AVATAR_DIR", str(tmp_path))
+
+    app = create_app(
+        config=config,
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        personality=personality,
+        planner=planner,
+        diary=diary,
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        model = client.get("/avatar/avatars/manuka/MANUKA.vrm")
+        assert model.status_code == 200
+        assert "max-age=" in model.headers.get("cache-control", "")
+
+        script = client.get("/avatar/kai-avatar.js")
+        assert script.status_code == 200
+        assert "max-age=" not in script.headers.get("cache-control", "")
+
+
+def test_a_precompressed_model_is_served_gzipped(
+    monkeypatch, tmp_path, config, adapter, memory, personality, planner, diary
+):
+    """Load time: a VRM is mostly zero-ish morph-target deltas and gzips ~4x. If a
+    sibling .gz exists and the client accepts gzip, serve that with
+    Content-Encoding: gzip; the browser inflates it to the exact original. Distinct
+    raw/gz bytes here prove which path served (the client transparently inflates)."""
+    d = tmp_path / "avatars" / "manuka"
+    d.mkdir(parents=True)
+    (d / "MANUKA.vrm").write_bytes(b"RAW-MODEL-BYTES")
+    (d / "MANUKA.vrm.gz").write_bytes(gzip.compress(b"INFLATED-MODEL-BYTES"))
+    monkeypatch.setenv("KAI_AVATAR_DIR", str(tmp_path))
+
+    app = create_app(
+        config=config,
+        brain=Brain(adapter, system_prompt="SYS"),
+        memory=memory,
+        personality=personality,
+        planner=planner,
+        diary=diary,
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        url = "/avatar/avatars/manuka/MANUKA.vrm"
+        served = client.get(url, headers={"Accept-Encoding": "gzip"})
+        assert served.status_code == 200
+        assert (
+            served.content == b"INFLATED-MODEL-BYTES"
+        )  # the .gz was served + inflated
+
+        raw = client.get(url, headers={"Accept-Encoding": "identity"})
+        assert raw.status_code == 200
+        assert raw.content == b"RAW-MODEL-BYTES"  # no gzip -> the plain file
 
 
 def test_a_missing_asset_dir_does_not_break_startup(
