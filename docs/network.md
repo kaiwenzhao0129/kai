@@ -308,6 +308,48 @@ and both need root:
    lands with no network. The check is already written down in the drop-in's
    own comment, which is a sign it should be executed rather than described.
 
+### The Wi-Fi loses its lease, and nothing asked for it back — fixed 2026-09-27
+
+Three outages in one afternoon — 13:09, 16:02, 16:35 — each ended only when
+someone ran `nmcli con up RESNET-PROTECTED` over the cable (the first after 23
+minutes). Same sequence every time, from the NetworkManager and wpa_supplicant
+journals:
+
+1. Venus sits on the 5 GHz AP `24:d7:9c:1e:7b:4f` (5660 MHz, ~-61 dBm). The
+   background scan (`bgscan simple:30:-65:300`) tries the **6 GHz** AP
+   `e4:a4:1c:ef:41:38` (6215 MHz), where authentication fails at once.
+2. It falls back to the 5 GHz AP. The first re-authentication often times out
+   ("Authentication with 24:d7… timed out"); the second succeeds.
+3. DHCPv4 restarts on the rejoin, fails ~15 s later — *"state changed no
+   lease"* — and **is never tried again**.
+
+Step 3 is the real fault. Router advertisements still gave the radio IPv6
+addresses, and the connection had `ipv4.may-fail yes`, so to NetworkManager it
+was a healthy IPv6 connection: device `connected`, no IPv4, no default route,
+no tailnet. It will sit like that indefinitely. Every successful lease today
+came from a *fresh* activation, never from the post-roam restart.
+
+**Fixed in three layers, none needing root** (this user holds polkit
+`network-control` and `settings.modify.system`):
+
+| layer | change | why |
+|---|---|---|
+| trigger | `802-11-wireless.band a` | 5 GHz only. wpa_supplicant's `freq_list` now stops at 5825 MHz, so the doomed 6 GHz roams — present at the start of every outage — do not happen |
+| cause | `ipv4.may-fail no` | a rejoin without IPv4 is a *failed* connection, which NetworkManager reactivates itself |
+| backstop | `kai-wifi-watchdog` (user timer, `deploy/`) | no IPv4 default route on `wlp90s0` for two one-minute checks → `nmcli con up`. Leaves NetworkManager alone mid-activation; 5-minute cooldown |
+
+Worst case is now ~2-3 minutes offline instead of "until a person notices".
+
+The cost of `band a`: Venus cannot fall back to a 2.4 GHz-only AP. The dorm
+has 5 GHz coverage, so that is a trade worth making; if Venus moves, check.
+The pre-change settings are in `~/kai/netbackup/RESNET-PROTECTED-20260927.txt`
+(secrets filtered out). To undo:
+
+```bash
+nmcli con modify RESNET-PROTECTED 802-11-wireless.band "" ipv4.may-fail yes
+systemctl --user disable --now kai-wifi-watchdog.timer
+```
+
 ### The tailnet address range overlaps UCSD's, and that is a live hazard
 
 UCSD hands out `100.112.71.94/18` on the dorm Wi-Fi. That subnet is

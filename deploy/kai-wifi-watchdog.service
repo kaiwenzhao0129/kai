@@ -1,0 +1,10 @@
+# Reactivates the dorm Wi-Fi when it has lost IPv4. A *user* unit: nmcli may
+# control the network as this user, so nothing here needs root. The script is
+# where the reasoning lives - see kai-wifi-watchdog.sh.
+
+[Unit]
+Description=Reconnect the Wi-Fi if it has no IPv4 default route
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/kai-wifi-watchdog.sh

@@ -49,6 +49,24 @@ The script goes to `/usr/local/bin` rather than running out of the checkout,
 because this runs as root and root must not execute a file a non-root user can
 edit.
 
+### The Wi-Fi watchdog
+
+The dorm Wi-Fi can rejoin with IPv6 and no IPv4 lease, and NetworkManager used
+to leave it that way indefinitely (`docs/network.md`, *The Wi-Fi loses its
+lease*). The connection settings now fix the cause; this is the backstop. A
+**user** unit — `nmcli` may control the network as this user, so no root:
+
+```bash
+install -D -m 755 deploy/kai-wifi-watchdog.sh ~/.local/bin/kai-wifi-watchdog.sh
+mkdir -p ~/.config/systemd/user
+cp deploy/kai-wifi-watchdog.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now kai-wifi-watchdog.timer
+```
+
+`journalctl -t kai-wifi-watchdog` shows every time it acted. Decisions
+are pinned in `tests/test_wifi_watchdog.py`.
+
 It answers two questions once a minute, and they are not the same question:
 
 | | fault | action |
