@@ -3,10 +3,9 @@
 **This module must not contain** AI reasoning, memory, or UI logic. It takes
 audio and returns words.
 
-Only the *listening* half lives here. Speaking runs on whichever device has the
-speaker - for the Raspberry Pi companion that is Piper, on the Pi, so audio
-starts playing without a network round trip. The server never synthesises
-anything.
+This file is the *listening* half. The speaking half is `kai.speech.voice`, and
+it runs on this server: the device that was to run Piper itself, a Raspberry Pi,
+was cancelled, and the browsers that replaced it cannot (reversed 2026-09-27).
 
     speech.transcribe(audio_bytes) -> Transcript
 

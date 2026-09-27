@@ -348,8 +348,11 @@ so **no promoted trait was lost**; the backup is
   `read_own_condition` is the fuller-picture path, not the only one, so its
   absence from a turn is never on its own evidence of anything.
 - **Unchanged from the plan:** no new module, layer, dataclass or emotion; the
-  controller stays persona-agnostic. TTS voice parameters remain impossible —
-  `SpeechConfig` is STT only. The smaller face amplitudes in `backend/_face.py`
+  controller stays persona-agnostic. ~~TTS voice parameters remain impossible —
+  `SpeechConfig` is STT only.~~ Superseded 2026-09-27: Kai speaks — Piper on
+  Venus's CPU through `POST /speech/say`, voice chosen by `KAI_VOICE`
+  (`VoiceConfig`), with audio-driven lip-sync on `/`; see `docs/speech.md`,
+  *Speaking*. The smaller face amplitudes in `backend/_face.py`
   are still an optional follow-up, not started.
 Phase 4, for the reasoning that still holds:
 

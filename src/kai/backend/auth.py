@@ -149,8 +149,10 @@ def _cookie_readable(path: str) -> bool:
     )
 
 
-COOKIE_POSTS = frozenset({"/chat/stream", "/chat/voice", "/memory/conversations"})
-"""The POSTs the cookie may make, added 2026-09-17 and 2026-09-24.
+COOKIE_POSTS = frozenset(
+    {"/chat/stream", "/chat/voice", "/memory/conversations", "/speech/say"}
+)
+"""The POSTs the cookie may make, added 2026-09-17, 2026-09-24 and 2026-09-27.
 
 `/chat/voice` joined `/chat/stream` for the same reason and on the same
 terms: it is talking, not writing. It transcribes and answers but takes
@@ -158,6 +160,11 @@ no action a stolen cookie could not already take through `/chat/stream`
 - a write still needs a confirmation token the cookie does not carry.
 Without it the browser microphone, finally reachable now that the page is
 served over HTTPS, would reach a 401 instead of Kai.
+
+`/speech/say` is the narrowest of the four: it turns text into audio and
+touches no state at all - not memory, not the model, not a conversation. It
+is POST only because a sentence does not belong in a URL. The worst a stolen
+cookie does with it is make Venus's CPU read aloud.
 
 Everything above this argues that the cookie reads and never writes, and that
 rule bought something real: a stolen cookie could see Kai and not act as Kai.

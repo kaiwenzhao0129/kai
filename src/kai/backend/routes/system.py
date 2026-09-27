@@ -25,6 +25,7 @@ from kai.backend.deps import (
     RecorderDep,
     SpeechDep,
     ToolsDep,
+    VoiceDep,
 )
 from kai.backend.schemas import HealthResponse, ModuleStatus, StatusResponse
 from kai.logging import get_logger
@@ -125,6 +126,7 @@ def status(
     personality: PersonalityDep,
     planner: PlannerDep,
     speech: SpeechDep,
+    voice: VoiceDep,
 ) -> StatusResponse:
     """Reports real state, including whether the model backend answers."""
     from kai.__main__ import IMPLEMENTED, PENDING
@@ -154,5 +156,7 @@ def status(
         active_plans=len(planner.list(limit=100)),
         speech_backend=speech.backend,
         speech_available=speech.available(),
+        voice_backend=voice.backend,
+        voice_available=voice.available(),
         modules=modules,
     )

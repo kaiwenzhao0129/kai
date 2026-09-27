@@ -1,19 +1,20 @@
-"""Speech endpoint.
+"""Speech endpoints: listening and, since 2026-09-27, speaking.
 
-Only transcription. Synthesis runs on whichever device has the speaker - for
-the Raspberry Pi companion that is Piper on the Pi, so audio starts playing
-without a round trip to this machine.
+Transcription takes a file upload rather than base64 in JSON: a few seconds of
+speech is ~100 KB, and base64 would inflate it by a third for no benefit.
 
-Audio is uploaded as a file rather than base64 in JSON: a few seconds of speech
-is ~100 KB, and base64 would inflate it by a third for no benefit.
+Synthesis used to be ruled out here - the speaker was to be a Raspberry Pi
+running Piper itself. The Pi was cancelled and the speaker is a browser now, so
+`/speech/say` exists: text in, WAV out, one sentence at a time.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, File, Form, UploadFile
+from fastapi.responses import Response
 
-from kai.backend.deps import SpeechDep
-from kai.backend.schemas import TranscriptResponse
+from kai.backend.deps import SpeechDep, VoiceDep
+from kai.backend.schemas import SayRequest, TranscriptResponse
 from kai.errors import SpeechError
 from kai.speech import MAX_AUDIO_BYTES
 
@@ -46,4 +47,26 @@ async def transcribe(
         duration_s=transcript.duration_s,
         latency_s=transcript.latency_s,
         speedup=transcript.speedup,
+    )
+
+
+@router.post(
+    "/say",
+    summary="Speak text in Kai's voice",
+    response_class=Response,
+    responses={
+        200: {"content": {"audio/wav": {}}, "description": "16-bit mono WAV"},
+        501: {"description": "No voice is installed on this host"},
+        422: {"description": "Nothing speakable, or the text is too long"},
+    },
+)
+def say(voice: VoiceDep, body: SayRequest) -> Response:
+    """A plain `def`, so FastAPI runs it on the threadpool: synthesis is CPU
+    work, and on the event loop it would stall every other request - the
+    token stream this is speaking, included - for its ~30 ms."""
+    audio = voice.say(body.text)
+    # no-store: the same sentence said twice is rare, and a cached reply is the
+    # last thing a conversation's audio should be.
+    return Response(
+        content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"}
     )

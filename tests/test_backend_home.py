@@ -93,6 +93,32 @@ def test_the_box_starts_unticked_and_off():
     assert "status.tools_enabled" in PAGE
 
 
+# -- her voice -----------------------------------------------------------------
+
+
+def test_she_speaks_through_the_voice_endpoint():
+    assert '"/speech/say"' in PAGE
+
+
+def test_the_voice_box_hides_until_the_host_has_a_voice():
+    """Offered only when `/status` says there is a voice, so the box never
+    promises speech that would come back 501."""
+    assert 'id="speak-row" hidden' in PAGE
+    assert "status.voice_available" in PAGE
+
+
+def test_her_mouth_follows_the_audio():
+    """The analyser reads the sound actually playing; the level it measures is
+    what opens the mouth. The procedural timer is only the fallback."""
+    assert "getFloatTimeDomainData" in PAGE
+    assert "updateMouthSync(shape, level)" in PAGE
+
+
+def test_a_new_message_interrupts_her():
+    """Barge-in: Send and the mic tap both stop whatever she is saying."""
+    assert PAGE.count("voice.stop()") >= 2
+
+
 def test_the_page_is_still_a_constant():
     """Nothing about tools is rendered into it. The page says what it needs and
     asks `/status` for the rest, which is what lets `render()` take no
