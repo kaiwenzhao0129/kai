@@ -41,6 +41,7 @@ from kai.errors import (
     VisionError,
     VisionUnavailableError,
     VisionUnsupportedError,
+    VoiceUnavailableError,
 )
 from kai.logging import get_logger
 
@@ -99,6 +100,13 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
         SpeechUnavailableError,
         501,
         'Install the speech extra: pip install -e ".[speech]"',
+    ),
+    (
+        VoiceUnavailableError,
+        501,
+        'Install the voice extra (pip install -e ".[voice]") and put a Piper '
+        "voice - the .onnx and its .onnx.json - where KAI_VOICE points. "
+        "See docs/speech.md.",
     ),
     (
         VisionUnsupportedError,

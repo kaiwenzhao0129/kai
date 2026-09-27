@@ -1,6 +1,8 @@
 # Speech
 
-Audio in, text out. **Listening only** — see "Why speaking is not here".
+Audio in, text out — and, since 2026-09-27, text in, audio out. Listening is
+below; speaking is under [*Speaking*](#speaking), and the old reason it was not
+here is kept, struck through, under *Why speaking was not here*.
 
 ```bash
 pip install -e ".[speech-gpu]"      # this host, NVIDIA
@@ -69,14 +71,82 @@ which is a bad thing to require of whoever runs `kai-backend`.
 works with no environment setup. If it finds nothing, `auto` falls back to CPU
 and says so.
 
-## Why speaking is not here
+## Speaking
 
-The server never synthesises audio. On the Raspberry Pi companion, **Piper runs
-on the Pi**, so speech starts playing without a round trip — which is the
-latency you actually feel. Only text crosses the network on the way back.
+```bash
+pip install -e ".[voice]"           # piper-tts, CPU onnxruntime
+```
 
-That also means the Pi needs `[speech]` for nothing at all: it uses `piper-tts`
-and does its own capture. Transcription happens here, where the GPU is.
+```
+POST /speech/say   {"text": "Morning."}
+  -> 200 audio/wav (16-bit mono, 22.05 kHz)     501 if no voice    422 if nothing speakable
+```
+
+**Piper, on Venus's CPU.** Measured 2026-09-27 with `qwen3:14b` resident, one
+8-9 s line per voice:
+
+| voice | synth | realtime | short sentence |
+|---|---|---|---|
+| **en_GB-jenny_dioco-medium** (default) | 0.26 s | **32x** | 20 ms |
+| en_GB-cori-medium | 0.34 s | 25x | 28 ms |
+| en_US-kristin-medium | 0.28 s | 32x | 46 ms |
+| en_US-amy-medium | 0.33 s | 31x | 31 ms |
+| en_US-hfc_female-medium | 0.31 s | 27x | 30 ms |
+| en_US-lessac-medium | 0.28 s | 31x | 27 ms |
+
+So the choice is taste, not speed, and **the 3080 is never touched** —
+`use_cuda=False` is explicit, because a voice that evicted the chat model would
+make every reply slower to buy nothing. Through the page, warm: ~70 ms per
+sentence, and her mouth starts moving ~150 ms after Send (echo brain; a real
+model adds the time to write its first sentence). The first sentence after a
+restart pays ~0.9 s to load the voice, which `deploy.sh` now absorbs.
+
+**Voices are files, not packages.** An `.onnx` and its `.onnx.json` from
+[`rhasspy/piper-voices`](https://huggingface.co/rhasspy/piper-voices), kept in
+`~/kai/voices` — beside `~/kai/avatar`, out of git, and out of `~/kai/data` so
+the nightly backup does not snapshot 60 MB per voice. All six above are there.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `KAI_VOICE` | `en_GB-jenny_dioco-medium` | a name in `KAI_VOICE_DIR`, or a path ending `.onnx` |
+| `KAI_VOICE_DIR` | `~/kai/voices` | |
+
+Missing Piper or a missing voice file is not an error: `/status` reports
+`voice_available: false`, the page hides its "Kai speaks aloud" box, and
+`/speech/say` answers 501 with what to install.
+
+### What the page does with it
+
+The home page (`/`) splits the streaming reply into sentences and asks for each
+the moment it is complete, playing them strictly in order — so she starts
+talking after the first sentence, not the last. Text is cleaned first
+(`speech.voice.speakable`): markdown, links, code blocks, emoji and
+`*stage directions*` are what a screen shows and not what a voice says.
+
+**Lip-sync is driven by the audio itself.** Playback goes through a WebAudio
+analyser; each frame, loudness sets how open the mouth is and the spectral
+centroid picks the VRM vowel shape (`U < 550 Hz < O < 750 < A < 1300 < E < 2000
+< I`). Those bands come from measuring Piper's own output — speech runs
+~0.06-0.44 RMS with the centroid spread ~400 Hz-2.3 kHz — so the shapes share
+the speech roughly evenly instead of one vowel sticking. It is not phoneme
+alignment, and does not need to be: it cannot drift out of sync, because it
+*is* the sound, and a pause is a closed mouth.
+
+A new message or a mic tap **interrupts her** (barge-in), and the queued rest
+of the old reply is dropped. The box is per browser (`localStorage`); off, the
+mouth falls back to the procedural movement it had before.
+
+## Why speaking was not here
+
+~~The server never synthesises audio. On the Raspberry Pi companion, **Piper
+runs on the Pi**, so speech starts playing without a round trip.~~
+
+**Reversed 2026-09-27.** The reasoning was right for the device it described,
+and that device was cancelled on 2026-09-17 when Venus took the companion role.
+The speaker is now a browser — Venus's kiosk or a phone on the tailnet — and a
+browser has no Piper. The round trip it was avoiding is ~70 ms on a machine
+that is also the one producing the words, and the kiosk's round trip is
+loopback.
 
 ## Verified end to end
 

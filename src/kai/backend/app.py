@@ -71,6 +71,7 @@ from kai.planner import Planner
 from kai.router import Router, TaskKind
 from kai.skills import Skills
 from kai.speech import Speech
+from kai.speech.voice import Voice
 from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
 from kai.tools.builtin import (
@@ -251,6 +252,7 @@ def create_app(
     vision: Vision | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
+    voice: Voice | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -393,6 +395,12 @@ def create_app(
         app.state.selector = Selector(app.state.router, app.state.brains)
         app.state.speech = runtime.own(
             "speech", speech, lambda: Speech.from_config(resolved_config), closer=None
+        )
+        # The speaking half. Not part of the interface: Kai's words are decided
+        # before this is involved, and the page asks for them to be spoken one
+        # sentence at a time through `/speech/say`.
+        app.state.voice = runtime.own(
+            "voice", voice, lambda: Voice.from_config(resolved_config), closer=None
         )
         # Module 24. The one door: everything that asks Kai something comes
         # through here, so there is one copy of assemble-route-run and one

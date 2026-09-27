@@ -31,6 +31,7 @@ from kai.personality.mood import Mood
 from kai.planner import Planner
 from kai.skills import Skills
 from kai.speech import Speech
+from kai.speech.voice import Voice
 from kai.tasks import Tasks
 from kai.tools import ToolManager
 from kai.vision import Vision
@@ -149,6 +150,10 @@ def get_speech(request: Request) -> Speech:
     return request.app.state.speech
 
 
+def get_voice(request: Request) -> Voice:
+    return request.app.state.voice
+
+
 ConfigDep = Annotated[Config, Depends(get_config)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
@@ -171,5 +176,6 @@ VisionDep = Annotated[Vision, Depends(get_vision)]
 SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]
+VoiceDep = Annotated[Voice, Depends(get_voice)]
 SelectorDep = Annotated[Selector, Depends(get_selector)]
 InterfaceDep = Annotated[Interface, Depends(get_interface)]

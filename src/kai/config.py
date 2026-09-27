@@ -157,6 +157,13 @@ DEFAULT_SPEECH_DEVICE: Final[str] = "auto"
 DEFAULT_SPEECH_CPU_THREADS: Final[int] = 8
 DEFAULT_SPEECH_COMPUTE: Final[str] = "auto"
 
+# Kai's speaking voice. Measured on Venus's CPU, 2026-09-27, one 8-9 s line:
+# every Piper *medium* female voice tried ran 25-32x realtime and spoke a short
+# sentence in 20-46 ms, so the choice is taste, not speed. jenny_dioco is
+# British and even-tempered, which is the Poised Confidante's register.
+DEFAULT_VOICE: Final[str] = "en_GB-jenny_dioco-medium"
+DEFAULT_VOICE_DIR: Final[str] = "~/kai/voices"
+
 # The diary writes one entry per finished day; see specs/10-diary.md.
 #
 # On by default, because a diary nobody switched on is not a feature. The two
@@ -453,8 +460,24 @@ class MemoryConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class VoiceConfig:
+    """Text-to-speech: which Piper voice Kai speaks with.
+
+    Server-side since 2026-09-27. The device that was going to own the speaker -
+    the Raspberry Pi companion - was cancelled on 2026-09-17, and the speaker is
+    now a browser: Venus's own kiosk, or a phone on the tailnet. Piper runs on
+    Venus's CPU at 25-32x realtime (a short sentence in ~30 ms), so it costs the
+    3080 nothing. See `docs/speech.md`, *Speaking*.
+    """
+
+    model: Path | None = None
+    """The `.onnx` voice file; its `.onnx.json` must sit beside it. None means
+    Kai has no voice, and `/speech/say` refuses with 501 rather than failing."""
+
+
+@dataclass(frozen=True, slots=True)
 class SpeechConfig:
-    """Speech-to-text settings. Text-to-speech runs on the client device."""
+    """Speech-to-text settings. Speaking is `VoiceConfig`."""
 
     model: str
     device: str
@@ -718,6 +741,7 @@ class Config:
     events: EventsConfig = EventsConfig()
     vision: VisionConfig = VisionConfig()
     outbound: OutboundConfig = OutboundConfig()
+    voice: VoiceConfig = VoiceConfig()
 
     @property
     def is_development(self) -> bool:
@@ -999,6 +1023,17 @@ def load_config(
         language=get("KAI_SPEECH_LANGUAGE", "") or None,
     )
 
+    # A voice is a name looked up in a directory, like the avatar's models:
+    # large binaries kept out of git and out of `data_dir` (which the nightly
+    # backup snapshots). A path ending in .onnx is taken as-is.
+    raw_voice = get("KAI_VOICE", DEFAULT_VOICE)
+    if raw_voice.endswith(".onnx"):
+        voice_model = Path(raw_voice).expanduser()
+    else:
+        voice_dir = Path(get("KAI_VOICE_DIR", DEFAULT_VOICE_DIR)).expanduser()
+        voice_model = voice_dir / f"{raw_voice}.onnx"
+    voice = VoiceConfig(model=voice_model)
+
     diary = DiaryConfig(
         enabled=_bool(
             "KAI_DIARY_ENABLED", get("KAI_DIARY_ENABLED", DEFAULT_DIARY_ENABLED)
@@ -1146,4 +1181,5 @@ def load_config(
         personality=personality,
         speech=speech,
         diary=diary,
+        voice=voice,
     )

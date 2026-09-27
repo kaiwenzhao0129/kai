@@ -11,7 +11,7 @@
 //
 // Public API (also on window, for the console and the backend feed):
 //   setKaiState(state)        — string emotion, alias, or a full state object
-//   updateMouthSync(phoneme)  — Phase D1 viseme stub, 'A'|'I'|'U'|'E'|'O'|null
+//   updateMouthSync(phoneme, level) — mouth shape 'A'|'I'|'U'|'E'|'O'|null, open 0..1
 //   connectFeed(url)          — wire to the SSE device stream (auto-called)
 //   KaiAvatar                 — the live instance, for poking from the console
 //   KaiWardrobe               — character/outfit/accessory swaps (wardrobe/bridge.js)
@@ -47,6 +47,7 @@ const CONFIG = {
   // How fast expression weights chase their targets. Per-second rate fed to an
   // exponential smoother, so it is frame-rate independent — see lerpTowards().
   expressionResponse: 9.0,
+  mouthResponse: 24.0, // lip-sync: ~40 ms to settle, fast enough for syllables
   poseResponse: 6.0, // head tilt / lean, a touch slower than the face
   gazeResponse: 12.0, // eyes settle fastest
   breathRate: 0.28, // breaths per second-ish (sin frequency, Hz)
@@ -182,9 +183,11 @@ class Avatar {
     // snapped to a target.
     this.exprCurrent = {}; // {name: weight}
     this.exprTarget = {}; // {name: weight}
-    this.visemeName = null; // active viseme, driven separately from emotion
-    this.visemeTarget = 0;
-    this.visemeCurrent = 0;
+    // Mouth shapes, driven separately from emotion. One weight per shape, each
+    // chasing its own target, so switching aa -> ih closes aa on the way rather
+    // than leaving it stuck at whatever it last reached.
+    this.visemeTarget = {}; // {aa: 0..1, ih: ..., ...}
+    this.visemeCurrent = {};
 
     // Pose targets (added on top of the captured rest pose).
     this.poseTarget = { tilt: 0, lean: 0, browHint: 0 };
@@ -463,25 +466,19 @@ class Avatar {
     return target;
   }
 
-  // --- 4. Viseme pre-wiring (Phase D1) -------------------------------------
+  // --- 4. Mouth sync ---------------------------------------------------------
 
-  // Wire this to the TTS output stream later: call with the current phoneme as
-  // frames arrive, and null (or "sil") on silence. Only one viseme is open at a
-  // time; it is lerped like everything else, so speech does not chatter.
-  updateMouthSync(phoneme) {
-    if (!phoneme || phoneme === "sil") {
-      this.visemeTarget = 0;
-      return;
-    }
+  // Call with the current vowel shape as audio plays, and null (or "sil") on
+  // silence. `level` is how open, 0..1 - the home page passes the loudness of
+  // Kai's actual voice, so the mouth opens with the speech rather than on a
+  // timer. One shape is targeted at a time and every shape is lerped, so speech
+  // does not chatter and a switch crossfades.
+  updateMouthSync(phoneme, level = 0.85) {
+    for (const name of Object.values(VISEME)) this.visemeTarget[name] = 0;
+    if (!phoneme || phoneme === "sil") return;
     const preset = VISEME[String(phoneme).toUpperCase()];
-    if (!preset || !this.hasExpression(preset)) {
-      this.visemeTarget = 0;
-      return;
-    }
-    // Switching viseme: zero the old one on the way (handled in the loop) and
-    // open the new one.
-    this.visemeName = preset;
-    this.visemeTarget = 0.85;
+    if (!preset || !this.hasExpression(preset)) return;
+    this.visemeTarget[preset] = Math.max(0, Math.min(1, level));
   }
 
   // --- 3. Client-side idling (autonomy) + the render loop ------------------
@@ -689,17 +686,18 @@ class Avatar {
       if (this.hasExpression(name)) em.setValue(name, next);
     }
 
-    // Viseme, lerped on its own channel so speech is smooth. When the active
-    // viseme changes, the previous one is not in exprTarget so it decays above
-    // only if it was an emotion expression — visemes are handled here instead.
-    this.visemeCurrent = lerpTowards(
-      this.visemeCurrent,
-      this.visemeTarget,
-      CONFIG.expressionResponse * 1.6,
-      dt,
-    );
-    if (this.visemeName && this.hasExpression(this.visemeName)) {
-      em.setValue(this.visemeName, this.visemeCurrent);
+    // Mouth shapes, each on its own channel and faster than the face: speech
+    // syllables are ~100-200 ms, and at the face's rate the mouth would still
+    // be opening when the syllable ended.
+    for (const name of Object.values(VISEME)) {
+      const next = lerpTowards(
+        this.visemeCurrent[name] || 0,
+        this.visemeTarget[name] || 0,
+        CONFIG.mouthResponse,
+        dt,
+      );
+      this.visemeCurrent[name] = next;
+      if (this.hasExpression(name)) em.setValue(name, next);
     }
 
     // Blink and the squint-hint are layered last so they always win over a
@@ -820,7 +818,7 @@ export async function boot({ container, feed = true, onStatus, onError }) {
 
   // Expose the API the prompt asked for.
   window.setKaiState = (s) => avatar.setKaiState(s);
-  window.updateMouthSync = (p) => avatar.updateMouthSync(p);
+  window.updateMouthSync = (p, level) => avatar.updateMouthSync(p, level);
   window.KaiAvatar = avatar;
 
   // Wardrobe API + the top-right HUD. `setMood` routes into Kai's own emotion

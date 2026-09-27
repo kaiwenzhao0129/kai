@@ -220,3 +220,10 @@ class SpeechError(KaiError):
 
 class SpeechUnavailableError(SpeechError):
     """Speech support is not installed on this host."""
+
+
+class VoiceUnavailableError(SpeechError):
+    """Kai has no voice on this host: Piper, or the voice file, is missing.
+
+    Not a `SpeechUnavailableError`, because the remedy differs - that one is
+    "install the transcriber", this one is "install Piper and a voice"."""

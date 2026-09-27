@@ -117,6 +117,20 @@ def test_the_cookie_may_speak_by_voice(secured) -> None:
     assert response.status_code == 422
 
 
+def test_the_cookie_may_hear_kai_speak(secured) -> None:
+    """`/speech/say` joined the same allowlist, so the signed-in page can play
+    her voice. Same proof as above: an empty body is 422, past auth."""
+    response = with_cookie(secured).post("/speech/say", json={})
+    assert response.status_code != 401, response.status_code
+    assert response.status_code == 422
+
+
+def test_the_cookie_still_cannot_transcribe_alone(secured) -> None:
+    """Only `/speech/say` was added; the rest of `/speech` stays token-only."""
+    response = with_cookie(secured).post("/speech/transcribe")
+    assert response.status_code == 401
+
+
 def test_the_page_carries_no_conversation(secured) -> None:
     """The whole argument for letting the cookie near a chat page.
 

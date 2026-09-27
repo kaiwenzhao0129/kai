@@ -74,6 +74,19 @@ if systemctl --user is-active --quiet kai-backend.service; then
             else
                 echo "    warm-up skipped (non-fatal)"
             fi
+            # And her voice: loading Piper costs ~0.9 s on the first sentence,
+            # which otherwise lands as a pause before the first thing she says.
+            # A host with no voice answers 501, which is fine and says so.
+            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
+                -H "Authorization: Bearer ${token}" \
+                -H "Content-Type: application/json" \
+                -d '{"text":"Ready."}' \
+                "${base}/speech/say" || true)
+            case "${code}" in
+                200) echo "    voice warm" ;;
+                501) echo "    no voice on this host" ;;
+                *) echo "    voice warm-up skipped (non-fatal, ${code})" ;;
+            esac
         else
             echo "    no token in .env; skipping warm-up"
         fi

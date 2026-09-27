@@ -52,6 +52,14 @@ speech-gpu = [
     "nvidia-cublas-cu12",
     "nvidia-cudnn-cu12",
 ]
+# Text-to-speech: Kai's voice. Piper on onnxruntime, CPU only - measured 25-32x
+# realtime on Venus, so it never needs the GPU the chat model holds. An extra
+# for the same reason as [speech]: a headless backend that never speaks should
+# not pull onnxruntime. The voice itself (~60 MB) is not a package; see
+# docs/speech.md.
+voice = [
+    "piper-tts>=1.3",
+]
 dev = [
     "pytest>=8",
     "ruff>=0.6",

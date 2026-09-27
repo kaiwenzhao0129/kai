@@ -48,6 +48,16 @@ There is no token box. `auth.py` now lets the cookie reach `POST /chat/stream`
 and `POST /memory/conversations`, which is what a person needs to talk and be
 remembered, and nothing else - approving a write and running a write tool both
 still demand the token itself. The box this removes is the one that caused #107.
+
+## Her voice
+
+Since 2026-09-27 Kai answers aloud. The page splits the streaming reply into
+sentences, asks `POST /speech/say` for each (Piper, on Venus's CPU), and plays
+them in order through a WebAudio analyser whose output drives the avatar's
+mouth - loudness for how open, spectral centroid for which vowel. A "Kai speaks
+aloud" box turns it off per browser, and appears only when `/status` reports a
+voice. With it off, or on a host with no voice, the mouth falls back to the
+procedural movement it had before.
 """
 
 from __future__ import annotations
@@ -226,6 +236,8 @@ body::after {
 }
 .lets input { accent-color: hsl(var(--mood) / .92); }
 .lets input:disabled + span { opacity: .5; }
+.lets-row { display: flex; flex-wrap: wrap; }
+.lets[hidden] { display: none; }
 
 @media (max-width: 860px) {
   body { overflow: auto; }
@@ -275,10 +287,16 @@ _BODY: Final[str] = """
       </button>
       <button id="send" type="submit">Send</button>
     </form>
-    <label class="lets">
-      <input type="checkbox" id="tools" disabled>
-      <span id="tools-note">Let Kai use tools</span>
-    </label>
+    <div class="lets-row">
+      <label class="lets">
+        <input type="checkbox" id="tools" disabled>
+        <span id="tools-note">Let Kai use tools</span>
+      </label>
+      <label class="lets" id="speak-row" hidden>
+        <input type="checkbox" id="speak" checked>
+        <span>Kai speaks aloud</span>
+      </label>
+    </div>
   </section>
 </div>
 """
@@ -319,6 +337,8 @@ function tile(id, value, tone) {
   el.className = "tile" + (tone ? " " + tone : "");
 }
 
+let voiceReady = false;   // does this host have a voice? (`/status`)
+
 async function refreshStatus() {
   try {
     const status = await (await fetch("/status")).json();
@@ -338,6 +358,10 @@ async function refreshStatus() {
       document.getElementById("tools-note").textContent =
         "Tools are off on this host";
     }
+    // Same for her voice: offered only when the host has one, so the box
+    // never promises speech that would come back 501.
+    voiceReady = !!status.voice_available;
+    document.getElementById("speak-row").hidden = !voiceReady;
   } catch (err) {
     tile("t-model", "unreachable", "bad");
   }
@@ -393,7 +417,7 @@ say.addEventListener("keydown", (event) => {
 // Voice. `getUserMedia` needs a secure context, which `tailscale serve` gives
 // this page on :8443. The clip goes to `/chat/voice`, which transcribes and
 // answers in one trip (Module 27): `heard` becomes the person's line, `text`
-// Kai's. No audio comes back - the speaker belongs to the device.
+// Kai's, which she then says aloud through `/speech/say` like any reply.
 //
 // The first cut of this shipped and never once reached the server: it recorded
 // only until a *second* tap, so a person who tapped, spoke and waited for an
@@ -604,31 +628,192 @@ async function sendVoice(blob, type) {
   }
 }
 
-mic.addEventListener("click", () => (recording ? stopRecording() : startRecording()));
+// The tap is also the gesture that unlocks her voice for the reply, and it
+// silences her if she is mid-sentence: you do not wait for Kai to finish.
+mic.addEventListener("click", () => {
+  voice.unlock();
+  voice.stop();
+  recording ? stopRecording() : startRecording();
+});
 
 
-// Mouth movement while Kai answers: drive the avatar's viseme channel so she looks
-// like she is speaking the reply. Procedural on purpose - anime talking reads fine
-// without real phonemes, and real lip-sync will arrive with TTS. A no-op when the
-// 3D avatar is absent (window.updateMouthSync undefined), so the 2D-less page and
-// any future fallback are both safe.
+// -- her voice ---------------------------------------------------------------
+// Kai says her replies aloud through `/speech/say` - Piper, on Venus's CPU - one
+// sentence at a time while the reply is still streaming, so she starts talking
+// after the first sentence rather than after the last. Sentences are fetched as
+// soon as they are complete and played strictly in order.
+//
+// Her mouth is driven by that audio, not by a timer: every frame reads the
+// sound actually leaving the speaker, and its loudness opens the mouth while its
+// spectral centroid picks the vowel shape. Calibrated on Piper's own output
+// (2026-09-27, jenny_dioco and kristin): speech runs ~0.06-0.44 RMS and the
+// centroid ~400 Hz-2.3 kHz, so the bands below split it into roughly even
+// shares instead of one stuck vowel. It cannot drift out of sync - it *is* the
+// sound - and a pause in the speech is a closed mouth.
+const speakBox = document.getElementById("speak");
+try { speakBox.checked = localStorage.getItem("kai-speak") !== "off"; } catch (_) {}
+function speaking() { return voiceReady && speakBox.checked; }
+
+const voice = (() => {
+  let ctx = null, analyser = null, timeBuf = null, freqBuf = null;
+  let generation = 0, chain = Promise.resolve(), source = null, raf = null;
+
+  // Browsers start audio only from a gesture, so this runs on Send and on the
+  // mic tap. Everything after - including a reply that arrives seconds later -
+  // then plays through the context that gesture unlocked.
+  function unlock() {
+    try {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        ctx = new AC();
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.3;
+        analyser.connect(ctx.destination);
+        timeBuf = new Float32Array(analyser.fftSize);
+        freqBuf = new Float32Array(analyser.frequencyBinCount);
+      }
+      if (ctx.state === "suspended") ctx.resume();
+    } catch (_) { ctx = null; }
+  }
+
+  function say(text) {
+    if (!ctx || !speaking() || !/[\\p{L}\\p{N}]/u.test(text)) return;
+    const gen = generation;
+    // Fetched now, in parallel with whatever is playing; played in turn.
+    const audio = fetch("/speech/say", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    })
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((b) => (b && gen === generation ? ctx.decodeAudioData(b) : null))
+      .catch(() => null);
+    chain = chain.then(async () => {
+      const buffer = await audio;
+      if (buffer && gen === generation) await play(buffer);
+    });
+  }
+
+  function play(buffer) {
+    return new Promise((resolve) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(analyser);
+      src.onended = () => {
+        if (source === src) { source = null; mouth(null); }
+        resolve();
+      };
+      source = src;
+      src.start();
+      if (!raf) raf = requestAnimationFrame(frame);
+    });
+  }
+
+  // Barge-in: a new message or a mic tap silences her at once, and anything
+  // still queued or in flight from the old reply is dropped by generation.
+  function stop() {
+    generation++;
+    chain = Promise.resolve();
+    if (source) { try { source.stop(); } catch (_) {} }
+  }
+
+  function mouth(shape, level) {
+    if (window.updateMouthSync) window.updateMouthSync(shape, level);
+  }
+
+  function shape() {
+    analyser.getFloatFrequencyData(freqBuf);
+    const hz = ctx.sampleRate / analyser.fftSize;
+    let sum = 0, weighted = 0;
+    for (let i = Math.ceil(150 / hz); i <= Math.floor(4000 / hz); i++) {
+      const amp = Math.pow(10, freqBuf[i] / 20);
+      sum += amp; weighted += amp * i * hz;
+    }
+    const c = sum > 0 ? weighted / sum : 0;
+    return c < 550 ? "U" : c < 750 ? "O" : c < 1300 ? "A" : c < 2000 ? "E" : "I";
+  }
+
+  function frame() {
+    raf = null;
+    if (!source) return;
+    analyser.getFloatTimeDomainData(timeBuf);
+    let sum = 0;
+    for (let i = 0; i < timeBuf.length; i++) sum += timeBuf[i] * timeBuf[i];
+    const rms = Math.sqrt(sum / timeBuf.length);
+    const open = Math.min(1, Math.max(0, (rms - 0.03) / 0.3));
+    if (open < 0.04) mouth(null);
+    else mouth(shape(), 0.2 + open * 0.75);
+    raf = requestAnimationFrame(frame);
+  }
+
+  return { unlock, say, stop };
+})();
+
+speakBox.addEventListener("change", () => {
+  const on = speakBox.checked;
+  try { localStorage.setItem("kai-speak", on ? "on" : "off"); } catch (_) {}
+  if (on) voice.unlock(); else voice.stop();
+});
+
+// Streamed text to whole sentences. A sentence ends at . ! ? or an ellipsis
+// followed by a space (so "3.5" and "e.g" mid-token do not split early), or at a
+// newline. A long run with no full stop breaks at its last comma, so she is not
+// silent for a whole paragraph.
+function sentences(emit) {
+  const ENDS = ".!?\\u2026", CLOSERS = ENDS + "\\"')]\\u201d\\u2019";
+  let pending = "";
+  const take = (n) => {
+    const s = pending.slice(0, n).trim();
+    pending = pending.slice(n);
+    if (s) emit(s);
+  };
+  return {
+    push(text) {
+      pending += text;
+      for (let i = 0; i < pending.length; i++) {
+        if (pending[i] === "\\n") { take(i + 1); i = -1; continue; }
+        if (!ENDS.includes(pending[i])) continue;
+        let j = i + 1;
+        while (j < pending.length && CLOSERS.includes(pending[j])) j++;
+        if (j >= pending.length) break;       // "3." may yet become "3.5"
+        if (" \\t".includes(pending[j])) { take(j); i = -1; }
+      }
+      if (pending.length > 220) {
+        const k = pending.lastIndexOf(", ");
+        if (k > 40) take(k + 1);
+      }
+    },
+    flush() { take(pending.length); },
+  };
+}
+
+// Procedural mouth movement: the fallback when her voice is off or this host has
+// none. Anime talking reads fine without real phonemes. A no-op when the 3D
+// avatar is absent (window.updateMouthSync undefined).
 let mouthTimer = null, talkStop = null;
 const VISEMES = ["A", "I", "U", "E", "O"];
 function startTalking() {
-  if (!window.updateMouthSync) return;
+  if (!window.updateMouthSync || speaking()) return;
   stopTalking();
   mouthTimer = setInterval(() => {
     window.updateMouthSync(VISEMES[(Math.random() * VISEMES.length) | 0]);
   }, 110);
 }
 function stopTalking() {
-  if (mouthTimer) { clearInterval(mouthTimer); mouthTimer = null; }
   if (talkStop) { clearTimeout(talkStop); talkStop = null; }
+  if (!mouthTimer) return;          // her voice owns the mouth; leave it be
+  clearInterval(mouthTimer); mouthTimer = null;
   if (window.updateMouthSync) window.updateMouthSync(null);
 }
-// For the one-shot voice reply (no token stream to bound it): talk for a spell
-// scaled to the reply length, then close.
+// For the one-shot voice reply (no token stream to bound it): speak it, or, with
+// no voice, talk for a spell scaled to the reply length, then close.
 function talkFor(text) {
+  if (speaking()) {
+    const s = sentences((line) => voice.say(line));
+    s.push(text || ""); s.flush();
+    return;
+  }
   startTalking();
   talkStop = setTimeout(stopTalking, Math.min(7000, 700 + (text || "").length * 45));
 }
@@ -642,6 +827,9 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
   bubble("you", prompt);
   say.value = ""; say.style.height = "auto";
   send.disabled = true;
+  voice.unlock();                   // this submit is the gesture audio needs
+  voice.stop();                     // and a new message interrupts the old reply
+  const spoken = sentences((line) => voice.say(line));
 
   const answer = bubble("kai", "");
   answer.innerHTML =
@@ -683,9 +871,11 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
         const token = JSON.parse(body).text || "";
         if (first) { answer.textContent = ""; first = false; startTalking(); }
         answer.textContent += token;
+        spoken.push(token);
         log.scrollTop = log.scrollHeight;
       }
     }
+    spoken.flush();
     if (first) answer.remove();
   } catch (err) {
     answer.remove();

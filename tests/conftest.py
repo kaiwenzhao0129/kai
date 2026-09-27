@@ -120,6 +120,10 @@ def config(tmp_path_factory):
             # prompt-injection test in another file, on CI, sometimes. Tests
             # that want a tick call one.
             "KAI_TASKS_ENABLED": "false",
+            # An empty voice directory, so Kai is silent in tests: whether this
+            # machine happens to have Piper and a voice in ~/kai/voices must not
+            # change the result. Tests that want a voice supply their own.
+            "KAI_VOICE_DIR": str(tmp_path_factory.mktemp("kai-voices")),
         }
     )
 

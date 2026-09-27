@@ -16,7 +16,16 @@ something that can hear and one door to hand the words to.
 Microphone -> VAD -> STT -> Kai Brain -> Response -> TTS -> Speaker
 ```
 
-Module 4 already decided where that chain is cut, and the decision stands:
+> **Amended 2026-09-27: TTS moved to the server.** The Pi this reasoning was
+> written for was cancelled on 2026-09-17; the speaker is a browser now, and a
+> browser has no Piper. `POST /speech/say` synthesises one sentence at a time
+> on Venus's CPU (~70 ms, never the 3080) and the home page plays it and
+> lip-syncs to it — see `docs/speech.md`, *Speaking*. What still holds below:
+> `/chat/voice` returns words, not audio, and the device still owns
+> `speaking` - the page plays the sound; the server only renders it.
+
+Module 4 already decided where that chain is cut, and the decision stood until
+the amendment above:
 
 > *"Only the listening half lives here. Speaking runs on whichever device has
 > the speaker — for the Raspberry Pi companion that is Piper, on the Pi, so

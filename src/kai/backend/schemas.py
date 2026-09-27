@@ -144,6 +144,11 @@ class StatusResponse(BaseModel):
     active_plans: int
     speech_backend: str
     speech_available: bool
+    voice_backend: str = "unavailable"
+    voice_available: bool = False
+    """Whether Kai can speak. The home page reads this to decide whether to
+    offer her voice at all, rather than offering one that returns 501."""
+
     modules: list[ModuleStatus]
 
 
@@ -456,6 +461,12 @@ class TranscriptResponse(BaseModel):
     speedup: float | None = None
     """Times faster than realtime. Below 1.0 means transcription is slower
     than the speech was, which will feel bad on a live device."""
+
+
+class SayRequest(BaseModel):
+    text: str = Field(min_length=1)
+    """A sentence or two. The length limit is enforced by `Voice.say`, so the
+    one number lives in one place."""
 
 
 class DiaryEntry(BaseModel):
