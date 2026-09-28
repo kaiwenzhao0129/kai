@@ -7,6 +7,7 @@ import collections
 import contextlib
 import io
 import os
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -70,9 +71,14 @@ def handle_zip(data: bytes, dest: Path, report: list[str]) -> None:
                 report.append("files/" + safe(name))
 
 
+# `unpack.py [pack ...]` unpacks just those; with no arguments, every pack not
+# yet extracted. A new batch of downloads then costs its own size, not all 9 GB.
+wanted = set(sys.argv[1:])
 for zpath in sorted(ZIPS.glob("*.zip")):
     pack = zpath.stem
     dest = OUT / pack
+    if (wanted and pack not in wanted) or (not wanted and dest.exists()):
+        continue
     report: list[str] = []
     handle_zip(zpath.read_bytes(), dest, report)
     exts = collections.Counter(

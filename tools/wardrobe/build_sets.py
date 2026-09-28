@@ -149,6 +149,123 @@ SETS = {
         "labels": {"eri": "Collar", "head ribbon": "Head ribbon", "camera": "Camera"},
         "shrink": {**TORSO, **HIPS},
     },
+    # -- batch 2, 2026-09-28 -------------------------------------------------
+    "punkcorset": {
+        "label": "Punk corset",
+        "pack": "3BON Punk_corset_Manuka__3BON_",
+        "fbx": "**/FBX/*.fbx",
+        "kind": "full",
+        "variants": {
+            "Punk corset Manuka": "Style 1",
+            "Punk corset Manuka 2": "Style 2",
+        },
+        "labels": {"Neckless": "Necklace"},
+        "shrink": {**TORSO, **HIPS},
+    },
+    "alluring": {
+        "label": "Alluring",
+        "pack": "Alluring",
+        "fbx": "**/Alluring_C09/Manuka/FBX/*.fbx",
+        "kind": "full",
+        # Prefab/ and Prefab/MA/ are the same colourways; MA is for Modular
+        # Avatar, which is Unity plumbing and means nothing here.
+        "variant_glob": "**/Alluring_C09/Manuka/Prefab/*.prefab",
+        "variant_strip": r"_C09_Alluring\(Manuka\)",
+        "groups": {"corset": ["Corset(Small)", "Corset(Big~Plus)"]},
+        "labels": {
+            "Corset(Small)": "Corset",
+            "Corset(Big~Plus)": "Corset (fuller cut)",
+        },
+        "shrink": {**TORSO, **HIPS},
+    },
+    "itazura": {
+        "label": "Itazura Devil",
+        "pack": "Irazura Devil Fullset",
+        "fbx": "**/for MANUKA/_FBX/MANUKA_ItazuraDevil.fbx",
+        "kind": "full",
+        "variant_glob": "**/for MANUKA/ItazuraDevil/*.prefab",
+        "labels": {"TOP": "Top", "Tights.2": "Tights (2)", "Garter.2": "Garter (2)"},
+        "shrink": {**TORSO, **HIPS, "Shrink_UpperLeg": 1},
+    },
+    "swan": {
+        "label": "SWAN",
+        "pack": "SWAN_FULLSET",
+        "fbx": "SWAN_MANUKA/**/FBX/*.fbx",
+        "kind": "full",
+        "variant_glob": "SWAN_MANUKA/**/SWAN/MANUKA/*.prefab",
+        "labels": {"Chuckles": "Buckles", "Bracelets R": "Bracelets"},
+        "shrink": {**TORSO, **HIPS},
+    },
+    "pastelwave": {
+        "label": "Pastel Wave",
+        "pack": "Siyu_PastelWave_Fullset",
+        "fbx": "unity/**/FBX/Manuka_Pastel.fbx",
+        "kind": "full",
+        # One prefab (black) and a material per colour, like Lemon hair.
+        "base_prefab": "Manuka_Pastel",
+        "material_variants": "**/Pastel_Wave/Material/PastelWave_*.mat",
+        "groups": {"bikini": ["Bikini", "Bikini_NoRope"]},
+        "labels": {"Bikini_NoRope": "Bikini (no rope)"},
+        "shrink": {},
+    },
+    "todaybikini": {
+        "label": "Today bikini",
+        "pack": "Today_manuka_bikini_1.0",
+        "fbx": "**/FBX/manuka_bikini.fbx",
+        "kind": "full",
+        "variants": {
+            "Manuka_bikini": "No. 1",
+            "Manuka_bikini_02": "No. 2",
+            "Manuka_bikini_03": "No. 3",
+        },
+        "shrink": {},
+    },
+    "succubus": {
+        "label": "Succubus bikini",
+        "pack": "Zero__Succubus_Bikini_Manuka_v1.0",
+        "fbx": "**/Fbx/Manuka/Succubus_Bikini_Manuka.fbx",
+        "kind": "full",
+        "variants": {"Succubus_Bikini_Manuka": "Default"},
+        "default_off": ["SC_Bikini_Tattoo"],
+        "labels": {
+            "SC_Bikini_Bra": "Top",
+            "SC_Bikini_Panty": "Bottom",
+            "SC_Bikini_Head_Wing": "Head wings",
+            "SC_Bikini_Wing": "Wings",
+            "SC_Bikini_Chocker": "Choker",
+            "SC_Bikini_Tail": "Tail",
+            "SC_Bikini_Tattoo": "Tattoo (solid)",
+            "SC_Bikini_Garter": "Garter",
+        },
+        "shrink": {},
+    },
+    "frillneko": {
+        "label": "Frill neko wear",
+        "pack": "_FRILL_NEKO_WEAR_Manuka",
+        "fbx": "**/FBX/*.fbx",
+        "kind": "full",
+        "variant_glob": "**/Prefab/*.prefab",
+        "shrink": {},
+    },
+    "questgear": {
+        "label": "Quest Gear",
+        "pack": "feathersheep Quest Gear 3",
+        "fbx": "**/fbx/Quesgear_manuka.fbx",
+        "kind": "full",
+        "variants": {"Quesgear_manuka": "Default"},
+        "labels": {"BootsCover": "Boot covers", "BackBag": "Backpack"},
+        "shrink": {**TORSO, **HIPS, "Shrink_UpperLeg": 1},
+    },
+    "inuinubone": {
+        "label": "Inuinubone",
+        "pack": "inuinubone",
+        "fbx": "inuinubone-manuka/unity/**/inuinubone-manuka.fbx",
+        "kind": "full",
+        "variants": {"inuinubone-manuka": "Default"},
+        "labels": {"long t": "Long tee", "socks1": "Socks", "socks2": "Socks (long)"},
+        "groups": {"socks": ["socks1", "socks2"]},
+        "shrink": {**TORSO, **HIPS},
+    },
     # Detective Diary is not here: its Manuka pack has meshes and prefabs but no
     # materials or textures - they are in the pack's shared download, which is
     # not among the files in hand (checked 2026-09-27).
@@ -196,6 +313,81 @@ EXTRAS = {
             for c in ("white", "black", "pink", "blue", "purple", "red")
         },
         "labels": {"L_ring.001": "Left", "R_ring.001": "Right"},
+        "shade": "costume",
+        "attach_to": "Head",
+    },
+}
+
+EXTRAS |= {
+    # -- batch 2, 2026-09-28 -------------------------------------------------
+    "bloomhair": {
+        "label": "Bloom braid bun",
+        "pack": "Bloom_braid_bun_Hair",
+        "fbx": "**/Bloom hair MANUKA.fbx",
+        "kind": "full",
+        "variants": {"Bloom hair MANUKA": "Default"},
+        "labels": {
+            "DANGO": "Bun",
+            "DANGO Side Back": "Side bun (back)",
+            "DANGO Side Front": "Side bun (front)",
+        },
+        "hides": [
+            "Manuka_atama",
+            "Manuka_hair_front",
+            "Manuka_hair_front_side",
+            "Manuka_hair_side",
+            "Manuka_hair_bun",
+            "Manuka_hair_twin",
+        ],
+        "shade": "hair",
+        "attach_to": "Head",
+    },
+    "softlonghair": {
+        "label": "Soft long hair",
+        "pack": "Long_Shoft_Hair",
+        "fbx": "**/O FBX/Manuka FBX.fbx",
+        "kind": "full",
+        "base_prefab": "Manuka Soft",
+        "material_variants": "**/Soft Long Hair/Materials/*.mat",
+        "hides": [
+            "Manuka_atama",
+            "Manuka_hair_front",
+            "Manuka_hair_front_side",
+            "Manuka_hair_side",
+            "Manuka_hair_bun",
+            "Manuka_hair_twin",
+        ],
+        "shade": "hair",
+        "attach_to": "Head",
+    },
+    "doggy": {
+        "label": "Doggy ears & tail",
+        "pack": "_Luu+rium_Doggy_set_v1.0.0",
+        "fbx": "unity/**/Doggy set/FBX/Doggy_set.fbx",
+        "kind": "full",
+        "variants": {
+            "Retriever": "Retriever",
+            "Shiba_tail": "Shiba",
+            "dalmatian_set": "Dalmatian",
+        },
+        "labels": {"retriever_ear": "Ears", "retriever_tail": "Tail"},
+        "shade": "costume",
+    },
+    "platformshoes": {
+        "label": "Platform canvas shoes",
+        "pack": "Platform_Canvas_Shoes",
+        "fbx": "**/MANUKA/FBX/*.fbx",
+        "kind": "full",
+        "variants": {"MANUKA_001_Platform Canvas Shoes": "Default"},
+        "labels": {"upper2_low": "Shoes"},
+        "shade": "costume",
+    },
+    "questhat": {
+        "label": "Quest Gear hat",
+        "pack": "feathersheep Quest Gear 3",
+        "fbx": "Quesgear_manuka1.00/**/fbx/QuesgearHat.fbx",
+        "kind": "full",
+        "variants": {"QuesgearHat": "Default"},
         "shade": "costume",
         "attach_to": "Head",
     },
@@ -310,6 +502,13 @@ def resolve_mesh(name: str, meshes_info: dict) -> str | None:
 def build_full(cfg, pack, meshes_info, bake):
     variants, parts_seen = {}, {}
     plan = list(cfg.get("variants", {}).items())
+    # A folder of colourway prefabs (Alluring's nine, Itazura Devil's eighteen)
+    # is listed by glob rather than by hand; `variant_strip` trims the part of
+    # the name every one of them shares.
+    if cfg.get("variant_glob"):
+        strip = re.compile(cfg.get("variant_strip") or r"(?!)")
+        for found in sorted(pack.glob(cfg["variant_glob"])):
+            plan.append((found, pretty(strip.sub("", found.stem))))
     # A pack with one prefab but a folder of colour materials (Lemon hair: nine
     # hair colours) gets a variant per material, worn on the prefab's meshes.
     swap = {}
@@ -324,12 +523,15 @@ def build_full(cfg, pack, meshes_info, bake):
                 plan.append((base, label, vid))
     for item in plan:
         stem, label = item[0], item[1]
-        # A key may be a path glob when a pack names every colour's prefab the
-        # same (the earrings: MANUKA/pink/MANUKA.prefab, MANUKA/red/...).
-        by_path = "/" in stem
-        slug = label if by_path else stem
+        if isinstance(stem, Path):  # found by `variant_glob`
+            prefab, slug = stem, label
+        else:
+            # A key may be a path glob when a pack names every colour's prefab
+            # the same (the earrings: MANUKA/pink/MANUKA.prefab, MANUKA/red/...).
+            by_path = "/" in stem
+            slug = label if by_path else stem
+            prefab = next(pack.glob(stem if by_path else f"**/{stem}.prefab"))
         vid = item[2] if len(item) > 2 else re.sub(r"\W+", "_", slug).strip("_").lower()
-        prefab = next(pack.glob(stem if by_path else f"**/{stem}.prefab"))
         p = read_prefab(prefab)
         textures, parts, shapes = {}, {}, {}
         for r in p.renderers:
@@ -533,7 +735,10 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
         part = {"label": labels.get(m, pretty(m)), "meshes": [m]}
         if m in groups:
             part["group"] = groups[m]
-        if first_parts.get(m) is False:
+        # `default_off`: parts that are worn only when asked for - a decal whose
+        # shape comes from a mask the converter does not read (the Succubus
+        # tattoo renders as a solid block without it).
+        if first_parts.get(m) is False or m in cfg.get("default_off", ()):
             part["default"] = False
         parts[m] = part
     for v in variants.values():
