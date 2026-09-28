@@ -22,6 +22,7 @@ from kai.backend.deps import (
     RecorderDep,
     RunsDep,
     ToolsDep,
+    VoiceDep,
 )
 from kai.backend.schemas import (
     CheckFailure,
@@ -179,6 +180,7 @@ def evaluate(
     nodes: NodesDep,
     personality: PersonalityDep,
     config: ConfigDep,
+    voice: VoiceDep,
     name: str | None = None,
 ) -> list[CheckOutcome]:
     """Ask Kai whether it still works. Slow: this uses the real model.
@@ -199,6 +201,7 @@ def evaluate(
         # scheduler and skip under this endpoint.
         "recorder": recorder,
         "config": config,
+        "voice": voice,
     }
     return [_check(c) for c in recorder.evaluate(parts, only=name)]
 

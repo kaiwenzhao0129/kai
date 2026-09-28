@@ -121,6 +121,22 @@ class ModuleStatus(BaseModel):
     spec: str
 
 
+VoiceEngine = Literal["sovits", "piper", "unavailable"]
+
+
+class VoiceHealth(BaseModel):
+    """Which engine is speaking, and whether it is the one configured."""
+
+    engine: VoiceEngine
+    degraded: bool
+    """The configured engine is failing; the fallback is speaking."""
+    reason: str | None = None
+    realtime_factor: float | None = None
+    """Seconds of audio per second of work, as the last `voice-keeps-up`
+    check measured it. None until that check has run."""
+    since: datetime | None = None
+
+
 class StatusResponse(BaseModel):
     version: str
     environment: str
@@ -146,6 +162,8 @@ class StatusResponse(BaseModel):
     speech_available: bool
     voice_backend: str = "unavailable"
     voice_available: bool = False
+    voice_health: VoiceHealth | None = None
+    """None for a synthesizer this schema has no name for."""
     """Whether Kai can speak. The home page reads this to decide whether to
     offer her voice at all, rather than offering one that returns 501."""
 

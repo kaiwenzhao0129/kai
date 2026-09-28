@@ -35,6 +35,8 @@ import time
 import urllib.error
 import urllib.request
 import wave
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 from urllib.parse import urlsplit
@@ -42,6 +44,7 @@ from urllib.parse import urlsplit
 from kai.config import Config, VoiceConfig
 from kai.errors import SpeechError, VoiceUnavailableError
 from kai.logging import get_logger
+from kai.speech.models import VoiceState
 
 __all__ = [
     "Voice",
@@ -51,6 +54,9 @@ __all__ = [
     "FallbackSynthesizer",
     "NullSynthesizer",
     "MAX_SAY_CHARS",
+    "DIAGNOSTIC_LINE",
+    "DOWNGRADE_NOTICE",
+    "EVENT_PRODUCER",
     "speakable",
 ]
 
@@ -59,6 +65,20 @@ log = get_logger(__name__)
 MAX_SAY_CHARS = 2000
 """One request is meant to be a sentence or two. Long enough for a paragraph a
 client chose not to split, short enough that a mistake cannot tie up the CPU."""
+
+DIAGNOSTIC_LINE = "Checking that my voice still sounds like me."
+"""What the half-hourly `voice` self-check says, to time it. Long enough that
+the fixed cost of a request does not dominate the measurement."""
+
+DOWNGRADE_NOTICE = (
+    "My usual voice isn't available right now, so I'm speaking with my backup one."
+)
+"""Said once when the configured engine starts failing - not once a turn. ASCII
+on purpose: it travels to the page in a response header."""
+
+EVENT_PRODUCER = "kai-voice"
+"""The producer name the voice's fallback and recovery events are recorded
+under. `KAI_EVENT_PRODUCERS` must name it, as it must any producer."""
 
 
 # -- what to say ---------------------------------------------------------------
@@ -310,6 +330,46 @@ class FallbackSynthesizer:
         self._cooldown_s = cooldown_s
         self._resting_until = 0.0
         self.name = primary.name
+        self._since: datetime | None = None
+        self._reason: str | None = None
+        self._state_lock = threading.Lock()
+        self._watchers: list[Callable[[bool, str | None], None]] = []
+
+    def watch(self, callback: Callable[[bool, str | None], None]) -> None:
+        """Be told when the primary starts failing, and when it answers again.
+
+        Once per change, not once per sentence: a stopped container fails every
+        sentence for as long as it is stopped, and a watcher that announces
+        each one would say the same thing all through the reply.
+        """
+        self._watchers.append(callback)
+
+    @property
+    def speaking(self) -> str:
+        """The engine that said the last sentence."""
+        return self._fallback.name if self._since is not None else self._primary.name
+
+    def state(self) -> tuple[bool, str | None, datetime | None]:
+        """(degraded, reason, since). A primary that is not listening counts
+        as degraded before any sentence has failed on it, so `/status` does not
+        claim the configured voice while nothing would answer it."""
+        with self._state_lock:
+            since, reason = self._since, self._reason
+        if since is None and not self._primary.available():
+            return True, f"{self._primary.name} is not answering", None
+        return since is not None, reason, since
+
+    def _change(self, degraded: bool, reason: str | None) -> None:
+        with self._state_lock:
+            if degraded == (self._since is not None):
+                return
+            self._since = datetime.now(UTC) if degraded else None
+            self._reason = reason if degraded else None
+        for watcher in self._watchers:
+            try:
+                watcher(degraded, reason)
+            except Exception:  # noqa: BLE001 - a watcher must not cost a sentence
+                log.exception("voice watcher failed")
 
     @property
     def voice_name(self) -> str:
@@ -319,7 +379,7 @@ class FallbackSynthesizer:
     def synthesize(self, text: str) -> bytes:
         if time.monotonic() >= self._resting_until:
             try:
-                return self._primary.synthesize(text)
+                audio = self._primary.synthesize(text)
             except SpeechError as exc:
                 self._resting_until = time.monotonic() + self._cooldown_s
                 log.warning(
@@ -329,6 +389,10 @@ class FallbackSynthesizer:
                     self._cooldown_s,
                     exc,
                 )
+                self._change(True, str(exc))
+            else:
+                self._change(False, None)
+                return audio
         return self._fallback.synthesize(text)
 
     def available(self) -> bool:
@@ -340,11 +404,84 @@ def _label(synthesizer: Synthesizer) -> str:
     return f"{synthesizer.name} ({name})" if name else synthesizer.name
 
 
+def _wav_seconds(audio: bytes) -> float | None:
+    try:
+        with wave.open(io.BytesIO(audio)) as wav:
+            return wav.getnframes() / wav.getframerate()
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return None
+
+
 class Voice:
     """Kai's speaking voice."""
 
     def __init__(self, synthesizer: Synthesizer) -> None:
         self._synthesizer = synthesizer
+        self._observers: list[Callable[[VoiceState], None]] = []
+        self._notice: str | None = None
+        self._notice_lock = threading.Lock()
+        self._realtime: float | None = None
+        watch = getattr(synthesizer, "watch", None)
+        if callable(watch):
+            watch(self._changed)
+
+    def observe(self, callback: Callable[[VoiceState], None]) -> None:
+        """Be told when her voice falls back or comes back. The backend records
+        these as events; this module does not know events exist."""
+        self._observers.append(callback)
+
+    def _changed(self, degraded: bool, reason: str | None) -> None:
+        with self._notice_lock:
+            # Set on the way down, cleared on the way up: a voice that recovers
+            # before anyone hears from it has nothing left to announce.
+            self._notice = DOWNGRADE_NOTICE if degraded else None
+        state = self.health()
+        for observer in self._observers:
+            try:
+                observer(state)
+            except Exception:  # noqa: BLE001 - an observer must not cost a sentence
+                log.exception("voice observer failed")
+
+    def take_notice(self) -> str | None:
+        """The downgrade announcement, handed out exactly once.
+
+        Whoever asks first gets it and nobody gets it again, so she says it
+        once per fallback however many sentences, turns or pages follow. The
+        half-hourly check does not ask: a notice found at 3 a.m. should be said
+        to the next person who hears her, not to an empty room.
+        """
+        with self._notice_lock:
+            notice, self._notice = self._notice, None
+        return notice
+
+    @property
+    def speaking(self) -> str:
+        """The engine that said the last sentence. Cheap: no probe."""
+        return str(getattr(self._synthesizer, "speaking", self._synthesizer.name))
+
+    def health(self) -> VoiceState:
+        """Which engine is speaking, whether it is the configured one, and how
+        fast it was last measured."""
+        synthesizer = self._synthesizer
+        state = getattr(synthesizer, "state", None)
+        degraded, reason, since = state() if callable(state) else (False, None, None)
+        engine = self.speaking if synthesizer.available() else "unavailable"
+        return VoiceState(
+            engine=engine,
+            degraded=degraded,
+            reason=reason,
+            since=since,
+            realtime_factor=self._realtime,
+        )
+
+    def measure(self, text: str = DIAGNOSTIC_LINE) -> VoiceState:
+        """Say `text`, time it, and remember how many times realtime it ran."""
+        started = time.monotonic()
+        audio = self.say(text)
+        took = time.monotonic() - started
+        seconds = _wav_seconds(audio)
+        self._realtime = seconds / took if seconds and took > 0 else None
+        return self.health()
 
     @classmethod
     def from_config(cls, config: Config | VoiceConfig) -> Voice:

@@ -633,6 +633,45 @@ def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
     )
 
 
+MIN_VOICE_REALTIME = 1.0
+"""How fast her voice must be made, in seconds of audio per second of work.
+
+Below 1.0 she cannot keep up with herself: each sentence ends before the next
+is ready, and every reply stutters. GPT-SoVITS on Venus's CPU measures ~1.5x
+warm (docs/speech.md), so this has room without hiding a real slowdown.
+"""
+
+
+def _voice_keeps_up(parts: dict[str, Any]) -> Outcome:
+    """The configured voice is the one speaking, and it keeps up.
+
+    It speaks a fixed line through the same path a reply takes, so a stopped
+    GPT-SoVITS container shows up here - as a fallback to Piper - within half an
+    hour, rather than when somebody notices she sounds different.
+    """
+    expected = f"the configured voice speaks, at least {MIN_VOICE_REALTIME:g}x realtime"
+    voice = parts.get("voice")
+    if voice is None:
+        return skipped(expected, "no voice is wired")
+    if not voice.available():
+        return skipped(expected, f"no voice on this host ({voice.backend})")
+    try:
+        state = voice.measure()
+    except Exception as exc:  # noqa: BLE001 - the failure is the result
+        return failed(expected, f"{type(exc).__name__}: {exc}")
+    if state.degraded:
+        return failed(
+            expected,
+            f"{state.engine} is speaking instead: {state.reason or 'unknown'}",
+        )
+    realtime = state.realtime_factor
+    if realtime is None:
+        return failed(expected, f"{state.engine} returned audio that is not a WAV")
+    if realtime < MIN_VOICE_REALTIME:
+        return failed(expected, f"{state.engine} at {realtime:.2f}x realtime")
+    return passed(expected, f"{state.engine} at {realtime:.1f}x realtime")
+
+
 BUILTIN: Sequence[Check] = (
     Check("brain-answers", "The model responds at all.", _brain_answers),
     Check(
@@ -665,6 +704,11 @@ BUILTIN: Sequence[Check] = (
         "backup-recent",
         "Something is still being written to the backup disk.",
         _backups_are_recent,
+    ),
+    Check(
+        "voice-keeps-up",
+        "Her configured voice is speaking, faster than realtime.",
+        _voice_keeps_up,
     ),
     Check(
         "evidence-consistent",

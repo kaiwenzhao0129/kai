@@ -323,6 +323,13 @@ were run both ways, with the chat model resident:
 | voice | **1.5× realtime**; ~1-2 s to her first sentence | **does not run**: the weights fail to load with 378 MB free, and every request errors `KeyError: 'default'` |
 | `qwen3:14b` | 74.5 tok/s, 100% GPU | unchanged, but only because SoVITS failed |
 
+**Re-measured the same day, more carefully** (`docs/speech.md`, *The 3080,
+re-measured*). With the embedder moved off the card, SoVITS does fit *beside an
+already-loaded* `qwen3:14b`: 7.2× realtime, chat unchanged. But the chat model
+loaded *after* it, as on any reboot, splits onto the CPU at **26.7 tok/s**, and
+no check notices, because `brain-answers-quickly`'s floor is 10. So the voice
+stays on the CPU. `deploy/gpu-bench.sh --reload` is the test to re-run.
+
 The card has ~1.65 GB free beside `qwen3:14b` at 16k context, and SoVITS needs
 more. Moving it there means making room: a smaller context, or a quantised KV
 cache. That is a change to the chat model, so it is a person's decision. The
@@ -338,6 +345,12 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
 - Voice: time to first audio is ~1-2 s (Piper's was ~70 ms), and an occasional
   line still garbles. Both are properties of SoVITS on a CPU, not bugs to chase.
+  Module G (2026-09-28) shortened the first chunk to a clause, and made the
+  voice observable: the `voice-keeps-up` check, `voice_health` in `/status`,
+  events, and the notice said once when she falls back.
+- `brain-answers-quickly` passes a chat model split across GPU and CPU (26.7
+  tok/s against a floor of 10). A placement check - `size_vram == size` in
+  `/api/ps` - would catch it; `deploy/gpu-bench.sh` already flags it.
 - Wardrobe:
   - Detective Diary is missing its textures (they come from the pack's shared
     download).
