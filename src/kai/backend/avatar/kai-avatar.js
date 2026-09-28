@@ -26,6 +26,7 @@ import { VRMExpressionPresetName } from "@pixiv/three-vrm";
 import { Wardrobe } from "./wardrobe/wardrobe.js";
 import { createWardrobeAPI } from "./wardrobe/bridge.js";
 import { createWardrobeHUD } from "./wardrobe/hud.js";
+import { OutfitSets } from "./wardrobe/outfits.js";
 import { KAI_CATALOG } from "./kai-catalog.js";
 
 // ---------------------------------------------------------------------------
@@ -33,7 +34,7 @@ import { KAI_CATALOG } from "./kai-catalog.js";
 // ---------------------------------------------------------------------------
 
 const CONFIG = {
-  character: null, // null → KAI_CATALOG.defaultCharacter; or ?character=shinra
+  character: null, // null → KAI_CATALOG.defaultCharacter; or ?character=<id>
   variant: null, // null → that character's defaultVariant; or ?variant=...
   // 'sequential' frees the old model before fetching the next: lowest peak VRAM
   // on the iGPU (Manuka alone carries ~460 face morph targets). 'overlap' keeps
@@ -811,7 +812,41 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
 // Boot
 // ---------------------------------------------------------------------------
 
-export async function boot({ container, feed = true, onStatus, onError }) {
+// What she was wearing last time, per browser: a convenience, so it tolerates
+// storage being unavailable and a remembered set that no longer exists.
+function rememberOutfit(outfits, forced) {
+  const KEY = "kai.outfit";
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(KEY) || "null");
+  } catch {}
+  const save = () => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(outfits.getState()));
+    } catch {}
+  };
+  const listen = () => {
+    for (const type of ["setchange", "partchange", "extrachange"]) outfits.addEventListener(type, save);
+  };
+  const setId = forced || saved?.setId;
+  const restoreSet =
+    setId && setId !== "uniform"
+      ? outfits.select(setId, forced ? undefined : saved?.variantId).then(() => {
+          if (!forced) for (const [id, on] of Object.entries(saved?.parts ?? {})) outfits.togglePart(id, on);
+        })
+      : Promise.resolve();
+  restoreSet
+    .catch(() => {})
+    .then(() =>
+      // Accessories too (a hairstyle, earrings), each in its remembered colour.
+      Promise.all(
+        Object.entries(saved?.extras ?? {}).map(([id, variantId]) => outfits.wearExtra(id, variantId).catch(() => {})),
+      ),
+    )
+    .finally(listen);
+}
+
+export async function boot({ container, feed = true, onStatus, onError, hudContainer }) {
   const avatar = new Avatar(container);
   if (onStatus) avatar.onStatus = onStatus;
   avatar.animate(); // render immediately (empty scene) so failures are visible
@@ -821,9 +856,21 @@ export async function boot({ container, feed = true, onStatus, onError }) {
   window.updateMouthSync = (p, level) => avatar.updateMouthSync(p, level);
   window.KaiAvatar = avatar;
 
-  // Wardrobe API + the top-right HUD. `setMood` routes into Kai's own emotion
-  // mapper, so "wardrobe.setMood" and a feed frame mean the same thing.
+  // Outfit sets: whole costumes converted from the Booth packs, worn over the
+  // one body. Listed in sets/index.json next to the models (the converter
+  // writes it), so a new costume needs no code change.
+  const character = KAI_CATALOG.characters[KAI_CATALOG.defaultCharacter];
+  avatar.outfits = character?.sets
+    ? new OutfitSets(avatar.wardrobe, {
+        indexUrl: KAI_CATALOG.basePath + character.sets.index,
+        builtin: character.sets.builtin,
+      })
+    : null;
+
+  // Wardrobe API + HUD. `setMood` routes into Kai's own emotion mapper, so
+  // "wardrobe.setMood" and a feed frame mean the same thing.
   window.KaiWardrobe = createWardrobeAPI(avatar.wardrobe, {
+    outfits: avatar.outfits,
     expressionDriver: {
       get mood() {
         return avatar.currentEmotion;
@@ -831,7 +878,7 @@ export async function boot({ container, feed = true, onStatus, onError }) {
       setMood: (mood) => avatar.setKaiState(mood),
     },
   });
-  createWardrobeHUD(window.KaiWardrobe, avatar.wardrobe);
+  createWardrobeHUD(window.KaiWardrobe, avatar.wardrobe, hudContainer ? { container: hudContainer } : {});
 
   const params = new URLSearchParams(location.search);
   try {
@@ -841,6 +888,7 @@ export async function boot({ container, feed = true, onStatus, onError }) {
     if (onError) onError(e);
     // Leave the lit empty scene up; the HUD shows the error.
   }
+  if (avatar.outfits && avatar.vrm) rememberOutfit(avatar.outfits, params.get("set"));
 
   if (feed) {
     window.KaiFeed = connectFeed(

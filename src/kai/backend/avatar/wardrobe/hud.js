@@ -39,6 +39,14 @@ const STYLES = `
 .kai-hud footer .msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .kai-hud footer .gpu{flex:none;white-space:nowrap}
 .kai-hud.err footer .msg{color:#ff9aa6;opacity:1}
+.kai-hud.docked{position:absolute;max-height:calc(100% - 24px)}
+.kai-hud .sets{display:flex;flex-direction:column;gap:3px}
+.kai-hud .sets button{text-align:left;background:rgba(255,255,255,.04);color:inherit;border:1px solid rgba(255,255,255,.08);
+  border-radius:6px;padding:5px 8px;font:inherit;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.kai-hud .sets button:hover{background:rgba(255,255,255,.1)}
+.kai-hud .sets button[aria-pressed=true]{background:#7c5cff;border-color:#9c84ff;color:#fff}
+.kai-hud .sets button small{opacity:.6}
+.kai-hud [hidden]{display:none!important}
 @keyframes kai-spin{to{transform:rotate(360deg)}}
 @media (max-width:480px){.kai-hud{width:200px}}
 `;
@@ -59,6 +67,14 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
   const charSel = h('select', { ariaLabel: 'Character' });
   const variants = h('div', { className: 'seg', role: 'group' });
   const layers = h('div');
+  // Outfit sets: pick a whole costume, then its colourway, then its pieces.
+  const sets = h('div', { className: 'sets', role: 'group' });
+  const colours = h('div', { className: 'seg', role: 'group' });
+  const parts = h('div');
+  const charRow = h('div', {}, h('label', { className: 't', textContent: 'Character' }), charSel);
+  const modelRow = h('div', {}, h('label', { className: 't', textContent: 'Model' }), variants);
+  const colourRow = h('div', {}, h('label', { className: 't', textContent: 'Colour' }), colours);
+  const hasSets = !!api.listSets;
   const meshFilter = h('input', { type: 'search', placeholder: 'filter meshes…' });
   const meshes = h('div', { className: 'meshes' });
   const msg = h('span', { className: 'msg', textContent: 'idle' });
@@ -70,13 +86,19 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
       h('span', { className: 'dot' }), h('b', { textContent: 'Wardrobe' }), h('span', { className: 'chev', textContent: '▾' })),
     bar,
     h('div', { className: 'body' },
-      h('div', {}, h('label', { className: 't', textContent: 'Character' }), charSel),
-      h('div', {}, h('label', { className: 't', textContent: 'Outfit' }), variants),
-      h('div', {}, h('label', { className: 't', textContent: 'Accessories' }), layers),
+      charRow,
+      modelRow,
+      hasSets ? h('div', {}, h('label', { className: 't', textContent: 'Outfit set' }), sets) : null,
+      hasSets ? colourRow : null,
+      hasSets ? h('div', {}, h('label', { className: 't', textContent: 'In this set' }), parts) : null,
+      h('div', {}, h('label', { className: 't', textContent: hasSets ? 'Hair & extras' : 'Accessories' }), layers),
       devMeshes ? h('details', {}, h('summary', { textContent: 'Sub-meshes (raw)' }), h('div', { style: 'margin-top:6px' }, meshFilter), meshes) : null,
     ),
     h('footer', {}, msg, gpu),
   );
+  // Docked inside a page region (the home page's stage) rather than floating
+  // over the whole window, where it covered the chat when opened.
+  if (container !== document.body) root.classList.add('docked');
   container.append(root);
 
   root.querySelector('header').addEventListener('click', () => {
@@ -95,13 +117,18 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
 
   function renderCharacters() {
     const { characterId } = selected();
-    charSel.replaceChildren(...api.listCatalog().map((c) =>
+    const list = api.listCatalog();
+    charSel.replaceChildren(...list.map((c) =>
       h('option', { value: c.id, textContent: c.label, selected: c.id === characterId })));
+    charRow.hidden = hasSets && list.length < 2;
   }
 
   function renderVariants() {
     const { characterId, variantId } = selected();
     const c = api.listCatalog().find((x) => x.id === characterId);
+    // With outfit sets, whole-model variants are rare; show the row only if
+    // there is actually a choice to make.
+    modelRow.hidden = hasSets && (c?.variants ?? []).length < 2;
     variants.replaceChildren(...(c?.variants ?? []).map((v) => {
       const b = h('button', { type: 'button', textContent: v.label });
       b.setAttribute('aria-pressed', String(v.id === variantId));
@@ -110,16 +137,74 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
     }));
   }
 
+  function renderSets() {
+    if (!hasSets) return;
+    const current = api.getOutfit();
+    const list = api.listSets();
+    sets.replaceChildren(...list.map((s) => {
+      const b = h('button', { type: 'button' }, h('span', { textContent: s.label }),
+        s.variants.length > 1 ? h('small', { textContent: `${s.variants.length} colours` }) : null);
+      b.setAttribute('aria-pressed', String(s.id === current?.setId));
+      b.addEventListener('click', () => {
+        root.classList.add('busy');
+        msg.textContent = `putting on ${s.label}…`;
+        Promise.resolve(api.selectSet(s.id))
+          .catch((err) => {
+            root.classList.add('err');
+            msg.textContent = `couldn't put on ${s.label}: ${err?.message ?? err}`;
+            msg.title = msg.textContent;
+          })
+          .finally(() => root.classList.remove('busy'));
+      });
+      return b;
+    }));
+    const active = list.find((s) => s.id === current?.setId);
+    colourRow.hidden = !active || active.variants.length < 2;
+    colours.replaceChildren(...(active?.variants ?? []).map((v) => {
+      const b = h('button', { type: 'button', textContent: v.label });
+      b.setAttribute('aria-pressed', String(v.id === current?.variantId));
+      b.addEventListener('click', () => run(api.setSetVariant(v.id)));
+      return b;
+    }));
+    const pieces = api.listParts();
+    parts.replaceChildren(...(pieces.length ? pieces.map((p) => {
+      const cb = h('input', { type: 'checkbox', checked: p.on });
+      cb.addEventListener('change', () => { api.togglePart(p.id, cb.checked); renderSets(); });
+      return h('label', { className: 'chk' }, cb, h('span', { textContent: p.label }),
+        h('small', { textContent: p.group ? 'one of' : '' }));
+    }) : [h('div', { className: 'empty', textContent: 'nothing to toggle' })]));
+  }
+
   function renderLayers() {
-    const list = api.listLayers();
-    if (!list.length) { layers.replaceChildren(h('div', { className: 'empty', textContent: 'none defined' })); return; }
-    layers.replaceChildren(...list.map((l) => {
+    const list = hasSets ? api.listExtras() : api.listLayers();
+    const rows = list.map((l) => {
       const cb = h('input', { type: 'checkbox', checked: l.on });
       cb.dataset.layer = l.id;
       cb.addEventListener('change', () => api.toggleLayer(l.id, cb.checked));
       return h('label', { className: 'chk' }, cb, h('span', { textContent: l.label }),
         h('small', { textContent: l.group ?? (l.kind === 'prop' ? 'prop' : '') }));
-    }));
+    });
+    // Accessories (a hairstyle, earrings): a checkbox to wear, and a colour.
+    for (const a of hasSets ? api.listAccessories() : []) {
+      const cb = h('input', { type: 'checkbox', checked: a.on });
+      const busy = (p) => {
+        root.classList.add('busy');
+        Promise.resolve(p)
+          .catch((err) => { root.classList.add('err'); msg.textContent = String(err?.message ?? err); })
+          .finally(() => { root.classList.remove('busy'); renderLayers(); renderMeshes(); });
+      };
+      cb.addEventListener('change', () => busy(api.toggleAccessory(a.id, cb.checked)));
+      const row = [cb, h('span', { textContent: a.label })];
+      if (a.variants.length > 1) {
+        const sel = h('select', { ariaLabel: `${a.label} colour`, style: 'width:auto;margin-left:auto;padding:1px 4px' },
+          ...a.variants.map((v) => h('option', { value: v.id, textContent: v.label, selected: v.id === a.variantId })));
+        sel.addEventListener('click', (e) => e.preventDefault()); // keep the label from toggling
+        sel.addEventListener('change', () => { cb.checked = true; busy(api.setAccessoryVariant(a.id, sel.value)); });
+        row.push(sel);
+      }
+      rows.push(h('label', { className: 'chk' }, ...row));
+    }
+    layers.replaceChildren(...(rows.length ? rows : [h('div', { className: 'empty', textContent: 'none defined' })]));
   }
 
   function renderMeshes() {
@@ -141,7 +226,22 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
   }
 
   function renderAll() {
-    renderCharacters(); renderVariants(); renderLayers(); renderMeshes(); renderGpu();
+    renderCharacters(); renderVariants(); renderSets(); renderLayers(); renderMeshes(); renderGpu();
+  }
+
+  if (hasSets) {
+    api.onOutfit('setchange', (e) => {
+      root.classList.remove('err');
+      msg.textContent = `wearing ${e.detail.setId}${e.detail.variantId ? ` · ${e.detail.variantId}` : ''}`;
+      renderSets(); renderLayers(); renderMeshes(); renderGpu();
+    });
+    api.onOutfit('partchange', () => { renderSets(); renderMeshes(); });
+    api.onOutfit('catalogchange', () => { renderSets(); renderLayers(); });
+    api.onOutfit('extrachange', () => { renderLayers(); renderMeshes(); });
+    api.onOutfit('error', (e) => {
+      root.classList.add('err');
+      msg.textContent = String(e.detail.error?.message ?? e.detail.error);
+    });
   }
 
   const on = (t, fn) => wardrobe.addEventListener(t, fn);
@@ -163,7 +263,7 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
   on('layerchange', (e) => {
     const cb = layers.querySelector(`input[data-layer="${CSS.escape(e.detail.layerId)}"]`);
     if (cb) cb.checked = e.detail.on;
-    renderMeshes(); renderGpu();
+    renderSets(); renderMeshes(); renderGpu();
   });
   on('error', (e) => {
     if (!wardrobe.loading) { root.classList.remove('busy'); bar.style.width = '0'; }

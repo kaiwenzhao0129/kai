@@ -155,6 +155,10 @@ export class Wardrobe extends EventTarget {
       this._pending = null;
 
       this._restoreState(vrm, state);
+      // The rest pose, captured while it still IS the rest pose: outfit sets
+      // (outfits.js) bind their cloth against it, long after the idle pose and
+      // spring bones have moved every bone.
+      this._rest = captureRest(vrm.scene);
       // Mood/idle controllers re-bind + snap here. Bones are still at rest at this point,
       // so hosts can capture rest rotations; the carried-over pose is applied right after.
       this._emit('vrmchange', { vrm, previous, state });
@@ -487,6 +491,15 @@ export class Wardrobe extends EventTarget {
 }
 
 // ─── helpers ───────────────────────────────────────────────────────────────
+
+/** Every node's local transform, as a Matrix4, keyed by the node. */
+function captureRest(root) {
+  const rest = new Map();
+  root.traverse((o) => {
+    rest.set(o, new THREE.Matrix4().compose(o.position, o.quaternion, o.scale));
+  });
+  return rest;
+}
 
 function toMatcher(p) {
   if (p instanceof RegExp) return (n) => p.test(n);

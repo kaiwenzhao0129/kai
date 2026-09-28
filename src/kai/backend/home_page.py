@@ -125,6 +125,7 @@ body::after {
 .stage {
   display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: .3rem; padding: 1.6rem 1.2rem; min-height: 0;
+  position: relative; /* the wardrobe panel docks in here, not over the chat */
 }
 /* The 3D avatar is the face. It renders into a canvas that fills the stage, over
    the mood-lit background. No 2D fallback: this surface is the avatar. */
@@ -927,6 +928,9 @@ if (!window.WebGLRenderingContext) {
   boot({
     container: host,
     feed: true,
+    // Dock the wardrobe in the avatar's column: floating over the window, it
+    // covered the chat whenever it was opened.
+    hudContainer: document.querySelector(".stage"),
     // The avatar's feed is this page's only feed, so route its state into the
     // room lighting and the mood label that FACE_JS used to drive.
     onStatus: (s) => {
