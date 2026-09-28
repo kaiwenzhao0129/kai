@@ -155,7 +155,10 @@ SETS = {
         "pack": "3BON Punk_corset_Manuka__3BON_",
         "fbx": "**/FBX/*.fbx",
         "kind": "full",
-        "variants": {"Punk corset Manuka": "Style 1", "Punk corset Manuka 2": "Style 2"},
+        "variants": {
+            "Punk corset Manuka": "Style 1",
+            "Punk corset Manuka 2": "Style 2",
+        },
         "labels": {"Neckless": "Necklace"},
         "shrink": {**TORSO, **HIPS},
     },
@@ -323,8 +326,11 @@ EXTRAS |= {
         "fbx": "**/Bloom hair MANUKA.fbx",
         "kind": "full",
         "variants": {"Bloom hair MANUKA": "Default"},
-        "labels": {"DANGO": "Bun", "DANGO Side Back": "Side bun (back)",
-                    "DANGO Side Front": "Side bun (front)"},
+        "labels": {
+            "DANGO": "Bun",
+            "DANGO Side Back": "Side bun (back)",
+            "DANGO Side Front": "Side bun (front)",
+        },
         "hides": [
             "Manuka_atama",
             "Manuka_hair_front",
