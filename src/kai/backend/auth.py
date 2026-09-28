@@ -82,6 +82,10 @@ COOKIE_PATHS = frozenset(
         # The wardrobe's persona cards. Names, descriptions and asset URLs -
         # presentation, the same class of thing as `/avatar/`.
         "/personas",
+        # What Kai is showing beside the avatar (Track B). A note Kai put up
+        # is on the screen already, and the cookie can already ask Kai anything
+        # through `/chat/stream`, so reading the board widens nothing.
+        "/canvas",
     }
 )
 """Exactly the pages. Not `/diary/entries` and not `/runs`: both are
@@ -140,6 +144,13 @@ renders once and then 401s every model it reaches for."""
 SAFE_METHODS = frozenset({"GET", "HEAD"})
 
 PERSONA_SWITCH = re.compile(r"^/personas/[a-z0-9][a-z0-9-]{0,31}/activate$")
+
+CANVAS_TIDY = re.compile(r"^/canvas(/items/[a-z]{1,8})?$")
+"""The page's own board controls: dismiss a card, clear the board (`DELETE`),
+and pick a scene (`PUT /canvas/scene`). Taking a note off a screen or changing
+the backdrop is less than the cookie can already ask Kai to do. Putting
+something *on* the board (`POST /canvas/items`) stays token-only: a stolen
+cookie may tidy the screen, not write on it."""
 
 
 def _cookie_readable(path: str) -> bool:
@@ -258,7 +269,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         switching = request.method == "PUT" and bool(
             PERSONA_SWITCH.match(request.url.path)
         )
-        return reading or talking or switching
+        tidying = (
+            request.method == "DELETE" and bool(CANVAS_TIDY.match(request.url.path))
+        ) or (request.method == "PUT" and request.url.path == "/canvas/scene")
+        return reading or talking or switching or tidying
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

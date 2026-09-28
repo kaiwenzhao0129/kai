@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from kai.canvas import SCENES
 from kai.errors import ConfigError
 from kai.logging import get_logger
 
@@ -86,6 +87,9 @@ class Package:
     version: int
     """The newest mtime among the files, in seconds. Goes on asset URLs so a
     replaced model is fetched again despite a week's max-age."""
+    scene: str | None = None
+    """`[canvas] scene` - the room this persona stands in (`kai/canvas`
+    SCENES). None is the plain backdrop."""
 
     def asset(self, name: str) -> Path:
         return self.path / name
@@ -135,6 +139,13 @@ def load_package(directory: Path) -> Package:
             f"got {reply!r}"
         )
 
+    scene = str((raw.get("canvas") or {}).get("scene") or "").strip().lower() or None
+    if scene is not None and scene not in SCENES:
+        raise ConfigError(
+            f"{persona_id}/{MANIFEST}: canvas.scene must be one of "
+            f"{', '.join(SCENES)}, got {scene!r}"
+        )
+
     has_voice = (directory / VOICE).is_file()
     voice_text = str(voice.get("ref_text") or "").strip() or None
     if has_voice and not voice_text:
@@ -162,6 +173,7 @@ def load_package(directory: Path) -> Package:
         has_voice=has_voice,
         has_preview=(directory / PREVIEW).is_file(),
         version=version,
+        scene=scene,
     )
 
 

@@ -1,6 +1,7 @@
 """Switching persona: the one place that touches everything a persona changes.
 
-A switch is five things, in this order, and nothing else:
+A switch is five things, in this order, and nothing else (plus the scene behind
+the avatar, `[canvas] scene`, when there is a canvas):
 
 1. **Remember** which package is active (`Personas.set_active`), so a restart
    comes back as the same character.
@@ -28,6 +29,7 @@ import wave
 from dataclasses import dataclass
 from typing import Any
 
+from kai.canvas import Canvas
 from kai.logging import get_logger
 from kai.memory import Memory
 from kai.personality import Personality
@@ -96,8 +98,11 @@ class PersonaService:
         device: Any,
         memory: Memory,
         sovits_root: str,
+        *,
+        canvas: Canvas | None = None,
     ) -> None:
         self.personas = personas
+        self._canvas = canvas
         self._personality = personality
         self._voice = voice
         self._device = device
@@ -133,6 +138,11 @@ class PersonaService:
         )
         if self._voice is not None:
             self._voice.use_reference(self._reference(package))
+        if self._canvas is not None:
+            # Each persona's own room, or the plain backdrop. The board's
+            # notes and timers stay: a timer does not stop because someone
+            # else is talking.
+            self._canvas.set_scene((package.scene if package else None) or "plain")
         if self._device is not None:
             self._device.update(persona=self.active_id)
 

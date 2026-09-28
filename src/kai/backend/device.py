@@ -179,6 +179,12 @@ class DeviceState:
     """Which persona is speaking. The page loads that package's body when this
     changes; its one writer is `backend/personas.py`."""
 
+    canvas: int = 0
+    """The board's revision (`kai/canvas/`). Only the number rides the bus:
+    face tracking pushes frames at 30 fps, and carrying three notes on every one
+    of them would be the canvas taxing the face. A page that sees this change
+    fetches `GET /canvas`. Its one writer is the canvas itself."""
+
     revision: int = 0
     """Bumped on every accepted change.
 
@@ -194,6 +200,7 @@ class DeviceState:
             "attention": self.attention,
             "gaze": {"yaw": self.yaw, "pitch": self.pitch},
             "persona": self.persona,
+            "canvas": self.canvas,
             "revision": self.revision,
         }
 
@@ -238,6 +245,7 @@ class Device:
         pitch: float | None = None,
         expect_activity: str | None = None,
         persona: str | None = None,
+        canvas: int | None = None,
     ) -> DeviceState:
         """Change some fields and notify every subscriber. Returns the new state.
 
@@ -303,6 +311,8 @@ class Device:
                 changes["pitch"] = pitch
             if persona is not None and persona != self._state.persona:
                 changes["persona"] = persona[:32]
+            if canvas is not None and canvas != self._state.canvas:
+                changes["canvas"] = canvas
 
             if not changes:
                 return self._state

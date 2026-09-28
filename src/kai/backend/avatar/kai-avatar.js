@@ -15,6 +15,7 @@
 //   connectFeed(url)          — wire to the SSE device stream (auto-called)
 //   KaiAvatar                 — the live instance, for poking from the console
 //   KaiWardrobe               — character/outfit/accessory swaps (wardrobe/bridge.js)
+//   KaiCanvas                 — the board beside her and the scene behind (canvas/canvas.js)
 //
 // Models are owned by the wardrobe (wardrobe/wardrobe.js): it loads, swaps and
 // disposes them, and `avatar.vrm` always points at whatever is live. Characters
@@ -222,10 +223,17 @@ class Avatar {
 
     this.restRotations = new Map(); // bone → THREE.Euler captured at load
 
+    // Called every frame with (dt, time), after the body moves and before the
+    // render. The canvas (canvas/canvas.js) places its board here.
+    this.frameHooks = new Set();
+
     this._initThree();
     this._initLights();
     this._initWardrobe();
     window.addEventListener("resize", () => this._onResize());
+    // The stage widens while the board has something on it, which is not a
+    // window resize - so watch the container itself too.
+    if (window.ResizeObserver) new ResizeObserver(() => this._onResize()).observe(this.container);
 
     this.currentEmotion = "neutral";
     this.currentActivity = "idle";
@@ -725,6 +733,15 @@ class Avatar {
       this._applyExpressions(dt);
       this.vrm.update(dt); // MUST come after we set weights/bones
     }
+    for (const hook of this.frameHooks) {
+      try {
+        hook(dt, this.time);
+      } catch (e) {
+        // A broken add-on loses its frame, never the face's.
+        console.warn("[kai-avatar] frame hook failed; removing it", e);
+        this.frameHooks.delete(hook);
+      }
+    }
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame(() => this.animate());
   }
@@ -774,6 +791,11 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
           // changes - a switch made by voice, or on another page.
           if (typeof frame?.persona === "string") {
             window.dispatchEvent(new CustomEvent("kai-persona", { detail: frame.persona }));
+          }
+          // The board's revision. canvas/canvas.js fetches the board when it
+          // moves; the frame itself never carries the board.
+          if (typeof frame?.canvas === "number") {
+            window.dispatchEvent(new CustomEvent("kai-canvas", { detail: frame.canvas }));
           }
         }
       } catch (e) {
@@ -906,6 +928,18 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
     onSwap: (swap) => window.onKaiPersona && window.onKaiPersona(swap),
   });
   window.KaiPersonas.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
+
+  // The canvas (Track B): notes, timers and shapes beside her, and a scene
+  // behind. Imported lazily so a failure there costs the board, not the face;
+  // `?canvas=off` leaves it out entirely.
+  if (params.get("canvas") !== "off") {
+    import("./canvas/canvas.js")
+      .then(({ createCanvas }) => {
+        window.KaiCanvas = createCanvas({ avatar });
+        window.KaiCanvas.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
+      })
+      .catch((e) => console.warn("[kai-avatar] canvas unavailable", e));
+  }
 
   if (feed) {
     window.KaiFeed = connectFeed(

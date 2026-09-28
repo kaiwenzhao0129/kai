@@ -25,6 +25,7 @@ from kai.backend.device import Device
 from kai.backend.errors import install_handlers
 from kai.backend.interface import Interface
 from kai.backend.personas import PersonaService
+from kai.backend.routes import canvas as canvas_routes
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import companion as companion_routes
 from kai.backend.routes import console as console_routes
@@ -57,6 +58,7 @@ from kai.backend.scheduler import (
     ensure_self_check,
 )
 from kai.brain import Brain
+from kai.canvas import Canvas
 from kai.config import Config, load_config
 from kai.diary import Diary
 from kai.errors import KaiError
@@ -83,6 +85,7 @@ from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
 from kai.tools.builtin import (
     builtin_tools,
+    canvas_tools,
     condition_tools,
     conversation_tools,
     diary_tools,
@@ -337,6 +340,14 @@ def create_app(
         # Ephemeral by design: after a restart the honest answer is `idle`,
         # because nothing is listening and nothing is being said.
         app.state.device = runtime.hold("device", Device())
+        # Track B: what Kai is showing beside the avatar. Ephemeral for the
+        # same reason, and only its revision rides the device bus - the page
+        # fetches the board when that number moves. Before the tool manager,
+        # because `show` is a tool.
+        device: Device = app.state.device
+        app.state.canvas = runtime.hold(
+            "canvas", Canvas(on_change=lambda revision: device.update(canvas=revision))
+        )
         app.state.governor = runtime.own(
             "governor", governor, lambda: Governor.from_config(resolved_config)
         )
@@ -403,6 +414,9 @@ def create_app(
                         lambda: getattr(app.state, "nodes", None),
                         resolved_config.brain.model,
                     ),
+                    # Track B: show a note, a timer or a shape, change the
+                    # scene. Kai's own screen only, so READ.
+                    *canvas_tools(app.state.canvas),
                     *app.state.skills.tools(),
                 ),
                 governor=app.state.governor,
@@ -462,6 +476,7 @@ def create_app(
             app.state.device,
             app.state.memory,
             resolved_config.personality.sovits_personas_root,
+            canvas=app.state.canvas,
         )
         try:
             app.state.persona.apply()
@@ -646,6 +661,7 @@ def create_app(
     app.include_router(speech_routes.router)
     app.include_router(companion_routes.router)
     app.include_router(device_routes.router)
+    app.include_router(canvas_routes.router)
     app.include_router(console_routes.router)
     app.include_router(pending.router)
     # After the routers, so no static file can shadow an endpoint. The mounts are
