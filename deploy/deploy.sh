@@ -76,8 +76,9 @@ if systemctl --user is-active --quiet kai-backend.service; then
             fi
             # And her voice: loading Piper costs ~0.9 s on the first sentence,
             # which otherwise lands as a pause before the first thing she says.
+            # GPT-SoVITS pays ~12 s on its first sentence, hence the minute.
             # A host with no voice answers 501, which is fine and says so.
-            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
+            code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' \
                 -H "Authorization: Bearer ${token}" \
                 -H "Content-Type: application/json" \
                 -d '{"text":"Ready."}' \
