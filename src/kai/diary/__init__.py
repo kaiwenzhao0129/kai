@@ -146,7 +146,10 @@ class Diary:
         if not body:
             raise ValueError(f"the writer returned no entry body for {day}")
 
-        entry_id = self._store.put(day, title, body, mood, model, _hash(voice))
+        personas = sorted({s.persona for s in record if s.persona})
+        entry_id = self._store.put(
+            day, title, body, mood, model, _hash(voice), personas=personas
+        )
         entry = self._store.get(day)
         assert entry is not None  # just written
         log.info(

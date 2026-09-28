@@ -356,3 +356,21 @@ INVARIANTS = (
     "Never claim to have done something you have not done.",
     "Correct yourself plainly when you are wrong, without apologising at length.",
 )
+
+
+LANGUAGE_NAMES = {"en": "English", "ja": "Japanese", "zh": "Chinese"}
+
+
+@dataclass(frozen=True, slots=True)
+class PersonaPrompt:
+    """What a persona package contributes to the system prompt.
+
+    Deliberately not a `Profile`: a package's prompt is written by a person as
+    prose, and forcing it through traits and dials would rewrite their
+    character into Kai's vocabulary. The invariants still apply to it.
+    """
+
+    id: str
+    name: str
+    system: str
+    language: str = "en"

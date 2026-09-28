@@ -44,7 +44,7 @@ from urllib.parse import urlsplit
 from kai.config import Config, VoiceConfig
 from kai.errors import SpeechError, VoiceUnavailableError
 from kai.logging import get_logger
-from kai.speech.models import VoiceState
+from kai.speech.models import VoiceReference, VoiceState
 
 __all__ = [
     "Voice",
@@ -252,6 +252,12 @@ class SoVITSSynthesizer:
         self._timeout_s = timeout_s
         self._sampling = {"temperature": temperature, "top_p": top_p, "top_k": top_k}
         self._lock = threading.Lock()
+        self._reference: VoiceReference | None = None
+
+    def use_reference(self, reference: VoiceReference | None) -> None:
+        """Speak as `reference` from the next sentence; None is the container's
+        default clip. Per request, so nothing reloads - the persona switch."""
+        self._reference = reference
 
     def language_for(self, text: str) -> str:
         """The language to read `text` in. Kai answers in whatever language she
@@ -270,9 +276,19 @@ class SoVITSSynthesizer:
         return urlsplit(self._url).netloc or self._url
 
     def synthesize(self, text: str) -> bytes:
-        body = json.dumps(
-            {"text": text, "text_language": self.language_for(text), **self._sampling}
-        ).encode()
+        payload: dict[str, object] = {
+            "text": text,
+            "text_language": self.language_for(text),
+            **self._sampling,
+        }
+        reference = self._reference
+        if reference is not None:
+            payload |= {
+                "refer_wav_path": reference.path,
+                "prompt_text": reference.text,
+                "prompt_language": reference.language,
+            }
+        body = json.dumps(payload).encode()
         request = urllib.request.Request(
             self._url + "/",
             data=body,
@@ -334,6 +350,11 @@ class FallbackSynthesizer:
         self._reason: str | None = None
         self._state_lock = threading.Lock()
         self._watchers: list[Callable[[bool, str | None], None]] = []
+
+    def use_reference(self, reference: VoiceReference | None) -> None:
+        use = getattr(self._primary, "use_reference", None)
+        if callable(use):
+            use(reference)
 
     def watch(self, callback: Callable[[bool, str | None], None]) -> None:
         """Be told when the primary starts failing, and when it answers again.
@@ -424,6 +445,13 @@ class Voice:
         watch = getattr(synthesizer, "watch", None)
         if callable(watch):
             watch(self._changed)
+
+    def use_reference(self, reference: VoiceReference | None) -> None:
+        """The persona's reference clip, for engines that clone. Piper has one
+        voice per model file, so it ignores this and keeps speaking as itself."""
+        use = getattr(self._synthesizer, "use_reference", None)
+        if callable(use):
+            use(reference)
 
     def observe(self, callback: Callable[[VoiceState], None]) -> None:
         """Be told when her voice falls back or comes back. The backend records

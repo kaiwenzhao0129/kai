@@ -14,6 +14,7 @@ from fastapi import Depends, Request
 
 from kai.backend.device import Device
 from kai.backend.interface import Interface
+from kai.backend.personas import PersonaService
 from kai.backend.routing import Selector
 from kai.brain import Brain
 from kai.config import Config
@@ -154,6 +155,10 @@ def get_voice(request: Request) -> Voice:
     return request.app.state.voice
 
 
+def get_persona_service(request: Request) -> PersonaService:
+    return request.app.state.persona
+
+
 ConfigDep = Annotated[Config, Depends(get_config)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
@@ -177,5 +182,6 @@ SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]
 VoiceDep = Annotated[Voice, Depends(get_voice)]
+PersonaServiceDep = Annotated[PersonaService, Depends(get_persona_service)]
 SelectorDep = Annotated[Selector, Depends(get_selector)]
 InterfaceDep = Annotated[Interface, Depends(get_interface)]

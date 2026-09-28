@@ -27,6 +27,7 @@ from kai.personality.models import (
     FORMALITY_GUIDANCE,
     HUMOUR_GUIDANCE,
     INVARIANTS,
+    LANGUAGE_NAMES,
     LAYER_OF,
     PROACTIVITY_GUIDANCE,
     VERBOSITY_GUIDANCE,
@@ -34,6 +35,7 @@ from kai.personality.models import (
     Formality,
     Humour,
     Layer,
+    PersonaPrompt,
     Proactivity,
     Profile,
     Trait,
@@ -76,6 +78,22 @@ class Personality:
     def __init__(self, profile: Profile, path: Path | None = None) -> None:
         self.profile = profile
         self.path = path
+        self._persona: PersonaPrompt | None = None
+
+    # -- persona packages -------------------------------------------------
+
+    @property
+    def persona(self) -> PersonaPrompt | None:
+        """The active persona package's prompt, or None while Kai is herself."""
+        return self._persona
+
+    def use_persona(self, persona: PersonaPrompt | None) -> None:
+        """Speak as `persona` from the next turn; None is Kai's own profile.
+
+        The profile is untouched. A persona is worn over it, not written into
+        it, so switching back is exactly the Kai that was there before.
+        """
+        self._persona = persona
 
     # -- persistence ------------------------------------------------------
 
@@ -189,7 +207,26 @@ class Personality:
     # -- rendering --------------------------------------------------------
 
     def system_prompt(self) -> str:
-        """The text placed in front of the model.
+        """The text placed in front of the model: the persona's while one is
+        active, otherwise Kai's own profile (`profile_prompt`)."""
+        persona = self._persona
+        if persona is None:
+            return self.profile_prompt()
+        language = LANGUAGE_NAMES.get(persona.language, persona.language)
+        return "\n\n".join(
+            [
+                persona.system.strip(),
+                f"Speak {language} by default. If the user writes in another "
+                "language, answer in theirs.",
+                *INVARIANTS,
+            ]
+        )
+
+    def profile_prompt(self) -> str:
+        """Kai's own profile, rendered - whichever persona is active.
+
+        What the diary is written in: one objective record of the day, in her
+        own voice, however many characters she wore.
 
         Rendered layer by layer, in the order `Layer` declares: identity, then
         character, then conduct. Not cosmetic - identity has to be read before

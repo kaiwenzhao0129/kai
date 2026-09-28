@@ -536,9 +536,18 @@ class SpeechConfig:
 
 @dataclass(frozen=True, slots=True)
 class PersonalityConfig:
-    """Where the personality profile lives."""
+    """Where the personality profile lives, and the persona packages."""
 
     path: Path
+    personas_dir: Path | None = None
+    """Persona packages, one directory each (`kai/personas`). Not under
+    `data_dir` by default: the nightly backup archives every file there, and a
+    VRM is tens of MB. None means no packages - Kai is only herself."""
+    active_file: Path | None = None
+    """One line: the active persona id, so a restart comes back as her."""
+    sovits_personas_root: str = "/workspace/personas"
+    """Where `personas_dir` is mounted inside the GPT-SoVITS container, which
+    reads each package's `voice_ref.wav` from there."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1068,7 +1077,12 @@ def load_config(
             Path(raw_personality).expanduser()
             if raw_personality
             else data_dir / DEFAULT_PERSONALITY_FILENAME
-        )
+        ),
+        personas_dir=Path(get("KAI_PERSONAS_DIR", "~/kai/personas")).expanduser(),
+        active_file=data_dir / "active_persona",
+        sovits_personas_root=get(
+            "KAI_SOVITS_PERSONAS_ROOT", "/workspace/personas"
+        ).rstrip("/"),
     )
 
     speech = SpeechConfig(

@@ -29,6 +29,8 @@ class Source:
     text: str
     who: str | None = None
     """The role, for a turn. None for anything that nobody said."""
+    persona: str | None = None
+    """The persona package that said it, for an assistant turn in one."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +45,10 @@ class Entry:
     model: str
     personality_hash: str
     created_at: datetime
+    personas: tuple[str, ...] = ()
+    """Which persona packages spoke that day. The entry itself is one account
+    in Kai's own voice (the owner's choice, 2026-09-28); this is attribution,
+    not a partition. A list and not one id, because a day can hold several."""
 
     @property
     def words(self) -> int:

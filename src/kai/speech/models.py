@@ -36,3 +36,14 @@ class VoiceState:
     """Seconds of audio per second of work, from the last measurement. Below
     1.0 she cannot keep up with herself: each sentence ends before the next is
     ready."""
+
+
+@dataclass(frozen=True, slots=True)
+class VoiceReference:
+    """A GPT-SoVITS reference clip, as the container sees it."""
+
+    path: str
+    """Inside the container, e.g. /workspace/personas/rin/voice_ref.wav."""
+    text: str
+    """Exactly what is said in the clip."""
+    language: str

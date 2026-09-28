@@ -743,10 +743,17 @@ class Memory:
         assert conversation is not None
         return conversation
 
-    def add_turn(self, conversation_id: int, role: str, content: str) -> Turn:
+    def add_turn(
+        self,
+        conversation_id: int,
+        role: str,
+        content: str,
+        *,
+        persona_id: str | None = None,
+    ) -> Turn:
         if self._store.get_conversation(conversation_id) is None:
             raise MemoryNotFoundError(f"no conversation with id {conversation_id}")
-        turn_id = self._store.add_turn(conversation_id, role, content)
+        turn_id = self._store.add_turn(conversation_id, role, content, persona_id)
         return next(
             turn for turn in self._store.turns(conversation_id) if turn.id == turn_id
         )

@@ -175,6 +175,10 @@ class DeviceState:
     pitch: float = 0.0
     """Where the device is looking, down-negative, in radians."""
 
+    persona: str = "kai"
+    """Which persona is speaking. The page loads that package's body when this
+    changes; its one writer is `backend/personas.py`."""
+
     revision: int = 0
     """Bumped on every accepted change.
 
@@ -189,6 +193,7 @@ class DeviceState:
             "expression": self.expression,
             "attention": self.attention,
             "gaze": {"yaw": self.yaw, "pitch": self.pitch},
+            "persona": self.persona,
             "revision": self.revision,
         }
 
@@ -232,6 +237,7 @@ class Device:
         yaw: float | None = None,
         pitch: float | None = None,
         expect_activity: str | None = None,
+        persona: str | None = None,
     ) -> DeviceState:
         """Change some fields and notify every subscriber. Returns the new state.
 
@@ -295,6 +301,8 @@ class Device:
                 changes["yaw"] = yaw
             if pitch is not None and pitch != self._state.pitch:
                 changes["pitch"] = pitch
+            if persona is not None and persona != self._state.persona:
+                changes["persona"] = persona[:32]
 
             if not changes:
                 return self._state

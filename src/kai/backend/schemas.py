@@ -78,6 +78,9 @@ class ChatResponse(BaseModel):
     tokens_per_second: float | None = None
 
     heard: dict[str, object] | None = None
+    persona: PersonaSwap | None = None
+    """Set when the message was a request to switch persona. `text` is then the
+    new persona's greeting and `conversation_id` the fresh conversation."""
     """What Kai heard, when the turn arrived as audio.
 
     Not a convenience. A mis-heard word produces a confident answer to a
@@ -135,6 +138,42 @@ class VoiceHealth(BaseModel):
     """Seconds of audio per second of work, as the last `voice-keeps-up`
     check measured it. None until that check has run."""
     since: datetime | None = None
+
+
+class PersonaSummary(BaseModel):
+    """One package, as the wardrobe shows it."""
+
+    id: str
+    display_name: str
+    description: str = ""
+    preview_url: str | None = None
+    avatar_url: str | None = None
+    default_language: str | None = None
+    greeting: str = ""
+    builtin: bool = False
+
+
+class PersonaList(BaseModel):
+    active: str
+    personas: list[PersonaSummary]
+    broken: dict[str, str] = {}
+    """Packages that failed to load, and why - so a typo is visible."""
+
+
+class PersonaActivateRequest(BaseModel):
+    persona_id: str | None = None
+
+
+class PersonaSwap(BaseModel):
+    """A switch that happened: who is speaking now, and where to continue."""
+
+    persona_id: str
+    display_name: str
+    greeting: str
+    conversation_id: int
+    """The fresh conversation the switch opened. Send the next turn here."""
+    avatar_url: str | None = None
+    language: str | None = None
 
 
 class StatusResponse(BaseModel):
