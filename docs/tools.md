@@ -120,6 +120,29 @@ Passing an argument a tool does not declare is an error. A silently dropped
 argument is how a caller ends up believing it constrained something it did not â€”
 `{"path": "/tmp/x", "readonly": true}` should not quietly write.
 
+## Arguments are their declared type (Module F, 2026-09-28)
+
+A parameter's `type` used to be only a description offered to the model. Now
+the manager enforces it before anything runs, confirmation included, and passes
+the tool the converted value.
+
+| type | accepted | refused |
+|---|---|---|
+| `string` | text; a number becomes its text | lists, objects, booleans |
+| `integer` | `5`, `5.0`, `"5"` | `"five"`, `2.5`, `true` |
+| `number` | `0.5`, `"0.5"` | `"lots"`, `true` |
+| `boolean` | `true`, `"false"`, `"yes"`, `0`/`1` | `"maybe"`, `2` |
+
+A parameter may also declare `enum`. Other values are refused, and the allowed
+values are offered in the model's schema.
+
+Converting is deliberate: `"5"` and `"false"` are what models actually send.
+The case that made this worth doing was `write_file`'s `overwrite`. It was read
+as `not arguments.get("overwrite")`, so a model sending `"overwrite": "false"`
+passed a non-empty string, which is *true*. The confirmation gate would still
+have stopped it, but a person would have been asked to approve an overwrite
+nobody meant.
+
 ## What ships in v1
 
 | Tool | Permission |
@@ -131,7 +154,33 @@ argument is how a caller ends up believing it constrained something it did not â
 | `read_diary` | read |
 | `recall_conversations` | read |
 | `read_own_condition` | read |
+| `gpu_status` | read |
+| `container_status` | read |
+| `node_status` | read |
 | `write_file` | **write** |
+
+**Module F's infrastructure tools** (`tools/builtin/infra.py`), all read-only:
+
+| Tool | Answers | From |
+|---|---|---|
+| `gpu_status` | the card's memory, load and temperature, and whether each loaded model sits fully on the GPU | `nvidia-smi`, Ollama `/api/ps` |
+| `container_status` | which containers are up (`name` filters, e.g. `sovits`) | `docker ps` |
+| `node_status` | each machine Kai can run models on, reachable or not, and what it has loaded | the node registry, as last probed |
+
+- **`gpu_status` separates the two kinds of split.** It singles out a split
+  *chat* model: "this is the chat model, so replies are several times slower"
+  is the state measured at 26.7 tok/s on 2026-09-28, which
+  `brain-answers-quickly` passes. The embedder sitting mostly on the CPU is
+  normal, so it is reported without alarm.
+- **Commands are fixed.** Every command is a fixed argument list with no shell,
+  and a `name` filters after `docker ps` returns, so nothing the model writes
+  reaches a command line.
+- **Missing hardware is reported, not raised.** A missing GPU ("No NVIDIA GPU is
+  visible") or a missing docker is an answer, not an exception. The 3080 is an
+  eGPU.
+- **Nothing here changes anything.** Restarting a container or unloading a
+  model would be **write** at least. It is not needed to answer "is the voice
+  server up?", and is left for when a person asks for it.
 
 Registered conditionally, so they appear only where they mean something:
 `describe_image` when a vision model is configured, `propose_plan` when there

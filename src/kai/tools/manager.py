@@ -165,7 +165,7 @@ class ToolManager:
         # Nothing here has side effects, so moving it earlier only changes what
         # gets refused first, and "you did not say which file" is a better
         # answer than a permission prompt about an unnamed one.
-        self._validate(tool, arguments)
+        arguments = self._validate(tool, arguments)
 
         if tool.permission is not Permission.READ:
             self._require_confirmation(tool, arguments, confirmation)
@@ -210,7 +210,19 @@ class ToolManager:
             self.summarise(tool, arguments),
         )
 
-    def _validate(self, tool: Tool, arguments: Mapping[str, Any]) -> None:
+    def _validate(self, tool: Tool, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        """Refuse what the tool cannot take; return the arguments it can.
+
+        Types are enforced, not merely described. Before Module F they were
+        only offered to the model, and a model that sent `"overwrite": "false"`
+        got the string through to `write_file`, where a non-empty string is
+        true. The confirmation gate would still have stopped it, but a person
+        would have been asked to approve an overwrite nobody meant.
+
+        Forgiving in one direction only: `"5"` for an integer and `"false"` for
+        a boolean are what models actually send, and they are converted.
+        Anything that is not unambiguously the declared type is refused.
+        """
         known = {parameter.name for parameter in tool.parameters}
         for parameter in tool.parameters:
             if parameter.required and parameter.name not in arguments:
@@ -223,6 +235,20 @@ class ToolManager:
                 f"{tool.name!r} got unexpected arguments: "
                 f"{', '.join(sorted(unexpected))}"
             )
+        clean = dict(arguments)
+        for parameter in tool.parameters:
+            if parameter.name not in arguments or arguments[parameter.name] is None:
+                continue
+            value = _coerce(
+                tool.name, parameter.name, parameter.type, arguments[parameter.name]
+            )
+            if parameter.enum and str(value) not in parameter.enum:
+                raise ToolInputError(
+                    f"{tool.name!r} {parameter.name!r} must be one of "
+                    f"{', '.join(parameter.enum)}; got {value!r}"
+                )
+            clean[parameter.name] = value
+        return clean
 
     def _require_confirmation(
         self, tool: Tool, arguments: Mapping[str, Any], confirmation: str | None
@@ -349,3 +375,49 @@ def build_manager(
 
         tools = builtin_tools(section)
     return ToolManager(section, tuple(tools), governor=governor)
+
+
+_TRUE = frozenset({"true", "yes", "1"})
+_FALSE = frozenset({"false", "no", "0"})
+
+
+def _coerce(tool: str, name: str, kind: str, value: Any) -> Any:
+    """One argument as its declared type, or a refusal that says why."""
+
+    def refuse() -> ToolInputError:
+        return ToolInputError(f"{tool!r} {name!r} must be {kind}; got {value!r}")
+
+    if kind == "string":
+        if isinstance(value, bool) or not isinstance(value, str | int | float):
+            raise refuse()
+        return str(value)
+    if kind == "integer":
+        if isinstance(value, bool):
+            raise refuse()
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+            return int(value.strip())
+        raise refuse()
+    if kind == "number":
+        if isinstance(value, bool):
+            raise refuse()
+        if isinstance(value, int | float):
+            return value
+        if isinstance(value, str):
+            try:
+                return float(value)
+            except ValueError:
+                raise refuse() from None
+        raise refuse()
+    if kind == "boolean":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str) and value.strip().lower() in _TRUE | _FALSE:
+            return value.strip().lower() in _TRUE
+        if isinstance(value, int) and value in (0, 1):
+            return bool(value)
+        raise refuse()
+    return value
