@@ -272,3 +272,30 @@ def tasks():
     built = Tasks.in_memory()
     yield built
     built.close()
+
+
+def test_a_conversation_whose_summary_already_exists_is_not_owed_forever(
+    memory,
+) -> None:
+    """Two self-check probes say the same thing, so they get the same summary,
+    which `store` collapses into the first. The second must still count as
+    summarised - before, it was re-read on every pass, and three of them took
+    every daytime run."""
+    same = "The user asked Kai to say the single word ready, and it did."
+    first = talk(memory, "Say the single word: ready.", "ready")
+    second = talk(memory, "Say the single word: ready.", "ready")
+    later = datetime.now().astimezone() + timedelta(hours=2)
+
+    class Same(ScriptedBrain):
+        def __init__(self) -> None:
+            super().__init__()
+            self.replies = ["[]", same]
+
+    assert (
+        nightly.distil_settled(settings(), memory=memory, brain=Same(), now=later) == 2
+    )
+    summaries = memory.recall(kind=Kind.SUMMARY)
+    assert len(summaries) == 1
+    assert summaries[0].source == f"conversation:{first}"
+    assert f"conversation:{second}" in memory.evidence_for(summaries[0].id)
+    assert memory.settled(later) == []
