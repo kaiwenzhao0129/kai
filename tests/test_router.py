@@ -419,6 +419,26 @@ def test_chat_does_not_go_to_a_vision_model():
     assert router.route(TaskKind.CHAT).model.name == "qwen3:14b"
 
 
+def test_a_loaded_vision_model_still_does_not_take_chat():
+    """2026-09-27: residency outranked avoidance under LATENCY, so once the
+    vision model was loaded it beat the cold chat model on every message - and
+    stayed loaded because it kept being used."""
+    hot_vl = _model("qwen2.5vl:7b", "vision", "completion", context=128000, loaded=True)
+    cold_qwen = _model("qwen3:14b", "completion", "tools", context=40960, loaded=False)
+    router = Router(_registry(venus=(10.0, [hot_vl, cold_qwen])))
+
+    assert router.route(TaskKind.CHAT).model.name == "qwen3:14b"
+
+
+def test_a_cold_chat_model_elsewhere_beats_a_loaded_vision_model_here():
+    hot_vl = _model("qwen2.5vl:7b", "vision", "completion", context=128000, loaded=True)
+    cold_qwen = _model("qwen3:14b", "completion", "tools", context=40960, loaded=False)
+    router = Router(_registry(venus=(1.0, [hot_vl]), satellite=(4.0, [cold_qwen])))
+
+    route = router.route(TaskKind.CHAT)
+    assert (route.node.name, route.model.name) == ("satellite", "qwen3:14b")
+
+
 def test_reasoning_and_coding_avoid_it_too():
     router = Router(_registry(venus=(10.0, [QWEN, VL])))
 

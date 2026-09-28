@@ -944,3 +944,54 @@ def test_verdicts_too_old_to_believe_are_not_healthy(recorder):
     # clean state is unknown rather than wrong, and a turn does not need it.
     assert "stopped running" in " ".join(condition.lines())
     assert condition.faults() == []
+
+
+# -- which model the node-present probe generates with ----------------------------
+
+
+def _node_with(*models):
+    from kai.nodes import Node, Runtime
+
+    return Node(
+        name="venus", base_url="http://x", runtime=Runtime.OLLAMA, models=models
+    )
+
+
+def test_the_probe_uses_a_loaded_model_rather_than_loading_one():
+    """Found 2026-09-27: the probe took the first listed model, `qwen2.5vl:7b`,
+    and every self-check evicted the chat model from the 3080 to load it."""
+    from kai.nodes.models import Model
+    from kai.observability.checks import _probe_model
+
+    node = _node_with(
+        Model("qwen2.5vl:7b", ("completion", "vision")),
+        Model("qwen3:14b", ("completion", "tools"), loaded=True),
+    )
+    assert _probe_model(node) == "qwen3:14b"
+
+
+def test_with_nothing_loaded_the_probe_avoids_vision_models():
+    from kai.nodes.models import Model
+    from kai.observability.checks import _probe_model
+
+    node = _node_with(
+        Model("embeddinggemma", ("embedding",)),
+        Model("qwen2.5vl:7b", ("completion", "vision")),
+        Model("qwen3:14b", ("completion", "tools")),
+    )
+    assert _probe_model(node) == "qwen3:14b"
+
+
+def test_a_vision_only_node_is_still_probed():
+    from kai.nodes.models import Model
+    from kai.observability.checks import _probe_model
+
+    node = _node_with(Model("qwen2.5vl:7b", ("completion", "vision")))
+    assert _probe_model(node) == "qwen2.5vl:7b"
+
+
+def test_a_node_with_no_completion_model_has_nothing_to_probe():
+    from kai.nodes.models import Model
+    from kai.observability.checks import _probe_model
+
+    assert _probe_model(_node_with(Model("embeddinggemma", ("embedding",)))) is None

@@ -199,7 +199,15 @@ def _sort_key(candidate: _Candidate, task: Task) -> tuple:
     )
     if task.priority is Priority.QUALITY:
         return (*fit, *where, candidate.model.name)
-    return (*where, *fit, candidate.model.name)
+    # An avoided model - a vision model for chat - leads the key even here.
+    # `Rule.avoids_capabilities` promises it is "never preferred when it is
+    # not" all there is, and ranking residency first broke that promise: on
+    # 2026-09-27 the self-check had loaded `qwen2.5vl:7b` on the 3080, so a
+    # *loaded* vision model beat a cold `qwen3:14b` and answered every chat
+    # message - holding itself resident by doing so. Among suitable models,
+    # residency still decides.
+    avoided = candidate.preference > len(rule_for(task.kind).prefers)
+    return (avoided, *where, *fit, candidate.model.name)
 
 
 def _displacement(candidate: _Candidate) -> int:

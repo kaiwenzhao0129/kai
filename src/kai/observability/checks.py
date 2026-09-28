@@ -534,7 +534,7 @@ def _default_serves(node: Any) -> tuple[bool, str]:
 
     if node.runtime is not Runtime.OLLAMA:
         return (False, f"{node.name}: {node.runtime} has no adapter to call")
-    model = next((m.name for m in node.models if "completion" in m.capabilities), None)
+    model = _probe_model(node)
     if model is None:
         return (False, f"{node.name}: lists no runnable completion model")
     try:
@@ -546,6 +546,32 @@ def _default_serves(node: Any) -> tuple[bool, str]:
     if not text:
         return (False, f"{node.name}: empty response")
     return (True, node.name)
+
+
+def _probe_model(node: Any) -> str | None:
+    """Which model to generate with when proving a node can serve.
+
+    **A model that is already loaded, if there is one.** The first cut took the
+    first completion model the node listed, and on Venus that was
+    `qwen2.5vl:7b`: every self-check (half-hourly) evicted `qwen3:14b` from the
+    3080, loaded the vision model in its place - pinned forever, because this
+    host runs `OLLAMA_KEEP_ALIVE=-1` - and left the next chat message to pay a
+    7-10 s reload. Found 2026-09-27 as "the 3080 is holding the vision model".
+    A loaded model answers without a load, which is also the honest question:
+    can this node serve *now*.
+
+    With nothing loaded, prefer a model that does not also claim `vision`:
+    vision models are the large, occasional ones, and a probe should load the
+    everyday model if it has to load anything.
+    """
+    runnable = [m for m in node.models if "completion" in m.capabilities]
+    if not runnable:
+        return None
+    loaded = [m for m in runnable if m.loaded]
+    if loaded:
+        return loaded[0].name
+    plain = [m for m in runnable if "vision" not in m.capabilities]
+    return (plain or runnable)[0].name
 
 
 def _a_node_is_present(parts: dict[str, Any]) -> Outcome:
