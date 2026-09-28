@@ -36,7 +36,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kai.logging import get_logger
-from kai.memory import Kind
+from kai.memory import Kind, Scope
 
 log = get_logger(__name__)
 
@@ -332,8 +332,13 @@ class ContextBuilder:
         recall_limit: int = RECALL_LIMIT,
         min_tools_to_select: int = MIN_TOOLS_TO_SELECT,
         max_tools: int = MAX_TOOLS,
+        persona_id: str | None = None,
     ) -> None:
         self._memory = memory
+        self._scope = Scope(persona_id)
+        """Who is speaking, so recall shows shared memories plus that persona's
+        own. `None` is Kai herself, who sees the shared ones only: a nickname
+        one persona was given must not turn up in another's mouth."""
         self._knowledge = knowledge
         self._runs = runs
         self._planner = planner
@@ -394,7 +399,9 @@ class ContextBuilder:
 
             records = _best_effort(
                 "memory",
-                lambda: self._memory.context_for(prompt, limit=self._recall_limit),
+                lambda: self._memory.context_for(
+                    prompt, limit=self._recall_limit, scope=self._scope
+                ),
                 degraded,
                 [],
             )
@@ -483,7 +490,9 @@ class ContextBuilder:
         # `recall` orders by importance: taking the top five and then dropping
         # the unconfirmed ones would let a single unconfirmed guess push a
         # standing rule out of the block.
-        found = self._memory.recall(kind=Kind.PREFERENCE, limit=PREFERENCE_LIMIT * 4)
+        found = self._memory.recall(
+            kind=Kind.PREFERENCE, limit=PREFERENCE_LIMIT * 4, scope=self._scope
+        )
         return [record for record in found if record.confirmed][:PREFERENCE_LIMIT]
 
     def _condition(self, degraded: list[str]) -> str:
