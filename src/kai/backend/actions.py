@@ -95,6 +95,45 @@ def refresh_nodes(arguments: Mapping[str, Any], context: Context) -> str:
     return f"{len(present)}/{len(probed)} present: {', '.join(present) or 'none'}"
 
 
+CONSOLIDATE_PER_RUN = 3
+"""Conversations distilled per scheduled run, at most. Each is two generations;
+three bounds a run to well under a minute of the GPU, and the next run fifteen
+minutes later takes the rest."""
+
+
+def consolidate_memory(arguments: Mapping[str, Any], context: Context) -> str:
+    """Distil finished conversations now, if Kai is quiet - not only at night.
+
+    The nightly pass already reads every conversation that has gone an hour
+    without a turn. This runs the same pass during the day, so a conversation
+    from the morning is summarised by the afternoon instead of after midnight.
+    It stands aside while anyone is talking to Kai: distilling takes the same
+    GPU as a reply.
+    """
+    from datetime import UTC, datetime
+
+    from kai.backend.nightly import distil_settled
+
+    memory = context.need("memory")
+    brain = context.need("brain")
+    config = context.need("config").memory
+    quiet = float(arguments.get("quiet_minutes", config.consolidate_quiet_minutes))
+    last = memory.last_activity()
+    if last is not None:
+        idle = (datetime.now(UTC) - last).total_seconds() / 60
+        if idle < quiet:
+            return f"not now: the last turn was {idle:.0f} min ago (quiet is {quiet:g})"
+    done = distil_settled(
+        config,
+        memory=memory,
+        brain=brain,
+        interface=context.parts.get("interface"),
+        knowledge=context.parts.get("knowledge"),
+        limit=int(arguments.get("limit", CONSOLIDATE_PER_RUN)),
+    )
+    return f"distilled {done} conversation{'' if done == 1 else 's'}"
+
+
 def self_check(arguments: Mapping[str, Any], context: Context) -> str:
     """Run the behavioural checks, report the tally, and say so if it is bad.
 
@@ -318,6 +357,7 @@ BUILTIN: dict[str, Action] = {
     "run_goal": run_goal,
     "refresh_nodes": refresh_nodes,
     "self_check": self_check,
+    "consolidate_memory": consolidate_memory,
     "self_advice": self_advice,
     "notify": notify,
     "write_diary": write_diary,

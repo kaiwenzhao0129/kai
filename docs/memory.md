@@ -102,11 +102,39 @@ deliberate: the diary reads the day's memories as part of its material, so
 distilling first is what lets the entry be written knowing what the day was
 actually about.
 
-That timing is the one real compromise. A conversation that ends at nine in the
-morning is not distilled until after midnight, so nothing learned today is
+~~That timing is the one real compromise. A conversation that ends at nine in
+the morning is not distilled until after midnight, so nothing learned today is
 recalled today. Wiring it to an idle timer instead would fix that and cost a
-second scheduler; it is worth doing when same-day recall turns out to matter,
-and not before.
+second scheduler.~~ **Fixed 2026-09-28 (Module E), without a second
+scheduler.** The existing task scheduler runs `consolidate_memory` every 15
+minutes, as the `consolidate-memory` task, which is created like `self-check`
+and is the user's to disable. It runs the same `distil_settled` the night does,
+with two limits:
+- **Only when Kai is quiet:** no turn in *any* conversation for 10 minutes.
+  Distilling takes the GPU a reply needs, and nobody mid-conversation should
+  wait behind a summary of an earlier one.
+- **At most 3 conversations per run.**
+
+A lock keeps the nightly pass and this one from distilling at the same time,
+which at midnight they otherwise could. So a morning conversation is summarised
+by lunchtime.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES` | `15` | Daytime consolidation interval; `0` leaves it to the night |
+| `KAI_MEMORY_CONSOLIDATE_QUIET_MINUTES` | `10` | Silence across all conversations before it runs |
+
+### The last conversations, by recency
+
+Recall is by relevance, and "what were we just talking about?" is relevant to
+nothing: its words are all about the asking. So every turn also carries **the
+summaries of the last two other conversations from the past 48 hours**. Each
+is trimmed to 300 characters and dated the way a person would say it ("earlier
+today at 09:58", "yesterday at 21:23"). The model is told to continue them only
+if the person picks up where one left off. A summary that relevance already
+surfaced is not repeated. The block changes only when a new summary is
+written, so it does not invalidate the KV cache turn by turn.
+`ContextBuilder.recent`.
 
 | Setting | Default | What it does |
 |---|---|---|

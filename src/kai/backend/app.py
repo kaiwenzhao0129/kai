@@ -51,6 +51,7 @@ from kai.backend.runtime import Runtime
 from kai.backend.scheduler import (
     Scheduler,
     build_context,
+    ensure_consolidation,
     ensure_self_check,
 )
 from kai.brain import Brain
@@ -510,6 +511,11 @@ def create_app(
         # existed since Modules 17 and 20 and were never introduced,
         # which is how the model server stayed down for a day.
         ensure_self_check(app.state.tasks, resolved_config.self_check.every_minutes)
+        # Module E: finished conversations are distilled during the day, when
+        # Kai is quiet, not only by the nightly pass.
+        ensure_consolidation(
+            app.state.tasks, resolved_config.memory.consolidate_every_minutes
+        )
         if resolved_config.tools.enabled:
             log.warning(
                 "tools are ENABLED: %s can act on this machine within %s",

@@ -692,6 +692,31 @@ class Memory:
         """
         return self._store.recent_memories(kind, limit)
 
+    def recent_summaries(
+        self,
+        *,
+        since: datetime,
+        exclude_conversation: int | None = None,
+        limit: int = 2,
+    ) -> list[Record]:
+        """What the last few conversations were about, newest first.
+
+        Recency, where `context_for` is relevance. "What were we just talking
+        about?" in a new session matches nothing by topic - the words are all
+        about the asking - so without this the last conversation was out of
+        reach until something in it happened to be mentioned again.
+        """
+        exclude = (
+            f"conversation:{exclude_conversation}"
+            if exclude_conversation is not None
+            else None
+        )
+        return self._store.recent_summaries(since, exclude, limit)
+
+    def last_activity(self) -> datetime | None:
+        """When anyone last said anything to Kai, in any conversation."""
+        return self._store.last_turn_at()
+
     def get(self, memory_id: int) -> Record:
         record = self._store.get_memory(memory_id)
         if record is None:

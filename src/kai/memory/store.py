@@ -657,6 +657,35 @@ class Store:
         params.append(limit)
         return [_record(row) for row in self._query(sql, tuple(params))]
 
+    def recent_summaries(
+        self, since: datetime, exclude_source: str | None, limit: int
+    ) -> list[Record]:
+        """Conversation summaries written since `since`, newest first."""
+        return [
+            _record(row)
+            for row in self._query(
+                """
+                SELECT * FROM memories
+                WHERE kind = ? AND created_at >= ?
+                  AND (? IS NULL OR source IS NULL OR source != ?)
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (
+                    Kind.SUMMARY.value,
+                    _bound(since),
+                    exclude_source,
+                    exclude_source,
+                    limit,
+                ),
+            )
+        ]
+
+    def last_turn_at(self) -> datetime | None:
+        """When anyone last said anything to Kai, in any conversation."""
+        rows = self._query("SELECT MAX(created_at) AS at FROM turns")
+        return _parse(rows[0]["at"]) if rows and rows[0]["at"] else None
+
     def count_memories(self) -> int:
         return int(self._query("SELECT COUNT(*) AS n FROM memories")[0]["n"])
 
