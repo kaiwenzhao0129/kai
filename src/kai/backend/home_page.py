@@ -762,18 +762,42 @@ speakBox.addEventListener("change", () => {
 // newline. A long run with no full stop breaks at its last comma, so she is not
 // silent for a whole paragraph.
 function sentences(emit) {
-  const ENDS = ".!?\\u2026", CLOSERS = ENDS + "\\"')]\\u201d\\u2019";
+  // Full-width 。！？ end a Japanese or Chinese sentence with no space after
+  // them, so they split at once - before this, a Japanese reply was one
+  // "sentence" she could only start saying after the last token arrived.
+  const WIDE = "\\u3002\\uff01\\uff1f";
+  const ENDS = ".!?\\u2026";
+  const CLOSERS = ENDS + WIDE + "\\"')]\\u201d\\u2019\\u300d\\u300f";
   let pending = "";
-  const take = (n) => {
-    const s = pending.slice(0, n).trim();
+  // A line of one to three words ("Hello!", "Sure.") waits and is said with
+  // the next one. The cloned voice garbled most of its failures on lines that
+  // short - "Hello again!" came back as "Haraoge!" - and a longer line gives
+  // it the context to get them right, for one less round trip.
+  let held = "";
+  const words = (s) => s.split(/\\s+/).length;
+  const isShort = (s) => /[\\u3040-\\u30ff\\u3400-\\u9fff]/u.test(s)
+    ? s.length < 6 : words(s) < 4;
+  const take = (n, last) => {
+    let s = pending.slice(0, n).trim();
     pending = pending.slice(n);
-    if (s) emit(s);
+    const cjk = /^[\\u3000-\\u9fff\\uff00-\\uffef]/u.test(s);
+    if (held && s) s = held + (cjk ? "" : " ") + s;
+    else if (held) s = held;
+    held = "";
+    if (!s) return;
+    if (!last && isShort(s)) { held = s; return; }
+    emit(s);
   };
   return {
     push(text) {
       pending += text;
       for (let i = 0; i < pending.length; i++) {
         if (pending[i] === "\\n") { take(i + 1); i = -1; continue; }
+        if (WIDE.includes(pending[i])) {
+          let j = i + 1;
+          while (j < pending.length && CLOSERS.includes(pending[j])) j++;
+          take(j); i = -1; continue;
+        }
         if (!ENDS.includes(pending[i])) continue;
         let j = i + 1;
         while (j < pending.length && CLOSERS.includes(pending[j])) j++;
@@ -785,7 +809,7 @@ function sentences(emit) {
         if (k > 40) take(k + 1);
       }
     },
-    flush() { take(pending.length); },
+    flush() { take(pending.length, true); },
   };
 }
 

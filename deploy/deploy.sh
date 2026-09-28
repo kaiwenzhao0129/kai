@@ -58,13 +58,20 @@ if systemctl --user is-active --quiet kai-backend.service; then
     if [ "${state}" = "active" ]; then
         echo "==> warming the model"
         base="http://100.68.170.10:8765"
-        for _ in $(seq 1 30); do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${base}/health" || true)
-            [ "${code}" = "200" ] && break
+        # systemd says "active" the moment the process starts; the port opens a
+        # second or two later. Poll quietly (-s without -S): a refused
+        # connection here is the expected answer, not an error, and printing it
+        # made every deploy look like the warm-up had failed (2026-09-28).
+        healthy=""
+        for _ in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${base}/health" || true)
+            if [ "${code}" = "200" ]; then healthy=1; break; fi
             sleep 1
         done
         token=$(grep -E '^KAI_AUTH_TOKEN=' .env | cut -d= -f2- || true)
-        if [ -n "${token}" ]; then
+        if [ -z "${healthy}" ]; then
+            echo "    backend not answering /health after 60s; skipping warm-up" >&2
+        elif [ -n "${token}" ]; then
             if curl -sS --max-time 90 -o /dev/null \
                 -H "Authorization: Bearer ${token}" \
                 -H "Content-Type: application/json" \

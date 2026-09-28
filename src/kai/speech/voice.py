@@ -86,6 +86,8 @@ _EMOJI = re.compile(
     "[\U0001f000-\U0001faff\U00002600-\U000027bf\U0001f1e6-\U0001f1ff‍️⃣]+"
 )
 _SPACE = re.compile(r"\s+")
+_KANA = re.compile("[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
+_HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff]")
 
 
 def speakable(text: str) -> str:
@@ -215,18 +217,42 @@ class SoVITSSynthesizer:
 
     name = "sovits"
 
-    def __init__(self, url: str, language: str = "en", timeout_s: float = 90.0) -> None:
+    def __init__(
+        self,
+        url: str,
+        language: str = "en",
+        timeout_s: float = 90.0,
+        *,
+        temperature: float = 1.0,
+        top_p: float = 1.0,
+        top_k: int = 15,
+    ) -> None:
         self._url = url.rstrip("/")
         self._language = language
         self._timeout_s = timeout_s
+        self._sampling = {"temperature": temperature, "top_p": top_p, "top_k": top_k}
         self._lock = threading.Lock()
+
+    def language_for(self, text: str) -> str:
+        """The language to read `text` in. Kai answers in whatever language she
+        was spoken to, and English phonemes for a Japanese sentence came out as
+        noise (2026-09-28). Kana means Japanese - api.py's `ja` mode also reads
+        any English words inside it; Han characters with no kana, Chinese;
+        anything else, the configured language."""
+        if _KANA.search(text):
+            return "ja"
+        if _HAN.search(text):
+            return "zh"
+        return self._language
 
     @property
     def voice_name(self) -> str:
         return urlsplit(self._url).netloc or self._url
 
     def synthesize(self, text: str) -> bytes:
-        body = json.dumps({"text": text, "text_language": self._language}).encode()
+        body = json.dumps(
+            {"text": text, "text_language": self.language_for(text), **self._sampling}
+        ).encode()
         request = urllib.request.Request(
             self._url + "/",
             data=body,
@@ -327,7 +353,12 @@ class Voice:
         if section.engine != "sovits":
             return cls(piper)
         sovits = SoVITSSynthesizer(
-            section.sovits_url, section.sovits_language, section.sovits_timeout_s
+            section.sovits_url,
+            section.sovits_language,
+            section.sovits_timeout_s,
+            temperature=section.sovits_temperature,
+            top_p=section.sovits_top_p,
+            top_k=section.sovits_top_k,
         )
         return cls(FallbackSynthesizer(sovits, piper))
 

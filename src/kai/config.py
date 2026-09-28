@@ -177,6 +177,14 @@ DEFAULT_SOVITS_LANGUAGE: Final[str] = "en"
 # Generous on purpose: the container makes one sentence at a time, so the
 # fourth sentence of a reply waits for the three before it.
 DEFAULT_SOVITS_TIMEOUT_S: Final[str] = "90"
+# Sampling for the GPT stage: api.py's own POST defaults, because they measured
+# steadiest (2026-09-28, 28 lines each: 23 good at t1.0/p1.0/k15, 18 at the
+# WebUI's t0.6/p0.6, 21 at t0.4/k5). Cooler sampling falls into loops - "How
+# can I assist you today? How can I as..." Nearly every failure was a one- or
+# two-word line, which the page now merges into the next; see docs/speech.md.
+DEFAULT_SOVITS_TEMPERATURE: Final[str] = "1.0"
+DEFAULT_SOVITS_TOP_P: Final[str] = "1.0"
+DEFAULT_SOVITS_TOP_K: Final[str] = "15"
 
 # The diary writes one entry per finished day; see specs/10-diary.md.
 #
@@ -493,6 +501,9 @@ class VoiceConfig:
     sovits_url: str = DEFAULT_SOVITS_URL
     sovits_language: str = DEFAULT_SOVITS_LANGUAGE
     sovits_timeout_s: float = float(DEFAULT_SOVITS_TIMEOUT_S)
+    sovits_temperature: float = float(DEFAULT_SOVITS_TEMPERATURE)
+    sovits_top_p: float = float(DEFAULT_SOVITS_TOP_P)
+    sovits_top_k: int = int(DEFAULT_SOVITS_TOP_K)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1070,6 +1081,23 @@ def load_config(
         sovits_url=get("KAI_SOVITS_URL", DEFAULT_SOVITS_URL).rstrip("/"),
         sovits_language=get("KAI_SOVITS_LANGUAGE", DEFAULT_SOVITS_LANGUAGE),
         sovits_timeout_s=sovits_timeout or float(DEFAULT_SOVITS_TIMEOUT_S),
+        sovits_temperature=_optional_float(
+            "KAI_SOVITS_TEMPERATURE",
+            get("KAI_SOVITS_TEMPERATURE", DEFAULT_SOVITS_TEMPERATURE),
+            low=0.05,
+            high=2.0,
+        )
+        or float(DEFAULT_SOVITS_TEMPERATURE),
+        sovits_top_p=_optional_float(
+            "KAI_SOVITS_TOP_P",
+            get("KAI_SOVITS_TOP_P", DEFAULT_SOVITS_TOP_P),
+            low=0.05,
+            high=1.0,
+        )
+        or float(DEFAULT_SOVITS_TOP_P),
+        sovits_top_k=_int(
+            "KAI_SOVITS_TOP_K", get("KAI_SOVITS_TOP_K", DEFAULT_SOVITS_TOP_K), minimum=1
+        ),
     )
 
     diary = DiaryConfig(

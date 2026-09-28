@@ -197,6 +197,9 @@ def test_piper_is_the_default_engine() -> None:
     assert voice.engine == "piper"
     assert voice.sovits_url == "http://127.0.0.1:9880"
     assert voice.sovits_language == "en"
+    assert voice.sovits_temperature == 1.0
+    assert voice.sovits_top_p == 1.0
+    assert voice.sovits_top_k == 15
 
 
 def test_sovits_settings_are_read() -> None:
@@ -275,7 +278,53 @@ def test_sovits_sends_the_text_and_its_language(sovits) -> None:
     synth = SoVITSSynthesizer(sovits.url, "en")
     assert synth.available() is True
     assert synth.synthesize("Hello, I am Kai.") == b"RIFF-sovits"
-    assert sovits.asked == [{"text": "Hello, I am Kai.", "text_language": "en"}]
+    assert sovits.asked == [
+        {
+            "text": "Hello, I am Kai.",
+            "text_language": "en",
+            "temperature": 1.0,
+            "top_p": 1.0,
+            "top_k": 15,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("Morning.", "en"),
+        ("こんにちは！また会えて嬉しいです。", "ja"),
+        ("カイです。", "ja"),
+        ("今天天气很好。", "zh"),
+        ("今日は Kai と話す。", "ja"),
+    ],
+)
+def test_each_sentence_is_read_in_its_own_language(text, language) -> None:
+    assert SoVITSSynthesizer("http://x", "en").language_for(text) == language
+
+
+def test_sampling_settings_reach_the_request(sovits) -> None:
+    SoVITSSynthesizer(sovits.url, temperature=0.3, top_p=0.5, top_k=4).synthesize(
+        "Morning."
+    )
+    assert sovits.asked[0]["temperature"] == 0.3
+    assert sovits.asked[0]["top_p"] == 0.5
+    assert sovits.asked[0]["top_k"] == 4
+
+
+def test_sampling_settings_are_read() -> None:
+    voice = load_config(
+        environ={
+            "KAI_SOVITS_TEMPERATURE": "0.3",
+            "KAI_SOVITS_TOP_P": "0.9",
+            "KAI_SOVITS_TOP_K": "5",
+        }
+    ).voice
+    assert (voice.sovits_temperature, voice.sovits_top_p, voice.sovits_top_k) == (
+        0.3,
+        0.9,
+        5,
+    )
 
 
 def test_sovits_refusal_is_a_speech_error() -> None:
