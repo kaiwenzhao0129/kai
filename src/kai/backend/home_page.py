@@ -129,7 +129,10 @@ body::after {
 }
 /* The 3D avatar is the face. It renders into a canvas that fills the stage, over
    the mood-lit background. No 2D fallback: this surface is the avatar. */
-#stage { position: relative; width: min(96%, 400px); height: min(56vh, 540px); }
+#stage { position: relative; width: min(96%, 400px); height: min(56vh, 540px);
+  transition: width .45s ease; }
+#stage.has-board { width: min(100%, 660px); }
+#stage.has-scene #avatar3d canvas { border-radius: 20px; }
 #avatar3d {
   position: absolute; inset: 0; display: flex;
   align-items: center; justify-content: center; opacity: 0;
@@ -246,6 +249,7 @@ body::after {
   body { overflow: auto; }
   .shell { grid-template-columns: 1fr; height: auto; }
   #stage { width: min(70%, 260px); height: 42vh; }
+  #stage.has-board { width: 100%; }
   .talk { height: 74vh; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -408,6 +412,16 @@ function followPersona(swap, before) {
 const nameplate = document.querySelector(".name");
 window.addEventListener("kai-persona-shown", (e) => {
   if (nameplate) nameplate.textContent = e.detail.display_name || "Kai";
+});
+
+// The canvas (Track B). The stage is a portrait box sized for a face; while
+// the board holds something it widens so the notes sit beside her rather than
+// over her, and a scene gets rounded corners so it reads as a window.
+const stage = document.getElementById("stage");
+window.addEventListener("kai-board", (e) => {
+  if (!stage) return;
+  stage.classList.toggle("has-board", e.detail.count > 0);
+  stage.classList.toggle("has-scene", e.detail.scene !== "plain");
 });
 
 // A card in the wardrobe: the same, and the greeting spoken here, since no

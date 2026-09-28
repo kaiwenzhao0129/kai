@@ -303,7 +303,66 @@ another's shape.
   - On Venus's real history: 13 of 14 over the last day, 80 of 81 over 30
     days. The one miss was "in japanese?", answered correctly in Japanese.
 
+## 6. Built: the canvas, Track B (2026-09-28)
+
+§2 deferred a spatial canvas "until a conversation needs to *show* something".
+This is that use: **a board of three places beside the avatar, and a scene
+behind it.** Kai puts a note, a timer or a 3D shape on it with a tool, and the
+page draws it in the same three.js scene as the avatar.
+
+- **The board** (`kai/canvas/`) is in memory, like the device state. Nothing is
+  persisted, and a restart is a clean board.
+  - Three named places: `left`, `right`, `top`. Names, not coordinates, for the
+    reason attention is `user` and not an angle.
+  - A fourth thing replaces the oldest. **A running timer is never replaced
+    for being in the way**: `qwen3:14b` named the timer's slot for "a red cube"
+    and the timer vanished mid-count.
+  - A note or shape leaves after 15 minutes. A timer stays 2 minutes after it
+    rings.
+  - Times go out *relative* (`remaining_s`, `expires_in_s`), so the phone's clock
+    and Venus's can disagree without a timer lying.
+- **The bus carries a number, not the board.** The device state gains
+  `canvas`, the board's revision. Face tracking pushes frames at 30 fps, and
+  three notes on every one of them would be the canvas taxing the face. A page
+  that sees the number move does one `GET /canvas`.
+  - Nothing on the chat or voice path waits on it: a tool call writes memory
+    and the device update fans out fire-and-forget, as pose and mood do.
+- **Three READ tools**: `show`, `clear_canvas`, `set_scene`.
+  - They touch nothing but Kai's own screen, so they run in the agent loop,
+    which runs READ tools only, with no confirmation (the `propose_plan`
+    argument).
+  - They need "Let Kai use tools" ticked, like every tool.
+  - The tool's reply tells the model *not* to read the note aloud as well: the
+    gentler wording got all seven coffee steps spoken on the first try.
+- **Scenes**: `plain` (the page as before), `room` (a wall, a shelf, and a
+  window whose sky follows the local time of day) and `night` (stars, the moon,
+  hills).
+  - Built from primitives with unlit materials, so nothing is downloaded and
+    nothing can fail to arrive.
+  - A persona package may name its own, `[canvas] scene = "night"`. A switch
+    changes the scene and keeps the board: a timer does not stop because
+    someone else is talking.
+- **The page** (`avatar/canvas/`) is imported lazily, so a failure there costs
+  the board, not the face. `?canvas=off` leaves it out.
+  - Places are resolved against the camera every frame and pulled in until the
+    whole panel is on screen. On a wide stage they sit either side of the face;
+    on a phone, below it.
+  - The stage widens while the board holds something.
+  - Panels draw over the avatar (no depth test), because a note half inside
+    someone's hair cannot be read.
+  - She glances at what she has just put up. Tap a panel to take it down. A
+    finished timer beeps three times.
+- **Auth.** The cookie may read the board and tidy it (dismiss, clear, pick a
+  scene), which is less than it can already ask Kai to do. Writing on it
+  (`POST /canvas/items`) stays token-only.
+- **Measured** on the real model (a throwaway instance with a temp data dir):
+  - Timer, list, scene, shape and clear requests each picked the right tool, in
+    0.7-3 s per turn.
+  - "What is the capital of France?" picked none.
+
 ### Still open, from §1-3
 - **Persona-scoped preferences** (`memories.persona_id`) are not built, because
   nothing needs them yet.
-- **A spatial canvas** stays deferred.
+- **Canvas:** images, a model from a library, and Kai *speaking* when a timer
+  rings are not built. The board can only show what Kai can write or draw from
+  primitives.

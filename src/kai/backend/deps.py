@@ -17,6 +17,7 @@ from kai.backend.interface import Interface
 from kai.backend.personas import PersonaService
 from kai.backend.routing import Selector
 from kai.brain import Brain
+from kai.canvas import Canvas
 from kai.config import Config
 from kai.diary import Diary
 from kai.events import Events
@@ -159,6 +160,10 @@ def get_persona_service(request: Request) -> PersonaService:
     return request.app.state.persona
 
 
+def get_canvas(request: Request) -> Canvas:
+    return request.app.state.canvas
+
+
 ConfigDep = Annotated[Config, Depends(get_config)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
@@ -183,5 +188,6 @@ OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]
 VoiceDep = Annotated[Voice, Depends(get_voice)]
 PersonaServiceDep = Annotated[PersonaService, Depends(get_persona_service)]
+CanvasDep = Annotated[Canvas, Depends(get_canvas)]
 SelectorDep = Annotated[Selector, Depends(get_selector)]
 InterfaceDep = Annotated[Interface, Depends(get_interface)]

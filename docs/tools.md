@@ -157,7 +157,16 @@ nobody meant.
 | `gpu_status` | read |
 | `container_status` | read |
 | `node_status` | read |
+| `show` | read |
+| `clear_canvas` | read |
+| `set_scene` | read |
 | `write_file` | **write** |
+
+**The canvas tools** (`tools/builtin/canvas.py`, Track B) put a note, a timer
+or a 3D shape beside the avatar, take them down, and change the scene behind
+her. They are READ because the board is Kai's own screen, in memory, and
+reaches no file, service or person: showing a list changes the world exactly
+as much as saying it. See `specs/language-canvas-persona.md` §6.
 
 **Module F's infrastructure tools** (`tools/builtin/infra.py`), all read-only:
 

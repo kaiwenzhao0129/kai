@@ -343,6 +343,15 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Canvas, Track B (2026-09-28, spec §6): done.**
+  - A board of three places beside the avatar (notes, timers, 3D shapes) and a
+    scene behind her (`plain`, `room`, `night`), all in memory.
+  - The `show`, `clear_canvas` and `set_scene` READ tools, which need "Let Kai
+    use tools" ticked.
+  - Only the board's revision rides `/device/stream`; the page fetches
+    `GET /canvas`.
+  - A persona package may name a scene (`[canvas] scene`).
+  - The renderer is `avatar/canvas/`, loaded lazily; `?canvas=off` skips it.
 - **Language policy, Track A (2026-09-28, spec §5): done.**
   - A stable no-mixing line in every prompt, and `reply = "fixed"` for
     personas.

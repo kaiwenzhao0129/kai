@@ -582,9 +582,57 @@ class DeviceStateResponse(BaseModel):
     both are carried because they are for different readers."""
 
     gaze: Gaze
+    persona: str = "kai"
+    canvas: int = 0
+    """The board's revision. A change means `GET /canvas` has something new."""
+
     revision: int
     """Bumped on every accepted change, so a client that reconnects can tell
     whether it missed anything."""
+
+
+class CanvasItemView(BaseModel):
+    """One thing on the board, as a page draws it."""
+
+    id: int
+    kind: str
+    slot: str
+    title: str
+    lines: list[str] = Field(default_factory=list)
+    shape: str | None = None
+    color: str | None = None
+    expires_in_s: float
+    """Seconds until it leaves the board. Relative, because the phone's clock
+    and Venus's disagree and a timer must not inherit the difference."""
+
+    remaining_s: float | None = None
+    """A timer's time left, when it is a timer."""
+    total_s: float | None = None
+    """A timer's whole length, for its progress bar."""
+
+
+class CanvasView(BaseModel):
+    """The whole board: the scene and up to three things on it."""
+
+    scene: str
+    revision: int
+    items: list[CanvasItemView]
+
+
+class CanvasShow(BaseModel):
+    """Put something on the board - the same thing the `show` tool does."""
+
+    kind: str = Field(description="note, timer or shape")
+    title: str = ""
+    lines: list[str] | str = Field(default_factory=list)
+    slot: str | None = Field(default=None, description="left, right or top")
+    minutes: float | None = Field(default=None, gt=0, description="A timer's length")
+    shape: str | None = None
+    color: str | None = None
+
+
+class CanvasScene(BaseModel):
+    scene: str = Field(description="plain, room or night")
 
 
 class DeviceUpdate(BaseModel):
