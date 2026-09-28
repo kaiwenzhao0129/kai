@@ -360,6 +360,14 @@ INVARIANTS = (
 
 LANGUAGE_NAMES = {"en": "English", "ja": "Japanese", "zh": "Chinese"}
 
+NO_MIXING = (
+    "Keep a reply in one language: do not switch partway through unless you "
+    "are quoting."
+)
+"""Stable, and in every prompt. The voice reads each sentence in its own
+language, so a reply that drifts mid-sentence is also heard with the wrong
+phonemes."""
+
 
 @dataclass(frozen=True, slots=True)
 class PersonaPrompt:
@@ -374,3 +382,6 @@ class PersonaPrompt:
     name: str
     system: str
     language: str = "en"
+    fixed: bool = False
+    """`[language] reply = "fixed"`: always this language, whatever the user
+    writes in. Default is to follow the user."""

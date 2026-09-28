@@ -343,6 +343,13 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Language policy, Track A (2026-09-28, spec §5): done.**
+  - A stable no-mixing line in every prompt, and `reply = "fixed"` for
+    personas.
+  - The short-clip Whisper hint follows the conversation.
+  - The backup voice refuses a language it cannot speak (text only).
+  - Kanji-only lines carry the reply's language.
+  - A traffic-based `language-holds` self-check.
 - **Persona packages (2026-09-28, `specs/language-canvas-persona.md` §4).**
   Packages live in `~/kai/personas/<id>/` (`KAI_PERSONAS_DIR`, deliberately
   not under `data`, which the nightly backup archives): `persona.toml`, plus

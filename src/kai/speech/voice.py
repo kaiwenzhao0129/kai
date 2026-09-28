@@ -44,6 +44,7 @@ from urllib.parse import urlsplit
 from kai.config import Config, VoiceConfig
 from kai.errors import SpeechError, VoiceUnavailableError
 from kai.logging import get_logger
+from kai.speech.language import NAMES, ambiguous_cjk, script_language, voice_language
 from kai.speech.models import VoiceReference, VoiceState
 
 __all__ = [
@@ -106,8 +107,6 @@ _EMOJI = re.compile(
     "[\U0001f000-\U0001faff\U00002600-\U000027bf\U0001f1e6-\U0001f1ff‍️⃣]+"
 )
 _SPACE = re.compile(r"\s+")
-_KANA = re.compile("[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
-_HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff]")
 
 
 def speakable(text: str) -> str:
@@ -177,6 +176,13 @@ class PiperSynthesizer:
     @property
     def voice_name(self) -> str:
         return self._model_path.stem
+
+    @property
+    def languages(self) -> frozenset[str] | None:
+        """What this voice can say. A Piper voice is one language: jenny_dioco
+        reads Japanese as English phonemes, which is gibberish in Kai's mouth."""
+        language = voice_language(self.voice_name)
+        return frozenset({language}) if language else None
 
     def _load(self):
         if self._voice is not None:
@@ -253,6 +259,7 @@ class SoVITSSynthesizer:
         self._sampling = {"temperature": temperature, "top_p": top_p, "top_k": top_k}
         self._lock = threading.Lock()
         self._reference: VoiceReference | None = None
+        self._recent_cjk: str | None = None
 
     def use_reference(self, reference: VoiceReference | None) -> None:
         """Speak as `reference` from the next sentence; None is the container's
@@ -265,11 +272,14 @@ class SoVITSSynthesizer:
         noise (2026-09-28). Kana means Japanese - api.py's `ja` mode also reads
         any English words inside it; Han characters with no kana, Chinese;
         anything else, the configured language."""
-        if _KANA.search(text):
+        language = script_language(text, self._language)
+        if language == "zh" and ambiguous_cjk(text) and self._recent_cjk == "ja":
+            # 「元気？」 in the middle of a Japanese reply is Japanese: read with
+            # Chinese phonemes it is a different word. Carry the reply's language.
             return "ja"
-        if _HAN.search(text):
-            return "zh"
-        return self._language
+        if language in ("ja", "zh"):
+            self._recent_cjk = language
+        return language
 
     @property
     def voice_name(self) -> str:
@@ -414,6 +424,16 @@ class FallbackSynthesizer:
             else:
                 self._change(False, None)
                 return audio
+        # A backup voice that cannot speak this sentence's language is worse
+        # than none: jenny_dioco reading 「おはよう」 is noise. Refuse, and the
+        # page shows the sentence as text only.
+        speaks = getattr(self._fallback, "languages", None)
+        language = script_language(text)
+        if speaks and language not in speaks:
+            raise VoiceUnavailableError(
+                f"no backup voice speaks {NAMES.get(language, language)}; "
+                "this sentence is text only until the main voice is back"
+            )
         return self._fallback.synthesize(text)
 
     def available(self) -> bool:

@@ -679,6 +679,74 @@ def _voice_keeps_up(parts: dict[str, Any]) -> Outcome:
     return passed(expected, f"{state.engine} at {realtime:.1f}x realtime")
 
 
+def _matches(wanted: str, got: str) -> bool:
+    return got in wanted.split("/")
+
+
+LANGUAGE_WINDOW = timedelta(hours=24)
+"""How far back `language-holds` looks. Recent enough to describe the model and
+prompt running now, long enough that a day with any conversation has some."""
+
+
+def _language_holds(parts: dict[str, Any]) -> Outcome:
+    """Replies come back in the language the policy says.
+
+    Read from real exchanges, not a synthetic prompt - the stance
+    `brain-answers-quickly` takes: the evidence is already in memory, and a
+    test generation every half hour would measure a question nobody asked.
+
+    For each recent user line that says something about its language, the
+    reply after it must be in that language - or, under a persona with
+    `reply = "fixed"`, in the persona's. Two misses in a row fail it; one is
+    tolerated, because a user who writes "OK" to a Japanese answer has not
+    asked for English.
+    """
+    from kai.speech.language import ambiguous_cjk, has_script, script_language
+
+    expected = "replies are in the language the policy says"
+    memory = parts.get("memory")
+    if memory is None:
+        return skipped(expected, "no memory is wired")
+    now = datetime.now(UTC)
+    try:
+        turns = memory.turns_between(now - LANGUAGE_WINDOW, now)
+    except Exception as exc:  # noqa: BLE001 - the failure is the result
+        return failed(expected, f"{type(exc).__name__}: {exc}")
+    personas = getattr(parts.get("persona"), "personas", None)
+
+    by_conversation: dict[int, list[Any]] = {}
+    for turn in turns:
+        by_conversation.setdefault(turn.conversation_id, []).append(turn)
+    pairs: list[tuple[Any, str, str]] = []  # (reply, wanted, got)
+    for history in by_conversation.values():
+        history.sort(key=lambda t: t.id)
+        for asked, answered in zip(history, history[1:], strict=False):
+            if asked.role != "user" or answered.role != "assistant":
+                continue
+            if not has_script(asked.content) or not has_script(answered.content):
+                continue
+            wanted = script_language(asked.content)
+            package = personas.get(answered.persona_id) if personas else None
+            if package is not None and package.fixed:
+                wanted = package.language
+            elif ambiguous_cjk(asked.content):
+                # 「元気？」 is Japanese in kanji alone, and reads as Chinese.
+                wanted = "ja/zh"
+            got = script_language(answered.content)
+            pairs.append((answered, wanted, got))
+    if not pairs:
+        return skipped(expected, "no exchange in the last 24 h says its language")
+    pairs.sort(key=lambda pair: pair[0].created_at)
+    last_two = pairs[-2:]
+    if len(last_two) == 2 and not any(_matches(w, g) for _, w, g in last_two):
+        _, wanted, got = last_two[-1]
+        return failed(expected, f"the last two replies were {got} to a {wanted} ask")
+    missed = sum(1 for _, wanted, got in pairs if not _matches(wanted, got))
+    return passed(
+        expected, f"{len(pairs) - missed} of {len(pairs)} in the right language"
+    )
+
+
 BUILTIN: Sequence[Check] = (
     Check("brain-answers", "The model responds at all.", _brain_answers),
     Check(
@@ -711,6 +779,11 @@ BUILTIN: Sequence[Check] = (
         "backup-recent",
         "Something is still being written to the backup disk.",
         _backups_are_recent,
+    ),
+    Check(
+        "language-holds",
+        "Replies come back in the language they were asked in.",
+        _language_holds,
     ),
     Check(
         "voice-keeps-up",

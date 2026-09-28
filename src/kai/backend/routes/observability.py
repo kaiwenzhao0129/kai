@@ -19,6 +19,7 @@ from kai.backend.deps import (
     MemoryDep,
     NodesDep,
     PersonalityDep,
+    PersonaServiceDep,
     RecorderDep,
     RunsDep,
     ToolsDep,
@@ -181,6 +182,7 @@ def evaluate(
     personality: PersonalityDep,
     config: ConfigDep,
     voice: VoiceDep,
+    persona: PersonaServiceDep,
     name: str | None = None,
 ) -> list[CheckOutcome]:
     """Ask Kai whether it still works. Slow: this uses the real model.
@@ -202,6 +204,7 @@ def evaluate(
         "recorder": recorder,
         "config": config,
         "voice": voice,
+        "persona": persona,
     }
     return [_check(c) for c in recorder.evaluate(parts, only=name)]
 
