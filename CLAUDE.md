@@ -343,6 +343,13 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Persona-scoped preferences, Track C (2026-09-28, spec §7): done.**
+  - `memories.persona_id`, NULL = shared. Only preferences can be scoped.
+  - Recall shows shared memories plus the speaking persona's own; Kai herself
+    sees shared only.
+  - Distilling labels the character's lines and lets the model mark
+    `only_with` preferences.
+  - A preference reached under two personas is widened to shared.
 - **Canvas, Track B (2026-09-28, spec §6): done.**
   - A board of three places beside the avatar (notes, timers, 3D shapes) and a
     scene behind her (`plain`, `room`, `night`), all in memory.

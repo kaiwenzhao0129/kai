@@ -31,12 +31,13 @@ from typing import Final, Literal
 from kai.config import Config, MemoryConfig
 from kai.errors import MemoryNotFoundError
 from kai.logging import get_logger
-from kai.memory.models import Conversation, Kind, Record, Turn
+from kai.memory.models import Conversation, Kind, Record, Scope, Turn
 from kai.memory.store import Store
 
 __all__ = [
     "Memory",
     "Kind",
+    "Scope",
     "Record",
     "Turn",
     "Conversation",
@@ -173,6 +174,22 @@ contained nothing durable, which is the common case for a short one.
 Conversation:
 """
 
+PERSONA_NOTE = """
+In this conversation the assistant was {name}, a character the user chose to
+talk to. What {name} said is {name}'s, never the user's: that {name} teased them
+does not mean they like being teased. For a preference, add "only_with": true
+when it is about how {name} in particular should treat them - a name only {name}
+calls them, a game between the two of them - and leave it out when it is how
+they want to be answered by anyone.
+"""
+"""Added to `DISTIL_PROMPT` for a conversation held with a persona.
+
+Two jobs, both from `specs/language-canvas-persona.md` §3. Attribution first:
+the transcript labels the character's lines with its name, so a persona's voice
+does not become a fact about the user. Then scope: a preference that belongs to
+one character is kept for that character (`Record.persona_id`), and everything
+else stays shared, because it is about the user whoever is speaking."""
+
 
 def _parse_memories(raw: str) -> list[dict]:
     """Pull the proposed memories out of whatever the model replied with.
@@ -227,6 +244,9 @@ def _parse_memories(raw: str) -> list[dict]:
                 "content": content,
                 "subject": subject or None,
                 "importance": max(1, min(5, importance)),
+                # Strictly `true`: a model that writes "only_with": "no" has
+                # not asked for anything to be kept apart.
+                "only_with": item.get("only_with") is True,
             }
         )
     return proposals
@@ -395,8 +415,14 @@ class Memory:
         importance: int = 1,
         source: str | None = None,
         inferred: bool = False,
+        persona_id: str | None = None,
     ) -> Record:
         """Remember something. Idempotent for identical content.
+
+        `persona_id` keeps a *preference* for one persona (`Record.persona_id`).
+        Any other kind is about the user and is always shared, so the argument
+        is ignored for it. The same preference reached under a second persona
+        becomes shared - see `Store.add_memory`.
 
         `inferred=True` says Kai worked this out rather than being told it, and
         the memory is stored **unconfirmed**. Stated by the caller rather than
@@ -414,6 +440,8 @@ class Memory:
                 f"content is too short to be worth remembering: {content!r}"
             )
         importance = max(1, min(5, importance))
+        if kind is not Kind.PREFERENCE:
+            persona_id = None
 
         # Embedded once, before the insert, and used twice: to ask whether this
         # is already remembered, and as the stored vector if it is not. The
@@ -436,6 +464,10 @@ class Memory:
                 # phrasing would spend a second recall slot saying the first
                 # thing again.
                 self._store.touch_memory(already.id, importance)
+                if already.persona_id is not None and already.persona_id != persona_id:
+                    # Reached under another persona, or with none: about the
+                    # user, not about one character.
+                    self._store.widen_memory(already.id)
                 seen = self._store.record_evidence(already.id, source)
                 refreshed = self._store.get_memory(already.id)
                 assert refreshed is not None
@@ -449,7 +481,13 @@ class Memory:
                 return refreshed
 
         memory_id = self._store.add_memory(
-            kind, content, subject, importance, source, confirmed=not inferred
+            kind,
+            content,
+            subject,
+            importance,
+            source,
+            confirmed=not inferred,
+            persona_id=persona_id,
         )
         # Both branches of `add_memory` land here - a fresh insert and an
         # identical string that conflicted - and both are an observation. The
@@ -597,12 +635,17 @@ class Memory:
         return [memory_id for _, memory_id in ranked[:limit]]
 
     def search(
-        self, query: str, *, kind: Kind | None = None, limit: int = 10
+        self,
+        query: str,
+        *,
+        kind: Kind | None = None,
+        limit: int = 10,
+        scope: Scope | None = None,
     ) -> list[Record]:
         """Find memories matching free text, best match first."""
         if not query.strip():
             return []
-        return self._store.search_memories(_fts_query(query), kind, limit)
+        return self._store.search_memories(_fts_query(query), kind, limit, scope)
 
     def search_turns(self, query: str, *, limit: int = 10) -> list[Turn]:
         """Find things that were actually *said*, best match first.
@@ -684,13 +727,20 @@ class Memory:
         """
         return self._store.repeated(Kind.PREFERENCE, EVIDENCE_TO_PROMOTE, limit)
 
-    def recall(self, *, kind: Kind | None = None, limit: int = 10) -> list[Record]:
+    def recall(
+        self,
+        *,
+        kind: Kind | None = None,
+        limit: int = 10,
+        scope: Scope | None = None,
+    ) -> list[Record]:
         """The most important memories, no query needed.
 
         Used to seed a conversation - preferences and projects a model should
-        know before being asked anything.
+        know before being asked anything. `scope` limits it to what one persona
+        may see; none sees everything.
         """
-        return self._store.recent_memories(kind, limit)
+        return self._store.recent_memories(kind, limit, scope)
 
     def recent_summaries(
         self,
@@ -878,8 +928,27 @@ class Memory:
         if not turns:
             raise ValueError(f"conversation {conversation_id} has no turns")
 
-        transcript = "\n".join(f"{turn.role}: {turn.content}" for turn in turns)
-        proposals = _parse_memories(distiller(DISTIL_PROMPT + transcript))
+        # Whose conversation this was. A switch always opens a new one, so the
+        # assistant's turns name one persona; the most frequent wins anyway.
+        spoke = [t.persona_id for t in turns if t.role == "assistant"]
+        persona = max(set(spoke), key=spoke.count) if spoke else None
+        name = persona.replace("-", " ").title() if persona else None
+
+        def label(turn: Turn) -> str:
+            # The character's lines under its name, so what it said is
+            # attributed to it and never read as something about the user.
+            if name and turn.role == "assistant":
+                return f"assistant ({name})"
+            return turn.role
+
+        transcript = "\n".join(f"{label(turn)}: {turn.content}" for turn in turns)
+        prompt = DISTIL_PROMPT
+        if name:
+            prompt = prompt.replace(
+                "\nConversation:\n",
+                PERSONA_NOTE.format(name=name) + "\nConversation:\n",
+            )
+        proposals = _parse_memories(distiller(prompt + transcript))
         if not proposals:
             log.info("distilling conversation %s produced nothing", conversation_id)
             return []
@@ -899,6 +968,7 @@ class Memory:
                         # inferred from one passing remark must not start
                         # shaping every reply before anybody agrees to it.
                         inferred=True,
+                        persona_id=persona if proposal["only_with"] else None,
                     )
                 )
             except ValueError as exc:
@@ -912,7 +982,9 @@ class Memory:
         )
         return kept
 
-    def context_for(self, prompt: str, *, limit: int = 5) -> Sequence[Record]:
+    def context_for(
+        self, prompt: str, *, limit: int = 5, scope: Scope | None = None
+    ) -> Sequence[Record]:
         """Memories worth putting in front of the model for this prompt.
 
         Three passes, in descending order of how much they know about the
@@ -932,20 +1004,22 @@ class Memory:
         before: keyword search, then importance.
         """
         found = (
-            self._fused(prompt, limit)
+            self._fused(prompt, limit, scope)
             if self.semantic
-            else list(self.search(prompt, limit=limit))
+            else list(self.search(prompt, limit=limit, scope=scope))
         )
 
         seen = {record.id for record in found}
-        for record in self.recall(limit=limit):
+        for record in self.recall(limit=limit, scope=scope):
             if len(found) >= limit:
                 break
             if record.id not in seen:
                 found.append(record)
         return found[:limit]
 
-    def _fused(self, prompt: str, limit: int) -> list[Record]:
+    def _fused(
+        self, prompt: str, limit: int, scope: Scope | None = None
+    ) -> list[Record]:
         """Reciprocal rank fusion of the keyword and vector results.
 
         Each engine contributes `1 / (RRF_K + rank)` to every memory it
@@ -955,8 +1029,15 @@ class Memory:
         without a reranking model.
         """
         depth = limit * VECTOR_CANDIDATES
-        lexical = [record.id for record in self.search(prompt, limit=depth)]
+        lexical = [
+            record.id for record in self.search(prompt, limit=depth, scope=scope)
+        ]
         semantic = self._semantic_ids(prompt, depth)
+        if scope is not None:
+            # The vector scan has no WHERE clause, so another persona's memory
+            # is dropped here, before it can take a place in the ranking.
+            visible = self._store.memories_by_ids(semantic)
+            semantic = [i for i in semantic if i in visible and scope.sees(visible[i])]
 
         scores: dict[int, float] = {}
         for ranking in (lexical, semantic):

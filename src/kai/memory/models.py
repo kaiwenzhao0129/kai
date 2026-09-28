@@ -68,9 +68,32 @@ class Record:
     second number saying the same thing, and the threshold is easier to argue
     with when it is a count of conversations."""
 
+    persona_id: str | None = None
+    """Whose preference this is. `None` - every memory before 2026-09-28, and
+    every fact, decision and project - is shared: it is about the user, true
+    whoever is speaking. A persona id means one character's own arrangement with
+    the user ("Rin calls them Master"), recalled only while that persona is
+    active. See `Scope`."""
+
     @property
     def confirmed(self) -> bool:
         return self.confirmed_at is not None
+
+
+@dataclass(frozen=True, slots=True)
+class Scope:
+    """Whose memories a reader may see: the shared ones, plus `persona_id`'s.
+
+    `Scope(None)` is Kai herself, and sees shared memories only - a nickname
+    Rin was given must not turn up in Kai's mouth. Readers that pass no scope
+    at all (the API, the diary, the checks) see everything, which is what a
+    person inspecting memory needs.
+    """
+
+    persona_id: str | None = None
+
+    def sees(self, record: Record) -> bool:
+        return record.persona_id is None or record.persona_id == self.persona_id
 
 
 @dataclass(frozen=True, slots=True)

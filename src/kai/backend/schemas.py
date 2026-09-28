@@ -247,6 +247,8 @@ class HealthResponse(BaseModel):
 
 class MemoryRecord(BaseModel):
     id: int
+    persona_id: str | None = None
+    """`null` is shared. An id is one persona's own preference."""
     kind: str
     content: str
     subject: str | None = None
@@ -305,6 +307,12 @@ class StoreMemoryRequest(BaseModel):
     kind: Literal["fact", "preference", "project", "decision", "summary"] = "fact"
     subject: Annotated[str | None, Field(default=None, max_length=200)]
     importance: Annotated[int, Field(default=1, ge=1, le=5)]
+    persona_id: Annotated[
+        str | None,
+        Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,31}$"),
+    ]
+    """Keep a preference for one persona only. Ignored for other kinds, which
+    are about the user and always shared."""
 
 
 class SearchMemoryRequest(BaseModel):

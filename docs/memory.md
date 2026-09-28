@@ -491,6 +491,21 @@ They still count toward `recalled`: that number answers "did memory contribute
 to this turn?", and a turn carrying three preferences and no topical memory did
 not contribute nothing.
 
+## Shared, and one persona's own
+
+Memories are about the user, so they are shared by every persona. The one
+exception is a preference that belongs to a character: "Rin calls the user
+Master" is Rin's arrangement, not how the user wants to be answered by anyone.
+
+- `memories.persona_id` holds it. NULL is shared, and only a preference can be
+  anything else.
+- `Scope(persona_id)` is what a reader sees: shared memories plus that
+  persona's. `Scope(None)` is Kai herself. Passing no scope sees everything.
+- A preference arrived at under two personas becomes shared.
+- Distilling a persona's conversation labels its lines with its name, so what
+  the character said is never recorded as a fact about the user. See
+  `specs/language-canvas-persona.md` §7.
+
 ## Two things to search, and they answer different questions
 
 `search` looks through **memories** — what Kai distilled. `search_turns` looks

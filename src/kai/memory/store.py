@@ -22,7 +22,7 @@ from pathlib import Path
 
 from kai.errors import MemoryError as KaiMemoryError
 from kai.logging import get_logger
-from kai.memory.models import Conversation, Kind, Record, Turn
+from kai.memory.models import Conversation, Kind, Record, Scope, Turn
 
 log = get_logger(__name__)
 
@@ -32,8 +32,11 @@ UNATTRIBUTED = "unknown"
 All of them collapse to this one row, so unattributed repeats cannot be
 shown to be independent and do not count as though they were."""
 
-SCHEMA_VERSION = 5
-"""5 added `memory_evidence` and the `memories.evidence` count it summarises.
+SCHEMA_VERSION = 6
+"""6 added `memories.persona_id`, NULL meaning shared - which is what every
+existing memory is, so the `ALTER` needs no backfill.
+
+5 added `memory_evidence` and the `memories.evidence` count it summarises.
 Both need backfilling: every memory that already exists was observed at least
 once, and a count that started at zero for them would say the opposite of what
 is true. Backfilled from each memory's own `source`, which is exactly the one
@@ -290,7 +293,12 @@ class Store:
                     "ALTER TABLE memories ADD COLUMN evidence "
                     "INTEGER NOT NULL DEFAULT 1"
                 )
-            if was < SCHEMA_VERSION:
+            if "persona_id" not in columns:
+                # NULL is shared, and every memory so far is: no backfill.
+                self._connection.execute(
+                    "ALTER TABLE memories ADD COLUMN persona_id TEXT"
+                )
+            if was < 5:
                 # Every existing memory was observed at least once, from its
                 # own source. Seeding that is not cosmetic: an empty evidence
                 # table would say each of them had been observed zero times,
@@ -366,8 +374,13 @@ class Store:
         importance: int,
         source: str | None,
         confirmed: bool = True,
+        persona_id: str | None = None,
     ) -> int:
         """Insert, or bump an existing identical memory. Returns its id.
+
+        An identical memory arrived at under a *different* persona becomes
+        shared: said to two characters, it is about the user, not about either
+        of them. The same persona again keeps its scope.
 
         `confirmed=False` records something Kai inferred that nobody has agreed
         to. On conflict the stored confirmation is kept rather than lowered: a
@@ -380,15 +393,20 @@ class Store:
                 """
                 INSERT INTO memories
                     (kind, content, subject, importance, source, created_at,
-                     updated_at, confirmed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                     updated_at, confirmed_at, persona_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (kind, content) DO UPDATE SET
                     importance = MAX(memories.importance, excluded.importance),
                     subject    = COALESCE(excluded.subject, memories.subject),
                     updated_at = excluded.updated_at,
                     confirmed_at = COALESCE(
                         memories.confirmed_at, excluded.confirmed_at
-                    )
+                    ),
+                    persona_id = CASE
+                        WHEN memories.persona_id IS excluded.persona_id
+                        THEN memories.persona_id
+                        ELSE NULL
+                    END
                 RETURNING id
                 """,
                 (
@@ -400,9 +418,17 @@ class Store:
                     now,
                     now,
                     now if confirmed else None,
+                    persona_id,
                 ),
             )
             return int(cursor.fetchone()["id"])
+
+    def widen_memory(self, memory_id: int) -> None:
+        """Make a persona's memory shared: it was arrived at under another."""
+        with self._write() as connection:
+            connection.execute(
+                "UPDATE memories SET persona_id = NULL WHERE id = ?", (memory_id,)
+            )
 
     def confirm_memory(self, memory_id: int) -> bool:
         """Agree that this may act. Returns whether there was one to agree to.
@@ -550,7 +576,7 @@ class Store:
             )
 
     def search_memories(
-        self, query: str, kind: Kind | None, limit: int
+        self, query: str, kind: Kind | None, limit: int, scope: Scope | None = None
     ) -> list[Record]:
         sql = """
             SELECT m.* FROM memories_fts f
@@ -561,6 +587,9 @@ class Store:
         if kind is not None:
             sql += " AND m.kind = ?"
             params.append(kind.value)
+        if scope is not None:
+            sql += " AND (m.persona_id IS NULL OR m.persona_id IS ?)"
+            params.append(scope.persona_id)
         sql += " ORDER BY bm25(memories_fts), m.importance DESC LIMIT ?"
         params.append(limit)
         return [_record(row) for row in self._query(sql, tuple(params))]
@@ -655,12 +684,17 @@ class Store:
             for row in self._query("SELECT DISTINCT model FROM memory_vectors")
         ]
 
-    def recent_memories(self, kind: Kind | None, limit: int) -> list[Record]:
-        sql = "SELECT * FROM memories"
+    def recent_memories(
+        self, kind: Kind | None, limit: int, scope: Scope | None = None
+    ) -> list[Record]:
+        sql = "SELECT * FROM memories WHERE 1 = 1"
         params: list = []
         if kind is not None:
-            sql += " WHERE kind = ?"
+            sql += " AND kind = ?"
             params.append(kind.value)
+        if scope is not None:
+            sql += " AND (persona_id IS NULL OR persona_id IS ?)"
+            params.append(scope.persona_id)
         sql += " ORDER BY importance DESC, updated_at DESC LIMIT ?"
         params.append(limit)
         return [_record(row) for row in self._query(sql, tuple(params))]
@@ -956,6 +990,7 @@ def _record(row: sqlite3.Row) -> Record:
         # table that predates it, so this needs no defensive lookup.
         confirmed_at=_parse(row["confirmed_at"]) if row["confirmed_at"] else None,
         evidence=row["evidence"],
+        persona_id=_persona_of(row),
     )
 
 
