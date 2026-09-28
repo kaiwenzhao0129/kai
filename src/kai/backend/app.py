@@ -83,6 +83,7 @@ from kai.tools.builtin import (
     condition_tools,
     conversation_tools,
     diary_tools,
+    infra_tools,
     plan_tools,
     vision_tools,
 )
@@ -381,6 +382,14 @@ def create_app(
                     # here either - only the same gap to close as the diary:
                     # every other participant could read Kai's checks.
                     *condition_tools(app.state.recorder),
+                    # Module F: the card, the containers and the nodes, read
+                    # only. The node registry is built after this, so it is
+                    # reached when the tool runs.
+                    *infra_tools(
+                        resolved_config.brain.base_url,
+                        lambda: getattr(app.state, "nodes", None),
+                        resolved_config.brain.model,
+                    ),
                     *app.state.skills.tools(),
                 ),
                 governor=app.state.governor,

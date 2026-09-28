@@ -142,6 +142,7 @@ def _schema(description: dict[str, Any]) -> dict[str, Any]:
         parameter["name"]: {
             "type": parameter["type"],
             "description": parameter["description"],
+            **({"enum": parameter["enum"]} if parameter.get("enum") else {}),
         }
         for parameter in description["parameters"]
     }

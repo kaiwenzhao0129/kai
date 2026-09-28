@@ -15,6 +15,12 @@ from kai.tools.builtin.conversations import RecallConversations, conversation_to
 from kai.tools.builtin.diary import ReadDiary, diary_tools
 from kai.tools.builtin.files import ListDirectory, ReadFile, WriteFile
 from kai.tools.builtin.images import DescribeImage
+from kai.tools.builtin.infra import (
+    ContainerStatus,
+    GpuStatus,
+    NodeStatus,
+    infra_tools,
+)
 from kai.tools.builtin.plans import ProposePlan, plan_tools
 from kai.tools.builtin.system import DiskUsage, SystemStatus
 
@@ -34,6 +40,10 @@ __all__ = [
     "ReadFile",
     "WriteFile",
     "DescribeImage",
+    "GpuStatus",
+    "ContainerStatus",
+    "NodeStatus",
+    "infra_tools",
 ]
 
 

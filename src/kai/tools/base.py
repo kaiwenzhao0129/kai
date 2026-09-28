@@ -33,6 +33,9 @@ class Parameter:
     description: str
     required: bool = True
     type: str = "string"
+    """`string`, `integer`, `number` or `boolean`. Enforced by the manager."""
+    enum: tuple[str, ...] = ()
+    """The only values allowed, when not empty. Offered to the model too."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +139,7 @@ def describe(tool: Tool) -> dict[str, Any]:
                 "description": parameter.description,
                 "required": parameter.required,
                 "type": parameter.type,
+                **({"enum": list(parameter.enum)} if parameter.enum else {}),
             }
             for parameter in tool.parameters
         ],

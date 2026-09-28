@@ -343,6 +343,16 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Module F, infrastructure agency (2026-09-28): first rung done.** It adds
+  three READ tools, `gpu_status`, `container_status` and `node_status`, which
+  cover the card and model placement, the containers, and the compute nodes.
+  Arguments are now enforced to their declared types (`docs/tools.md`).
+  - Nothing can restart or unload anything; that would be WRITE and waits for
+    a person to ask.
+  - The Proxmox tools in the original brief do not apply, because Venus is
+    bare-metal Ubuntu.
+  - Heavy work already goes to the satellite through the router
+    (`describe_image` → `qwen2.5vl:7b` on the RX 9070 XT).
 - **Module E, memory continuity (2026-09-28): done.** It extends the existing
   memory, with no new store:
   - Finished conversations are distilled during the day, when Kai has been
