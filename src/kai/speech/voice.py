@@ -13,6 +13,13 @@ chat model, and a voice that evicted it would make every reply slower.
 The page asks for one sentence at a time while the reply is still streaming, so
 Kai starts talking after the first sentence rather than after the last.
 
+Since 2026-09-28 there is a second engine: GPT-SoVITS, a voice cloned from a
+reference clip, served by its own container on Venus (`~/kai/sovits`). It does
+not fit on the 3080 beside the chat model, so it runs on the CPU at ~1.2x
+realtime - a sentence takes about as long to make as to say. `KAI_VOICE_ENGINE=
+sovits` puts it in front of Piper, which stays loaded behind it: if the
+container is stopped or fails, the sentence is said by Piper instead.
+
 **This module must not contain** AI reasoning, memory, or UI logic. It takes
 text and returns audio.
 """
@@ -20,12 +27,17 @@ text and returns audio.
 from __future__ import annotations
 
 import io
+import json
 import re
+import socket
 import threading
 import time
+import urllib.error
+import urllib.request
 import wave
 from pathlib import Path
 from typing import Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from kai.config import Config, VoiceConfig
 from kai.errors import SpeechError, VoiceUnavailableError
@@ -35,6 +47,8 @@ __all__ = [
     "Voice",
     "Synthesizer",
     "PiperSynthesizer",
+    "SoVITSSynthesizer",
+    "FallbackSynthesizer",
     "NullSynthesizer",
     "MAX_SAY_CHARS",
     "speakable",
@@ -189,6 +203,117 @@ class PiperSynthesizer:
         )
 
 
+class SoVITSSynthesizer:
+    """GPT-SoVITS's `api.py`, over HTTP.
+
+    The container holds the reference clip, its transcript and its language
+    (`start-api.sh` passes them as api.py's defaults), so a request is just the
+    text and the language of the text. One request at a time: api.py makes one
+    sentence at a time anyway, and queueing here keeps the order the page asked
+    in and keeps each request's timeout about that request, not the queue.
+    """
+
+    name = "sovits"
+
+    def __init__(self, url: str, language: str = "en", timeout_s: float = 90.0) -> None:
+        self._url = url.rstrip("/")
+        self._language = language
+        self._timeout_s = timeout_s
+        self._lock = threading.Lock()
+
+    @property
+    def voice_name(self) -> str:
+        return urlsplit(self._url).netloc or self._url
+
+    def synthesize(self, text: str) -> bytes:
+        body = json.dumps({"text": text, "text_language": self._language}).encode()
+        request = urllib.request.Request(
+            self._url + "/",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self._lock:
+            started = time.monotonic()
+            try:
+                with urllib.request.urlopen(request, timeout=self._timeout_s) as reply:
+                    audio = reply.read()
+            except urllib.error.HTTPError as exc:
+                # api.py answers 400 with a JSON reason: no reference clip,
+                # weights that failed to load, text it could not phonemise.
+                detail = exc.read()[:200].decode("utf-8", "replace")
+                raise SpeechError(f"GPT-SoVITS refused ({exc.code}): {detail}") from exc
+            except (OSError, TimeoutError) as exc:
+                raise SpeechError(f"GPT-SoVITS unreachable: {exc}") from exc
+        if not audio.startswith(b"RIFF"):
+            raise SpeechError("GPT-SoVITS answered with something that is not a WAV")
+        log.debug(
+            "sovits spoke %d chars in %.2fs: %.60s",
+            len(text),
+            time.monotonic() - started,
+            text,
+        )
+        return audio
+
+    def available(self) -> bool:
+        """Is anything listening? A connect, not a synthesis: this is asked on
+        every `/status`, and a test sentence would cost a second of CPU."""
+        parts = urlsplit(self._url)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            with socket.create_connection((parts.hostname or "", port), timeout=0.5):
+                return True
+        except OSError:
+            return False
+
+
+class FallbackSynthesizer:
+    """One engine in front of another: GPT-SoVITS, with Piper behind it.
+
+    A failed sentence is said by the fallback rather than not at all - one line
+    in a different voice is better than a reply she mouths in silence. After a
+    failure the primary is skipped for `cooldown_s`, so a stopped container
+    costs one refused connection, not one per sentence.
+    """
+
+    def __init__(
+        self, primary: Synthesizer, fallback: Synthesizer, cooldown_s: float = 30.0
+    ) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self._cooldown_s = cooldown_s
+        self._resting_until = 0.0
+        self.name = primary.name
+
+    @property
+    def voice_name(self) -> str:
+        primary = getattr(self._primary, "voice_name", None) or self._primary.name
+        return f"{primary}, falls back to {_label(self._fallback)}"
+
+    def synthesize(self, text: str) -> bytes:
+        if time.monotonic() >= self._resting_until:
+            try:
+                return self._primary.synthesize(text)
+            except SpeechError as exc:
+                self._resting_until = time.monotonic() + self._cooldown_s
+                log.warning(
+                    "%s failed, using %s for %.0fs: %s",
+                    self._primary.name,
+                    self._fallback.name,
+                    self._cooldown_s,
+                    exc,
+                )
+        return self._fallback.synthesize(text)
+
+    def available(self) -> bool:
+        return self._primary.available() or self._fallback.available()
+
+
+def _label(synthesizer: Synthesizer) -> str:
+    name = getattr(synthesizer, "voice_name", None)
+    return f"{synthesizer.name} ({name})" if name else synthesizer.name
+
+
 class Voice:
     """Kai's speaking voice."""
 
@@ -198,21 +323,30 @@ class Voice:
     @classmethod
     def from_config(cls, config: Config | VoiceConfig) -> Voice:
         section = config.voice if isinstance(config, Config) else config
+        piper = cls._piper(section)
+        if section.engine != "sovits":
+            return cls(piper)
+        sovits = SoVITSSynthesizer(
+            section.sovits_url, section.sovits_language, section.sovits_timeout_s
+        )
+        return cls(FallbackSynthesizer(sovits, piper))
+
+    @staticmethod
+    def _piper(section: VoiceConfig) -> Synthesizer:
         if section.model is None:
-            return cls(NullSynthesizer("no voice is configured (KAI_VOICE)"))
+            return NullSynthesizer("no voice is configured (KAI_VOICE)")
         piper = PiperSynthesizer(section.model)
         if not piper.available():
             log.info(
                 "no voice at %s (or piper-tts is not installed); Kai will be silent",
                 section.model,
             )
-            return cls(NullSynthesizer(f"no Piper voice at {section.model}"))
-        return cls(piper)
+            return NullSynthesizer(f"no Piper voice at {section.model}")
+        return piper
 
     @property
     def backend(self) -> str:
-        name = getattr(self._synthesizer, "voice_name", None)
-        return f"{self._synthesizer.name} ({name})" if name else self._synthesizer.name
+        return _label(self._synthesizer)
 
     def available(self) -> bool:
         return self._synthesizer.available()

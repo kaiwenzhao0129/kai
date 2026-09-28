@@ -115,6 +115,51 @@ Missing Piper or a missing voice file is not an error: `/status` reports
 `voice_available: false`, the page hides its "Kai speaks aloud" box, and
 `/speech/say` answers 501 with what to install.
 
+### GPT-SoVITS: a cloned voice (optional)
+
+Since 2026-09-28, Kai can speak in a voice cloned from a reference clip. The
+engine is GPT-SoVITS, served headless by its own container on Venus
+(`~/kai/sovits`, api.py on `127.0.0.1:9880`; that folder's README covers setup).
+Kai sends it the text and the text's language. The container holds the
+reference clip, its transcript and its language, which is how a Japanese voice
+speaks English.
+
+```
+KAI_VOICE_ENGINE=sovits     # in ~/kai/app/.env, then restart kai-backend
+```
+
+**Piper stays behind it.** If the container is stopped, still warming up past
+the timeout, or refuses (for example, no reference clip in place yet), that
+sentence is said by Piper. SoVITS is then left alone for 30 s, so a dead
+container costs one refused connection instead of one per sentence. She sounds
+different, never silent. `/status` shows both:
+`sovits (127.0.0.1:9880, falls back to piper (en_GB-jenny_dioco-medium))`.
+
+**It is slow.** It runs on the CPU because it does not fit on the 3080 beside
+`qwen3:14b`. Measured through `Voice.say` on 2026-09-28, in fp32, warm:
+
+| line | audio | time | realtime |
+|---|---|---|---|
+| "Hello, I am Kai." (first call after start) | 1.4 s | 11.8 s | warm-up |
+| "System running optimally." | 1.6 s | 1.7 s | 0.96× |
+| "Morning. Coffee first, then … deadline …" | 5.7 s | 4.4 s | 1.32× |
+
+So her first sentence starts ~1-2 s after it is written, against Piper's
+~70 ms. The rest keep up, because the page fetches ahead while she talks.
+Requests are made one at a time, in order, and each may take up to
+`KAI_SOVITS_TIMEOUT_S`.
+
+**fp32, not fp16.** Through the nvidia runtime, api.py can see the 3080, and
+it switches to half precision even with `-d cpu`. fp16 on a CPU took 45 s for a
+1.7 s line. `start-api.sh` passes `-fp` whenever `DEVICE=cpu`.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `KAI_VOICE_ENGINE` | `piper` | `piper`, or `sovits` for the container with Piper as fallback |
+| `KAI_SOVITS_URL` | `http://127.0.0.1:9880` | api.py's address |
+| `KAI_SOVITS_LANGUAGE` | `en` | the language of what she says: `en`, `ja`, `zh`, `auto`… |
+| `KAI_SOVITS_TIMEOUT_S` | `90` | per sentence; a long reply queues behind its earlier sentences |
+
 ### What the page does with it
 
 The home page (`/`) splits the streaming reply into sentences and asks for each

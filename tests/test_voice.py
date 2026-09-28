@@ -10,8 +10,10 @@ from kai.config import load_config
 from kai.errors import SpeechError, VoiceUnavailableError
 from kai.speech.voice import (
     MAX_SAY_CHARS,
+    FallbackSynthesizer,
     NullSynthesizer,
     PiperSynthesizer,
+    SoVITSSynthesizer,
     Voice,
     speakable,
 )
@@ -185,3 +187,160 @@ def test_status_reports_a_voice(speaking) -> None:
 def test_null_synthesizer_says_why() -> None:
     with pytest.raises(VoiceUnavailableError, match="because"):
         NullSynthesizer("because").synthesize("x")
+
+
+# -- GPT-SoVITS -------------------------------------------------------------------
+
+
+def test_piper_is_the_default_engine() -> None:
+    voice = load_config(environ={}).voice
+    assert voice.engine == "piper"
+    assert voice.sovits_url == "http://127.0.0.1:9880"
+    assert voice.sovits_language == "en"
+
+
+def test_sovits_settings_are_read() -> None:
+    voice = load_config(
+        environ={
+            "KAI_VOICE_ENGINE": "SoVITS",
+            "KAI_SOVITS_URL": "http://10.0.0.2:9880/",
+            "KAI_SOVITS_LANGUAGE": "ja",
+            "KAI_SOVITS_TIMEOUT_S": "30",
+        }
+    ).voice
+    assert voice.engine == "sovits"
+    assert voice.sovits_url == "http://10.0.0.2:9880"
+    assert voice.sovits_language == "ja"
+    assert voice.sovits_timeout_s == 30.0
+
+
+def test_an_unknown_engine_is_a_config_error() -> None:
+    from kai.errors import ConfigError
+
+    with pytest.raises(ConfigError, match="KAI_VOICE_ENGINE"):
+        load_config(environ={"KAI_VOICE_ENGINE": "espeak"})
+
+
+class _SoVITS:
+    """A stand-in api.py: records what it was asked, answers a WAV or a 400."""
+
+    def __init__(self, status: int = 200) -> None:
+        import http.server
+        import threading
+
+        self.asked: list[dict] = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                import json
+
+                length = int(self.headers["Content-Length"])
+                outer.asked.append(json.loads(self.rfile.read(length)))
+                body = b"RIFF-sovits" if status == 200 else b'{"message": "no ref"}'
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def sovits():
+    server = _SoVITS()
+    yield server
+    server.close()
+
+
+def _closed_port_url() -> str:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    return f"http://127.0.0.1:{port}"
+
+
+def test_sovits_sends_the_text_and_its_language(sovits) -> None:
+    synth = SoVITSSynthesizer(sovits.url, "en")
+    assert synth.available() is True
+    assert synth.synthesize("Hello, I am Kai.") == b"RIFF-sovits"
+    assert sovits.asked == [{"text": "Hello, I am Kai.", "text_language": "en"}]
+
+
+def test_sovits_refusal_is_a_speech_error() -> None:
+    server = _SoVITS(status=400)
+    try:
+        with pytest.raises(SpeechError, match="refused"):
+            SoVITSSynthesizer(server.url).synthesize("Morning.")
+    finally:
+        server.close()
+
+
+def test_a_stopped_container_is_unavailable_not_a_crash() -> None:
+    synth = SoVITSSynthesizer(_closed_port_url(), timeout_s=2)
+    assert synth.available() is False
+    with pytest.raises(SpeechError, match="unreachable"):
+        synth.synthesize("Morning.")
+
+
+def test_fallback_speaks_when_sovits_is_down() -> None:
+    piper = FakeSynthesizer()
+    both = FallbackSynthesizer(
+        SoVITSSynthesizer(_closed_port_url(), timeout_s=2), piper
+    )
+    voice = Voice(both)
+    assert voice.say("Morning.") == b"RIFFMorning."
+    assert voice.available() is True
+
+
+def test_fallback_rests_the_primary_after_a_failure() -> None:
+    class Broken(FakeSynthesizer):
+        name = "broken"
+
+        def synthesize(self, text: str) -> bytes:
+            self.said.append(text)
+            raise SpeechError("down")
+
+    broken, piper = Broken(), FakeSynthesizer()
+    both = FallbackSynthesizer(broken, piper, cooldown_s=60)
+    both.synthesize("One.")
+    both.synthesize("Two.")
+    assert broken.said == ["One."]
+    assert piper.said == ["One.", "Two."]
+
+
+def test_sovits_is_used_when_it_answers(sovits) -> None:
+    piper = FakeSynthesizer()
+    voice = Voice(FallbackSynthesizer(SoVITSSynthesizer(sovits.url), piper))
+    assert voice.say("**Morning.**") == b"RIFF-sovits"
+    assert piper.said == []
+    assert voice.backend.startswith("sovits (127.0.0.1:")
+    assert voice.backend.endswith("falls back to fake (test-voice))")
+
+
+def test_engine_sovits_puts_it_in_front_of_piper(tmp_path) -> None:
+    voice = Voice.from_config(
+        load_config(
+            environ={
+                "KAI_VOICE_ENGINE": "sovits",
+                "KAI_SOVITS_URL": _closed_port_url(),
+                "KAI_VOICE_DIR": str(tmp_path),
+            }
+        )
+    )
+    assert voice.backend.startswith("sovits (127.0.0.1:")
+    assert "falls back to unavailable" in voice.backend
+    assert voice.available() is False
+    with pytest.raises(VoiceUnavailableError):
+        voice.say("Morning.")

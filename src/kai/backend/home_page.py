@@ -639,7 +639,7 @@ mic.addEventListener("click", () => {
 
 
 // -- her voice ---------------------------------------------------------------
-// Kai says her replies aloud through `/speech/say` - Piper, on Venus's CPU - one
+// Kai says her replies aloud through `/speech/say` - Piper or GPT-SoVITS - one
 // sentence at a time while the reply is still streaming, so she starts talking
 // after the first sentence rather than after the last. Sentences are fetched as
 // soon as they are complete and played strictly in order.

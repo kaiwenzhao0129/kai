@@ -164,6 +164,20 @@ DEFAULT_SPEECH_COMPUTE: Final[str] = "auto"
 DEFAULT_VOICE: Final[str] = "en_GB-jenny_dioco-medium"
 DEFAULT_VOICE_DIR: Final[str] = "~/kai/voices"
 
+# The other engine: GPT-SoVITS, a cloned voice served by its own container
+# (`~/kai/sovits` on Venus, api.py on :9880). Off by default - it runs on the
+# CPU at ~1.1-1.3x realtime, so a sentence takes about as long to make as to
+# say, where Piper takes 30 ms. Piper stays loaded behind it as the fallback.
+VALID_VOICE_ENGINES: Final[frozenset[str]] = frozenset({"piper", "sovits"})
+DEFAULT_VOICE_ENGINE: Final[str] = "piper"
+DEFAULT_SOVITS_URL: Final[str] = "http://127.0.0.1:9880"
+# The language of what Kai says, not of the reference clip: the clip's is set
+# in the container (REF_LANG), which is how a Japanese voice speaks English.
+DEFAULT_SOVITS_LANGUAGE: Final[str] = "en"
+# Generous on purpose: the container makes one sentence at a time, so the
+# fourth sentence of a reply waits for the three before it.
+DEFAULT_SOVITS_TIMEOUT_S: Final[str] = "90"
+
 # The diary writes one entry per finished day; see specs/10-diary.md.
 #
 # On by default, because a diary nobody switched on is not a feature. The two
@@ -461,7 +475,7 @@ class MemoryConfig:
 
 @dataclass(frozen=True, slots=True)
 class VoiceConfig:
-    """Text-to-speech: which Piper voice Kai speaks with.
+    """Text-to-speech: which engine and voice Kai speaks with.
 
     Server-side since 2026-09-27. The device that was going to own the speaker -
     the Raspberry Pi companion - was cancelled on 2026-09-17, and the speaker is
@@ -473,6 +487,12 @@ class VoiceConfig:
     model: Path | None = None
     """The `.onnx` voice file; its `.onnx.json` must sit beside it. None means
     Kai has no voice, and `/speech/say` refuses with 501 rather than failing."""
+    engine: str = DEFAULT_VOICE_ENGINE
+    """`piper`, or `sovits` for the GPT-SoVITS container - with Piper behind it,
+    so a stopped container makes her sound different, never silent."""
+    sovits_url: str = DEFAULT_SOVITS_URL
+    sovits_language: str = DEFAULT_SOVITS_LANGUAGE
+    sovits_timeout_s: float = float(DEFAULT_SOVITS_TIMEOUT_S)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1032,7 +1052,25 @@ def load_config(
     else:
         voice_dir = Path(get("KAI_VOICE_DIR", DEFAULT_VOICE_DIR)).expanduser()
         voice_model = voice_dir / f"{raw_voice}.onnx"
-    voice = VoiceConfig(model=voice_model)
+    voice_engine = get("KAI_VOICE_ENGINE", DEFAULT_VOICE_ENGINE).lower()
+    if voice_engine not in VALID_VOICE_ENGINES:
+        raise ConfigError(
+            f"KAI_VOICE_ENGINE must be one of {sorted(VALID_VOICE_ENGINES)}, "
+            f"got {voice_engine!r}"
+        )
+    sovits_timeout = _optional_float(
+        "KAI_SOVITS_TIMEOUT_S",
+        get("KAI_SOVITS_TIMEOUT_S", DEFAULT_SOVITS_TIMEOUT_S),
+        low=1.0,
+        high=600.0,
+    )
+    voice = VoiceConfig(
+        model=voice_model,
+        engine=voice_engine,
+        sovits_url=get("KAI_SOVITS_URL", DEFAULT_SOVITS_URL).rstrip("/"),
+        sovits_language=get("KAI_SOVITS_LANGUAGE", DEFAULT_SOVITS_LANGUAGE),
+        sovits_timeout_s=sovits_timeout or float(DEFAULT_SOVITS_TIMEOUT_S),
+    )
 
     diary = DiaryConfig(
         enabled=_bool(
