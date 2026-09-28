@@ -301,6 +301,8 @@ def build_context(app_state: Any) -> Context:
             "runs",
             "outbound",
             "config",
+            # For `consolidate_memory`, which teaches the graph what it distils.
+            "knowledge",
             # For `voice-keeps-up`, which speaks a line to time it.
             "voice",
             # Module 24's door, so an action that needs a model asks through it
@@ -387,4 +389,40 @@ def ensure_self_check(tasks: Tasks, every_minutes: float) -> Task | None:
         every_minutes,
         FIRST_RUN_DELAY_SECONDS,
     )
+    return task
+
+
+CONSOLIDATE_TASK = "consolidate-memory"
+"""The name memory consolidation is registered under, found again on restart."""
+
+
+def ensure_consolidation(tasks: Tasks, every_minutes: float) -> Task | None:
+    """Make sure finished conversations are distilled during the day too.
+
+    The same contract as `ensure_self_check`: created only if absent, never
+    reconciled. Disable the task to keep it off; deleting it brings it back.
+    """
+    if every_minutes <= 0:
+        log.info("daytime memory consolidation is disabled; it waits for the night")
+        return None
+
+    existing = tasks.by_name(CONSOLIDATE_TASK)
+    if existing is not None:
+        return existing
+
+    from datetime import timedelta
+
+    from kai.tasks import Retry, Schedule, Trigger
+
+    task = tasks.create(
+        name=CONSOLIDATE_TASK,
+        action="consolidate_memory",
+        schedule=Schedule(Trigger.EVERY, every=timedelta(minutes=every_minutes)),
+        # One attempt: a run that found Kai busy, or nothing settled, is not an
+        # error, and a model that failed one conversation leaves it owed for the
+        # next run anyway.
+        retry=Retry(attempts=1),
+    )
+    task = tasks.defer(task.id, FIRST_RUN_DELAY_SECONDS)
+    log.info("memory consolidation scheduled every %g minutes", every_minutes)
     return task

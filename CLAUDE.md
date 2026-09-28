@@ -343,6 +343,16 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Module E, memory continuity (2026-09-28): done.** It extends the existing
+  memory, with no new store:
+  - Finished conversations are distilled during the day, when Kai has been
+    quiet for 10 min, by the `consolidate-memory` task on the existing
+    scheduler.
+  - Each turn carries the last two conversation summaries by recency.
+  - See `docs/memory.md`, *When it runs*.
+  - Still open, by design until a day of living with it shows the need: a
+    conversation longer than `HISTORY_TURNS` (20) loses its oldest turns with
+    no rolling summary. Today's conversations average four turns.
 - Voice: time to first audio is ~1-2 s (Piper's was ~70 ms), and an occasional
   line still garbles. Both are properties of SoVITS on a CPU, not bugs to chase.
   Module G (2026-09-28) shortened the first chunk to a clause, and made the

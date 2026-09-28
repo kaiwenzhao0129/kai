@@ -222,6 +222,7 @@ def distil_settled(
     now: datetime | None = None,
     interface: Interface | None = None,
     knowledge: Any | None = None,
+    limit: int = 20,
 ) -> int:
     """Keep what was worth keeping out of every finished conversation.
 
@@ -237,10 +238,43 @@ def distil_settled(
     """
     if not config.distil_enabled:
         return 0
+    # Two callers since Module E - the nightly thread and the scheduler's
+    # `consolidate_memory` - and at midnight both can be due. Two passes over
+    # one conversation would write two different summaries of it, so the second
+    # caller simply finds the work taken and leaves it.
+    if not _DISTILLING.acquire(blocking=False):
+        log.info("a distillation pass is already running; leaving it to that one")
+        return 0
+    try:
+        return _distil_settled(
+            config,
+            memory=memory,
+            brain=brain,
+            now=now,
+            interface=interface,
+            knowledge=knowledge,
+            limit=limit,
+        )
+    finally:
+        _DISTILLING.release()
 
+
+_DISTILLING = threading.Lock()
+
+
+def _distil_settled(
+    config: MemoryConfig,
+    *,
+    memory: Memory,
+    brain: Brain,
+    now: datetime | None,
+    interface: Interface | None,
+    knowledge: Any | None,
+    limit: int,
+) -> int:
     now = now or datetime.now().astimezone()
     cutoff = now - timedelta(minutes=config.distil_idle_minutes)
-    settled = memory.settled(cutoff)
+    settled = memory.settled(cutoff, limit=limit)
     if not settled:
         return 0
 

@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kai.logging import get_logger
@@ -41,6 +42,17 @@ log = get_logger(__name__)
 
 HISTORY_TURNS = 20
 RECALL_LIMIT = 5
+
+RECENT_PREAMBLE = (
+    "Your last conversations with this user, newest first. If they pick up "
+    "where one left off, continue it; otherwise do not bring these up.\n"
+)
+RECENT_LIMIT = 2
+RECENT_WITHIN = timedelta(hours=48)
+RECENT_CHARS = 300
+"""Per summary. Two of these are ~150 tokens: enough to say what a conversation
+was about, and they change only when a new summary is written, so they do not
+invalidate the KV cache turn by turn."""
 
 MEMORY_PREAMBLE = (
     "Things you remember about this user. Use them when relevant; do not "
@@ -109,7 +121,7 @@ CONDITION_CHARS = 200
 by construction - this bounds the one that is not."""
 
 TELLABLE = frozenset(
-    {"history", "preferences", "memory", "knowledge", "working", "events"}
+    {"history", "preferences", "memory", "recent", "knowledge", "working", "events"}
 )
 """Which failed context sources are worth a line in front of the model.
 
@@ -418,6 +430,13 @@ class ContextBuilder:
                 )
                 blocks.append(f"{MEMORY_PREAMBLE}{remembered}")
 
+            seen = already | {r.id for r in records}
+            recent = _best_effort(
+                "recent", lambda: self.recent(conversation_id, seen), degraded, ""
+            )
+            if recent:
+                blocks.append(f"{RECENT_PREAMBLE}{recent}")
+
         if self._knowledge is not None:
             known = _best_effort(
                 "knowledge", lambda: self._knowledge.context_for(prompt), degraded, ""
@@ -522,6 +541,40 @@ class ContextBuilder:
             f'"""{event.summarise()}"""'
             for event in self._events.recent(minutes=minutes, limit=limit)
         )
+
+    def recent(
+        self,
+        conversation_id: int | None = None,
+        skip: set[int] | frozenset[int] = frozenset(),
+        now: datetime | None = None,
+    ) -> str:
+        """What the last conversations were about - this one excluded.
+
+        Module E's continuity, built from what the nightly pass (and, since
+        Module E, the daytime consolidation) already writes: one summary per
+        finished conversation. Relevance search could not reach them for "what
+        were we talking about?", whose words match nothing.
+
+        `skip` is what relevance already surfaced this turn, so a summary is
+        never stated twice.
+        """
+        if self._memory is None:
+            return ""
+        now = now or datetime.now(UTC)
+        found = self._memory.recent_summaries(
+            since=now - RECENT_WITHIN,
+            exclude_conversation=conversation_id,
+            limit=RECENT_LIMIT + len(skip),
+        )
+        lines = []
+        for record in (r for r in found if r.id not in skip):
+            text = record.content.strip()
+            if len(text) > RECENT_CHARS:
+                text = text[: RECENT_CHARS - 1].rstrip() + "\u2026"
+            lines.append(f"- {_when(record.created_at, now)}: {text}")
+            if len(lines) == RECENT_LIMIT:
+                break
+        return "\n".join(lines)
 
     def working(self, conversation_id: int | None = None) -> str:
         """What Kai is in the middle of.
@@ -628,3 +681,15 @@ class ContextBuilder:
                 ", ".join(sorted(withheld)),
             )
         return [row[2] for row in chosen], withheld
+
+
+def _when(moment: datetime, now: datetime) -> str:
+    """ "earlier today at 14:05", "yesterday at 21:30", "Sunday at 09:12" -
+    in local time, because that is how a person says it."""
+    local, today = moment.astimezone(), now.astimezone().date()
+    clock = local.strftime("%H:%M")
+    if local.date() == today:
+        return f"earlier today at {clock}"
+    if local.date() == today - timedelta(days=1):
+        return f"yesterday at {clock}"
+    return f"{local:%A} at {clock}"

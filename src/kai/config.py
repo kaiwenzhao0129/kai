@@ -480,6 +480,17 @@ class MemoryConfig:
     """Ceiling on memories kept per conversation, applied after sorting by the
     importance the model claimed. The point of memory is that it is small."""
 
+    consolidate_every_minutes: float = 15.0
+    """How often the scheduler looks for finished conversations to distil, as
+    well as the nightly pass. Zero leaves it to the night. Before this, a
+    conversation from the morning was not summarised until after midnight, so
+    that afternoon Kai could not recall it."""
+
+    consolidate_quiet_minutes: float = 10.0
+    """Kai must have been silent - no turn in any conversation - this long
+    before consolidating. Distilling uses the same GPU as a reply, and someone
+    mid-conversation should never wait behind Kai summarising an earlier one."""
+
 
 @dataclass(frozen=True, slots=True)
 class VoiceConfig:
@@ -1029,6 +1040,20 @@ def load_config(
                 str(DEFAULT_MEMORY_DISTIL_IDLE_MINUTES),
             ),
             minimum=1,
+        ),
+        consolidate_every_minutes=float(
+            _int(
+                "KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES",
+                get("KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES", "15"),
+                minimum=0,
+            )
+        ),
+        consolidate_quiet_minutes=float(
+            _int(
+                "KAI_MEMORY_CONSOLIDATE_QUIET_MINUTES",
+                get("KAI_MEMORY_CONSOLIDATE_QUIET_MINUTES", "10"),
+                minimum=0,
+            )
         ),
         distil_max=_int(
             "KAI_MEMORY_DISTIL_MAX",
