@@ -995,3 +995,25 @@ def test_a_node_with_no_completion_model_has_nothing_to_probe():
     from kai.observability.checks import _probe_model
 
     assert _probe_model(_node_with(Model("embeddinggemma", ("embedding",)))) is None
+
+
+def test_the_probe_asks_for_the_context_the_model_is_loaded_with():
+    """A different num_ctx makes Ollama reload the model: the probe reloaded a
+    16k-resident qwen3:14b at 4096, and the next chat reloaded it back."""
+    from kai.nodes.models import Model
+    from kai.observability.checks import _probe_generation
+
+    node = _node_with(
+        Model("qwen3:14b", ("completion",), loaded=True, loaded_context=16384),
+    )
+    generation = _probe_generation(node, "qwen3:14b")
+    assert generation.context_tokens == 16384
+    assert generation.keep_alive is None
+
+
+def test_an_unloaded_model_is_probed_with_no_context_override():
+    from kai.nodes.models import Model
+    from kai.observability.checks import _probe_generation
+
+    node = _node_with(Model("qwen3:14b", ("completion",), loaded=False))
+    assert _probe_generation(node, "qwen3:14b") is None

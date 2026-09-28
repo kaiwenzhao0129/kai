@@ -538,7 +538,12 @@ def _default_serves(node: Any) -> tuple[bool, str]:
     if model is None:
         return (False, f"{node.name}: lists no runnable completion model")
     try:
-        adapter = OllamaAdapter(model=model, base_url=node.base_url, timeout=60.0)
+        adapter = OllamaAdapter(
+            model=model,
+            base_url=node.base_url,
+            timeout=60.0,
+            generation=_probe_generation(node, model),
+        )
         reply = adapter.complete([Message(role="user", content="Reply: ok")])
         text = (reply.text or "").strip()
     except Exception as exc:  # noqa: BLE001 - the failure is the result
@@ -572,6 +577,26 @@ def _probe_model(node: Any) -> str | None:
         return loaded[0].name
     plain = [m for m in runnable if "vision" not in m.capabilities]
     return (plain or runnable)[0].name
+
+
+def _probe_generation(node: Any, model: str) -> Any:
+    """Ask for the context the model is already loaded with, so the probe does
+    not make Ollama reload it.
+
+    Without this the probe sent no `num_ctx`, Ollama used its 4096 default, and
+    a `qwen3:14b` resident at 16384 was reloaded at 4096 - then reloaded again
+    at 16384 by the next chat message, ~7 s each way (2026-09-27, right after
+    #166 stopped the probe loading the vision model instead). `keep_alive` is
+    left unsaid, so the server's own residency policy stands.
+    """
+    from kai.config import GenerationConfig
+
+    context = next(
+        (m.loaded_context for m in node.models if m.name == model and m.loaded), None
+    )
+    if context is None:
+        return None
+    return GenerationConfig(context_tokens=context, keep_alive=None, preload=False)
 
 
 def _a_node_is_present(parts: dict[str, Any]) -> Outcome:

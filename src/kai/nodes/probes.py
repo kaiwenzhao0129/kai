@@ -72,7 +72,9 @@ def _normalise_lmstudio(kind: str | None) -> tuple[str, ...]:
             return ()
 
 
-def _resident_ollama(root: str, timeout: float) -> dict[str, int] | None:
+def _resident_ollama(
+    root: str, timeout: float
+) -> dict[str, tuple[int, int | None]] | None:
     """What is in VRAM right now and how much of it each takes, `GET /api/ps`.
 
     `None` means the question could not be asked, which is not the same as "none
@@ -95,8 +97,13 @@ def _resident_ollama(root: str, timeout: float) -> dict[str, int] | None:
         # down" would be a health check inventing an outage.
         log.debug("%s did not answer /api/ps; residency unknown", root)
         return None
+    # (VRAM held, context the runner was loaded with). The second is what a
+    # caller must ask for to use the model without Ollama reloading it.
     return {
-        entry.get("name", ""): entry.get("size_vram") or 0
+        entry.get("name", ""): (
+            entry.get("size_vram") or 0,
+            entry.get("context_length"),
+        )
         for entry in (payload.get("models") or ())
     }
 
@@ -121,7 +128,10 @@ def probe_ollama(base_url: str, timeout: float = TIMEOUT_SECONDS) -> Probe:
             context_tokens=(entry.get("details") or {}).get("context_length"),
             size_bytes=entry.get("size"),
             loaded=None if resident is None else entry.get("name", "?") in resident,
-            vram_bytes=(resident or {}).get(entry.get("name", "?")),
+            vram_bytes=(resident or {}).get(entry.get("name", "?"), (None, None))[0],
+            loaded_context=(resident or {}).get(entry.get("name", "?"), (None, None))[
+                1
+            ],
         )
         for entry in payload.get("models", ())
     )

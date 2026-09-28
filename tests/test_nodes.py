@@ -416,3 +416,23 @@ def test_a_malformed_node_is_refused_not_skipped(raw):
 def test_no_nodes_configured_is_fine():
     assert parse_nodes("") == ()
     assert parse_nodes("  ,  ") == ()
+
+
+def test_the_context_a_model_is_loaded_with_is_recorded(monkeypatch):
+    """Ollama reloads a model when asked for a different `num_ctx`, so using
+    what is resident without a reload means knowing the size it was loaded at."""
+    from kai.nodes import probes
+
+    def fake(url, timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "qwen3:14b"}, {"name": "moondream:latest"}]}
+        return {
+            "models": [{"name": "qwen3:14b", "size_vram": 9, "context_length": 16384}]
+        }
+
+    monkeypatch.setattr(probes, "_get_json", fake)
+
+    models = {m.name: m for m in probes.probe_ollama("http://x:11434").models}
+    assert models["qwen3:14b"].loaded_context == 16384
+    assert models["qwen3:14b"].vram_bytes == 9
+    assert models["moondream:latest"].loaded_context is None

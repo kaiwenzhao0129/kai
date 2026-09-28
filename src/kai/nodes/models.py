@@ -120,6 +120,16 @@ class Model:
     (`specs/model-stack.md`), which dwarfs any routing decision made above it.
     """
 
+    loaded_context: int | None = None
+    """The context window the *resident* runner was loaded with, from Ollama's
+    `/api/ps`. `None` unless loaded and reported.
+
+    Not `context_tokens`, which is the most the model supports. Ollama reloads
+    a model whenever a request asks for a different `num_ctx`, so a caller that
+    wants to use what is loaded *without* reloading it must ask for exactly
+    this.
+    """
+
 
 @dataclass(frozen=True, slots=True)
 class Node:
