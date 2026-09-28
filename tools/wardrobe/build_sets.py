@@ -175,7 +175,7 @@ def build_full(cfg, pack, meshes_info, bake):
     for stem, label in cfg["variants"].items():
         prefab = next(pack.glob(f"**/{stem}.prefab"))
         p = read_prefab(prefab)
-        textures, parts = {}, {}
+        textures, parts, shapes = {}, {}, {}
         for r in p.renderers:
             if r.name not in meshes_info:
                 continue
@@ -187,10 +187,25 @@ def build_full(cfg, pack, meshes_info, bake):
             textures[r.name] = [f"tex/{k}.webp" for k in keys]
             parts[r.name] = r.active
             parts_seen.setdefault(r.name, r.active)
+            # Every renderer is listed, even with nothing set, so switching
+            # variant also releases the previous one's shapes.
+            shapes[r.name] = named_shapes(meshes_info[r.name], dict(enumerate(r.shapes)))
         variants[re.sub(r"\W+", "_", stem).strip("_").lower()] = {
-            "label": label, "textures": textures, "parts": parts, "_keys": textures,
+            "label": label, "textures": textures, "parts": parts, "shapes": shapes,
         }
     return variants, list(parts_seen)
+
+
+def named_shapes(mesh_info: dict, weights: dict) -> dict:
+    """Unity blend shape weights (index -> 0..100) as {shape key name: 0..1}.
+
+    These are how a pack fits its garments: K-Style sets shape 0 to 100 on
+    almost every mesh (its fit to Manuka) and tucks the shirt in or out by
+    style. Left at zero, layers clip through each other.
+    """
+    names = mesh_info.get("shapes", [])
+    return {names[i]: round(w / 100.0, 4) for i, w in sorted(weights.items())
+            if w > 0 and i < len(names)}
 
 
 def role_of(mat_name: str, roles) -> str:
@@ -222,10 +237,14 @@ def build_override(cfg, pack, meshes_info, bake):
     variants = {}
     for prefab in prefabs:
         p = read_prefab(prefab)
-        textures = {}
+        textures, shapes = {}, {}
         for fid, o in p.overrides.items():
             mesh = fid_mesh.get(fid)
             if not mesh:
+                continue
+            if o.get("shapes"):
+                shapes[mesh] = named_shapes(meshes_info[mesh], o["shapes"])
+            if not o.get("materials"):
                 continue
             mats = [o["materials"][k] for k in sorted(o["materials"])]
             infos = [mat_info(g) for g in mats]
@@ -247,7 +266,8 @@ def build_override(cfg, pack, meshes_info, bake):
                 if all((s or "").lower() in role_tex for s in slots):
                     textures[mesh] = [role_tex[(s or "").lower()] for s in slots]
         vid = re.sub(r"\W+", "_", prefab.stem).strip("_").lower()
-        variants[vid] = {"label": pretty(prefab.stem.replace("DarkAlice_", "No. ")), "textures": textures}
+        variants[vid] = {"label": pretty(prefab.stem.replace("DarkAlice_", "No. ")),
+                         "textures": textures, "shapes": shapes}
     unresolved = [m for m in meshes_info if m not in fid_mesh.values()]
     return variants, list(meshes_info), fid_mesh, unresolved
 

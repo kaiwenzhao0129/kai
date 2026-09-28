@@ -26,6 +26,20 @@ const BUILTIN = 'uniform';
 /** A node name as GLTFLoader stores it, so index.json can use the FBX's own. */
 const norm = (name) => THREE.PropertyBinding.sanitizeNodeName(String(name ?? ''));
 
+/**
+ * The index.json key for a loaded node. GLTFLoader also de-duplicates names by
+ * appending `_1`, `_2`, … - and a costume's mesh often shares its name with a
+ * bone (ANEMONE's `skirt`, K-Style's `Ribbon`), so the mesh arrives as
+ * `skirt_1` and an exact lookup silently misses it. Exact name first, then
+ * with that suffix removed.
+ */
+function lookup(table, nodeName) {
+  const n = norm(nodeName);
+  if (n in table) return table[n];
+  const base = n.replace(/_\d+$/, '');
+  return base !== n && base in table ? table[base] : undefined;
+}
+
 export class OutfitSets extends EventTarget {
   /**
    * @param {import('./wardrobe.js').Wardrobe} wardrobe
@@ -207,7 +221,7 @@ export class OutfitSets extends EventTarget {
       return tex;
     };
     for (const obj of this._worn.meshes) {
-      const entry = wanted[norm(obj.name)] ?? wanted['*'];
+      const entry = lookup(wanted, obj.name) ?? wanted['*'];
       if (!entry) continue;
       const files = [entry].flat();
       const prims = [];
@@ -223,6 +237,23 @@ export class OutfitSets extends EventTarget {
         }
       }
     }
+    // Shape keys: how the pack fits each garment (K-Style's fit to Manuka, a
+    // shirt tucked in or out). A listed mesh is reset first, so switching
+    // variant releases the last one's shapes; unlisted meshes are left alone.
+    const shapes = {};
+    for (const [k, v] of Object.entries(variant.shapes ?? {})) shapes[norm(k)] = v;
+    for (const obj of this._worn.meshes) {
+      const weights = lookup(shapes, obj.name);
+      if (!weights) continue;
+      obj.traverse((m) => {
+        if (!m.morphTargetDictionary || !m.morphTargetInfluences) return;
+        m.morphTargetInfluences.fill(0);
+        for (const [name, w] of Object.entries(weights)) {
+          const i = m.morphTargetDictionary[name] ?? m.morphTargetDictionary[norm(name)];
+          if (i !== undefined) m.morphTargetInfluences[i] = w;
+        }
+      });
+    }
     // A variant may also fix which cut of a part is worn (e.g. the fuller top).
     for (const [id, on] of Object.entries(variant.parts ?? {})) this.partOn[id] = on;
     this._enforceGroups();
@@ -231,15 +262,12 @@ export class OutfitSets extends EventTarget {
   _applyParts() {
     const set = this.sets[this.setId];
     if (!set || !this._worn) return;
-    const shown = new Set();
+    // mesh name -> is it shown; meshes no part lists stay visible.
+    const table = {};
     for (const [id, p] of Object.entries(set.parts ?? {})) {
-      if (this.partOn[id]) (p.meshes ?? []).forEach((n) => shown.add(norm(n)));
+      for (const m of p.meshes ?? []) table[norm(m)] = table[norm(m)] || !!this.partOn[id];
     }
-    const listed = new Set(Object.values(set.parts ?? {}).flatMap((p) => p.meshes ?? []).map(norm));
-    for (const obj of this._worn.meshes) {
-      const n = norm(obj.name);
-      obj.visible = !listed.has(n) || shown.has(n);
-    }
+    for (const obj of this._worn.meshes) obj.visible = lookup(table, obj.name) ?? true;
   }
 
   _enforceGroups() {

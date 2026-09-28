@@ -148,6 +148,22 @@ def _start_up(brain: Brain, memory: Memory) -> None:
     threading.Thread(target=run, name="kai-startup", daemon=True).start()
 
 
+class _RevalidatedStaticFiles(StaticFiles):
+    """The avatar's JS/HTML, marked ``no-cache``: use it, but ask first.
+
+    Without a Cache-Control header browsers cache these heuristically - for a
+    fraction of the time since the file last changed - and ES modules in
+    particular survive a plain reload. Found 2026-09-27: a page kept running
+    last hour's outfits.js after the new one was on disk, so a fix looked like
+    it did nothing. Revalidating costs a 304 per module; these are small.
+    """
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class _AvatarStaticFiles(StaticFiles):
     """StaticFiles for the VRM models: pre-compressed transport + a long max-age.
 
@@ -230,7 +246,11 @@ def _mount_avatar(app: FastAPI) -> None:
         )
     package = Path(__file__).parent / "avatar"
     if package.is_dir():
-        app.mount("/avatar", StaticFiles(directory=package, html=True), name="avatar")
+        app.mount(
+            "/avatar",
+            _RevalidatedStaticFiles(directory=package, html=True),
+            name="avatar",
+        )
 
 
 def create_app(

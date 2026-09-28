@@ -20,6 +20,15 @@ from kai.backend.auth import cookie_value
 from kai.brain import Brain
 
 
+def test_scripts_are_revalidated_not_heuristically_cached(client):
+    """With no Cache-Control, browsers kept an old outfits.js across reloads
+    (2026-09-27). `no-cache` means: use it, but check with the server first."""
+    for path in ("/avatar/", "/avatar/kai-avatar.js", "/avatar/wardrobe/outfits.js"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers["cache-control"] == "no-cache", path
+
+
 def test_the_page_and_scripts_are_served(client):
     """The source half of the mount: index.html and the ES modules beside it."""
     page = client.get("/avatar/")

@@ -26,9 +26,13 @@ for path in args[1:]:
             size = sorted((hi - lo), reverse=True)
         else:
             size = [0, 0, 0]
+        keys = o.data.shape_keys.key_blocks[1:] if o.data.shape_keys else []
         info[o.name] = {
             "slots": [s.material.name if s.material else None for s in o.material_slots],
             "size": [round(float(s), 5) for s in size],
+            # Unity's m_BlendShapeWeights index into these, in this order
+            # (Basis excluded - Unity has no basis shape).
+            "shapes": [k.name for k in keys],
         }
     out[path] = info
 json.dump(out, open(args[0], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
