@@ -159,6 +159,32 @@ it switches to half precision even with `-d cpu`. fp16 on a CPU took 45 s for a
 | `KAI_SOVITS_URL` | `http://127.0.0.1:9880` | api.py's address |
 | `KAI_SOVITS_LANGUAGE` | `en` | the language of what she says: `en`, `ja`, `zh`, `auto`… |
 | `KAI_SOVITS_TIMEOUT_S` | `90` | per sentence; a long reply queues behind its earlier sentences |
+| `KAI_SOVITS_TEMPERATURE` / `_TOP_P` / `_TOP_K` | `1.0` / `1.0` / `15` | GPT sampling; see below before lowering |
+
+**Each sentence is read in its own language.** `KAI_SOVITS_LANGUAGE` is the
+fallback. A sentence with kana is sent as `ja`, which is api.py's
+Japanese-with-English mode. Han characters with no kana are sent as `zh`.
+Before this, a Japanese reply was read with English phonemes and came out as
+noise. The page also splits on 。！？. Those have no space after them, so a
+Japanese reply used to be one "sentence" that could only be spoken after its
+last token arrived.
+
+**It garbles now and then, and short lines are the worst.** SoVITS samples,
+and cloning across languages (a Japanese reference speaking English) is
+fragile. Measured 2026-09-28: each line said 4 times, then transcribed back
+with Whisper.
+
+| sampling | lines as the page sent them | with short lines merged |
+|---|---|---|
+| **t1.0 / p1.0 / k15** (api.py's, default) | 23/28 | **25/28** (one real miss) |
+| t0.6 / p0.6 / k15 (the WebUI's) | 18/28 | |
+| t0.4 / p0.6 / k5 | 21/28 | |
+
+Nearly every failure was one or two words: "Hello again!" came back as
+"Haraoge!", "Sure." as "So". **Cooler sampling is worse, not better**: it falls
+into loops ("How can I assist you today? How can I as…"). So the page holds a
+line of one to three words and says it with the next one. Letting api.py
+guess the language (`auto`) was also worse: 21/28 against 23/28.
 
 ### What the page does with it
 
