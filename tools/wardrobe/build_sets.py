@@ -34,7 +34,15 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from unity import alpha_mode, base_color, lil_layers, load_guids, main_texture, read_prefab  # noqa: E402
+from unity import (  # noqa: E402
+    alpha_mask,
+    alpha_mode,
+    base_color,
+    lil_layers,
+    load_guids,
+    main_texture,
+    read_prefab,
+)
 
 HOME = Path.home()
 EX = HOME / "kai/assets/booth/manuka/extracted"
@@ -44,7 +52,12 @@ HERE = Path(__file__).parent
 
 # Body areas to pull in under each costume (Manuka_body's Shrink_* keys), so
 # skin does not poke through cloth. Chosen per costume by what it covers.
-TORSO = {"Shrink_Chest 1": 1, "Shrink_Chest 2": 1, "Shrink_Spine 1": 1, "Shrink_Spine 2": 1}
+TORSO = {
+    "Shrink_Chest 1": 1,
+    "Shrink_Chest 2": 1,
+    "Shrink_Spine 1": 1,
+    "Shrink_Spine 2": 1,
+}
 HIPS = {"Shrink_Hips": 1}
 
 SETS = {
@@ -54,13 +67,19 @@ SETS = {
         "fbx": "**/FBX/Casual2.fbx",
         "kind": "full",
         "variants": {  # prefab stem -> label
-            "Casual2 A": "A", "Casual2 B": "B",
-            "Casual2 A2": "A · fuller top", "Casual2 B2": "B · fuller top",
+            "Casual2 A": "A",
+            "Casual2 B": "B",
+            "Casual2 A2": "A · fuller top",
+            "Casual2 B2": "B · fuller top",
         },
         "groups": {"top": ["Casual2_Tops", "Casual2_Tops_Breastbig"]},
-        "labels": {"Casual2_Tops": "Top", "Casual2_Tops_Breastbig": "Top (fuller cut)",
-                   "Casual2_Bottoms": "Skirt", "Casual2_Heel": "Heels",
-                   "Casual2_Accessories": "Accessories"},
+        "labels": {
+            "Casual2_Tops": "Top",
+            "Casual2_Tops_Breastbig": "Top (fuller cut)",
+            "Casual2_Bottoms": "Skirt",
+            "Casual2_Heel": "Heels",
+            "Casual2_Accessories": "Accessories",
+        },
         "shrink": {**TORSO},
     },
     "kstyle": {
@@ -68,11 +87,20 @@ SETS = {
         "pack": "Manuka K-Style UNIFORM(V1.5)",
         "fbx": "**/_FBX/*.fbx",
         "kind": "full",
-        "variants": {"JacketStyle": "Jacket", "CardiganStyle": "Cardigan",
-                     "ShirtIN": "Shirt tucked in", "ShirtOUT": "Shirt out"},
+        "variants": {
+            "JacketStyle": "Jacket",
+            "CardiganStyle": "Cardigan",
+            "ShirtIN": "Shirt tucked in",
+            "ShirtOUT": "Shirt out",
+        },
         "groups": {"skirt": ["Skirt　pleats", "Skirt　tight"]},
-        "labels": {"Skirt　pleats": "Pleated skirt", "Skirt　tight": "Pencil skirt",
-                   "NameTag": "Name tag", "rucksack": "Rucksack", "necklace": "Necklace"},
+        "labels": {
+            "Skirt　pleats": "Pleated skirt",
+            "Skirt　tight": "Pencil skirt",
+            "NameTag": "Name tag",
+            "rucksack": "Rucksack",
+            "necklace": "Necklace",
+        },
         "shrink": {**TORSO, **HIPS, "Shrink_UpperLeg": 1},
     },
     "darkalice": {
@@ -82,17 +110,32 @@ SETS = {
         "kind": "override",
         "prefabs": "**/prefab/manuka/DarkAlice_*.prefab",
         "roles": [  # Unity material name prefix -> the FBX slot it fills
-            ("glove_metal", "Metal"), ("Bear", "glove"), ("jelly", "jelly"),
-            ("Tshirts", "Dark_Alice"), ("shirts", "Dark_Alice2"), ("legwarmer", "Dark_Alice2"),
-            ("stocking", "Stocking"), ("acc", "acc"), ("metal", "Metal"),
-            ("lace", "lace"), ("dia", "Dia"),
+            ("glove_metal", "Metal"),
+            ("Bear", "glove"),
+            ("jelly", "jelly"),
+            ("Tshirts", "Dark_Alice"),
+            ("shirts", "Dark_Alice2"),
+            ("legwarmer", "Dark_Alice2"),
+            ("stocking", "Stocking"),
+            ("acc", "acc"),
+            ("metal", "Metal"),
+            ("lace", "lace"),
+            ("dia", "Dia"),
         ],
-        "labels": {"Tshirts": "T-shirt", "Tshirts_armlace": "Arm lace",
-                   "Tshirts_ribbon": "T-shirt ribbon", "shirt": "Shirt",
-                   "shirts_cross": "Cross", "BearGlove_L": "Bear glove (L)",
-                   "BearGlove_R": "Bear glove (R)", "leg_ribbon": "Leg ribbon",
-                   "legwarmer": "Leg warmers", "legwarmer_ribbon": "Leg-warmer ribbon",
-                   "toy": "Plush toy", "toy_belt": "Toy strap"},
+        "labels": {
+            "Tshirts": "T-shirt",
+            "Tshirts_armlace": "Arm lace",
+            "Tshirts_ribbon": "T-shirt ribbon",
+            "shirt": "Shirt",
+            "shirts_cross": "Cross",
+            "BearGlove_L": "Bear glove (L)",
+            "BearGlove_R": "Bear glove (R)",
+            "leg_ribbon": "Leg ribbon",
+            "legwarmer": "Leg warmers",
+            "legwarmer_ribbon": "Leg-warmer ribbon",
+            "toy": "Plush toy",
+            "toy_belt": "Toy strap",
+        },
         "shrink": {**TORSO, **HIPS},
     },
     "anemone": {
@@ -109,6 +152,53 @@ SETS = {
     # Detective Diary is not here: its Manuka pack has meshes and prefabs but no
     # materials or textures - they are in the pack's shared download, which is
     # not among the files in hand (checked 2026-09-27).
+}
+
+# Extras: accessories worn on top of whichever set is on, each switched on or
+# off by itself. `hides` names the body's own meshes an extra replaces (a new
+# hairstyle hides Manuka's hair; her ears and tail stay). `shade` picks which
+# of her MToon materials it borrows the look of.
+EXTRAS = {
+    "lemonhair": {
+        "label": "Lemon hair",
+        "pack": "hamanosis_Lemon_hair_Manuka",
+        "fbx": "**/FBX/lemon_Manuka.fbx",
+        "kind": "full",
+        "base_prefab": "Lemon_hair_Manuka",
+        "material_variants": "**/Materials/lemon_*.mat",
+        "labels": {
+            "hair": "Front & crown",
+            "back_long": "Back (long)",
+            "back_long_side": "Sides (long)",
+            "back_short": "Back (short)",
+            "back_short_side": "Sides (short)",
+            "ahoge1": "Ahoge 1",
+            "ahoge2": "Ahoge 2",
+        },
+        "hides": [
+            "Manuka_atama",
+            "Manuka_hair_front",
+            "Manuka_hair_front_side",
+            "Manuka_hair_side",
+            "Manuka_hair_bun",
+            "Manuka_hair_twin",
+        ],
+        "shade": "hair",
+        "attach_to": "Head",
+    },
+    "earrings": {
+        "label": "O-kidoki earrings",
+        "pack": "full set 6アバター対応 [O-kidoki-earring]",
+        "fbx": "**/0.FBX/MANUKA.fbx",
+        "kind": "full",
+        "variants": {
+            f"**/MANUKA/{c}/MANUKA.prefab": c.capitalize()
+            for c in ("white", "black", "pink", "blue", "purple", "red")
+        },
+        "labels": {"L_ring.001": "Left", "R_ring.001": "Right"},
+        "shade": "costume",
+        "attach_to": "Head",
+    },
 }
 
 guids = load_guids(EX)
@@ -134,10 +224,23 @@ def mat_info(mat_guid: str) -> tuple[str, dict]:
     for layer in lil["layers"]:
         path = guids.get(layer["texture"])
         if path and path.exists():
-            layers.append({"texture": str(path), "color": layer["color"], "blend": layer["blend"]})
-    entry = {"texture": str(tex) if tex and tex.exists() else None, "tint": tint,
-             "alpha": alpha, "hsvg": lil["hsvg"], "layers": layers}
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", tex.stem) if tex and tex.exists() else "solid"
+            layers.append(
+                {"texture": str(path), "color": layer["color"], "blend": layer["blend"]}
+            )
+    entry = {
+        "texture": str(tex) if tex and tex.exists() else None,
+        "tint": tint,
+        "alpha": alpha,
+        "hsvg": lil["hsvg"],
+        "layers": layers,
+    }
+    mask = alpha_mask(mat)
+    if mask and guids.get(mask["texture"]) and guids[mask["texture"]].exists():
+        entry["alpha"] = "clip"
+        entry["alpha_mask"] = {**mask, "texture": str(guids[mask["texture"]])}
+    stem = (
+        re.sub(r"[^A-Za-z0-9_-]+", "_", tex.stem) if tex and tex.exists() else "solid"
+    )
     # Named by content, so identical materials in different packs/variants share
     # one file and a changed recipe never reuses a stale one.
     digest = hashlib.sha1(json.dumps(entry, sort_keys=True).encode()).hexdigest()[:10]
@@ -146,12 +249,25 @@ def mat_info(mat_guid: str) -> tuple[str, dict]:
 
 def fbx_info(fbx: Path) -> dict:
     out = Path("/tmp/kaitts") / f"fbxinfo-{abs(hash(str(fbx)))}.json"
-    subprocess.run([str(BLENDER), "-b", "--python", str(HERE / "fbx_slots.py"), "--", str(out), str(fbx)],
-                   check=True, capture_output=True)
+    subprocess.run(
+        [
+            str(BLENDER),
+            "-b",
+            "--python",
+            str(HERE / "fbx_slots.py"),
+            "--",
+            str(out),
+            str(fbx),
+        ],
+        check=True,
+        capture_output=True,
+    )
     return json.loads(out.read_text(encoding="utf-8"))[str(fbx)]
 
 
-def order_slots(unity_names: list[str], unity_keys: list[str], blender_slots: list) -> list[str]:
+def order_slots(
+    unity_names: list[str], unity_keys: list[str], blender_slots: list
+) -> list[str]:
     """Unity lists a renderer's materials in its submesh order; Blender's slots
     may differ. Pair them by name where the names say, by position otherwise."""
     if len(blender_slots) <= 1 or len(unity_keys) <= 1:
@@ -160,7 +276,14 @@ def order_slots(unity_names: list[str], unity_keys: list[str], blender_slots: li
     result = []
     for slot in blender_slots:
         s = (slot or "").lower()
-        pick = next((i for i in left if s and (s in unity_names[i].lower() or unity_names[i].lower() in s)), None)
+        pick = next(
+            (
+                i
+                for i in left
+                if s and (s in unity_names[i].lower() or unity_names[i].lower() in s)
+            ),
+            None,
+        )
         if pick is None:
             pick = left[0]
         left.remove(pick)
@@ -170,28 +293,74 @@ def order_slots(unity_names: list[str], unity_keys: list[str], blender_slots: li
     return result
 
 
+def _mesh_key(name: str) -> str:
+    """A mesh name with FBX/Blender noise removed, for matching prefab names:
+    Lemon hair's prefab says `back_long_side`, its FBX `back long side.002`."""
+    return re.sub(r"[\s_　]+", "_", re.sub(r"\.\d+$", "", name)).strip("_").lower()
+
+
+def resolve_mesh(name: str, meshes_info: dict) -> str | None:
+    if name in meshes_info:
+        return name
+    key = _mesh_key(name)
+    hits = [m for m in meshes_info if _mesh_key(m) == key]
+    return hits[0] if len(hits) == 1 else None
+
+
 def build_full(cfg, pack, meshes_info, bake):
     variants, parts_seen = {}, {}
-    for stem, label in cfg["variants"].items():
-        prefab = next(pack.glob(f"**/{stem}.prefab"))
+    plan = list(cfg.get("variants", {}).items())
+    # A pack with one prefab but a folder of colour materials (Lemon hair: nine
+    # hair colours) gets a variant per material, worn on the prefab's meshes.
+    swap = {}
+    if cfg.get("material_variants"):
+        base = cfg["base_prefab"]
+        for mat in sorted(pack.glob(cfg["material_variants"])):
+            guid = next((g for g, p in guids.items() if p == mat), None)
+            if guid:
+                label = mat.stem.split("_", 1)[-1].replace("_", " ")
+                vid = re.sub(r"\W+", "_", label).strip("_").lower()
+                swap[vid] = guid
+                plan.append((base, label, vid))
+    for item in plan:
+        stem, label = item[0], item[1]
+        # A key may be a path glob when a pack names every colour's prefab the
+        # same (the earrings: MANUKA/pink/MANUKA.prefab, MANUKA/red/...).
+        by_path = "/" in stem
+        slug = label if by_path else stem
+        vid = item[2] if len(item) > 2 else re.sub(r"\W+", "_", slug).strip("_").lower()
+        prefab = next(pack.glob(stem if by_path else f"**/{stem}.prefab"))
         p = read_prefab(prefab)
         textures, parts, shapes = {}, {}, {}
         for r in p.renderers:
-            if r.name not in meshes_info:
+            mesh = resolve_mesh(r.name, meshes_info)
+            if not mesh:
                 continue
+            r.name = mesh
+            mats = (
+                [swap[vid]] * max(1, len(r.materials)) if vid in swap else r.materials
+            )
+            r.materials = mats
             infos = [mat_info(g) for g in r.materials] or [mat_info("")]
             for key, entry in infos:
                 bake[key] = entry
             names = [guids[g].stem if g in guids else "" for g in r.materials]
-            keys = order_slots(names, [k for k, _ in infos], meshes_info[r.name]["slots"])
+            keys = order_slots(
+                names, [k for k, _ in infos], meshes_info[r.name]["slots"]
+            )
             textures[r.name] = [f"tex/{k}.webp" for k in keys]
             parts[r.name] = r.active
             parts_seen.setdefault(r.name, r.active)
             # Every renderer is listed, even with nothing set, so switching
             # variant also releases the previous one's shapes.
-            shapes[r.name] = named_shapes(meshes_info[r.name], dict(enumerate(r.shapes)))
-        variants[re.sub(r"\W+", "_", stem).strip("_").lower()] = {
-            "label": label, "textures": textures, "parts": parts, "shapes": shapes,
+            shapes[r.name] = named_shapes(
+                meshes_info[r.name], dict(enumerate(r.shapes))
+            )
+        variants[vid] = {
+            "label": label,
+            "textures": textures,
+            "parts": parts,
+            "shapes": shapes,
         }
     return variants, list(parts_seen)
 
@@ -204,8 +373,11 @@ def named_shapes(mesh_info: dict, weights: dict) -> dict:
     style. Left at zero, layers clip through each other.
     """
     names = mesh_info.get("shapes", [])
-    return {names[i]: round(w / 100.0, 4) for i, w in sorted(weights.items())
-            if w > 0 and i < len(names)}
+    return {
+        names[i]: round(w / 100.0, 4)
+        for i, w in sorted(weights.items())
+        if w > 0 and i < len(names)
+    }
 
 
 def role_of(mat_name: str, roles) -> str:
@@ -219,17 +391,24 @@ def role_of(mat_name: str, roles) -> str:
 def build_override(cfg, pack, meshes_info, bake):
     roles = cfg["roles"]
     skip = re.compile(cfg["skip_prefabs"]) if cfg.get("skip_prefabs") else None
-    prefabs = sorted(p for p in pack.glob(cfg["prefabs"]) if not (skip and skip.search(p.stem)))
+    prefabs = sorted(
+        p for p in pack.glob(cfg["prefabs"]) if not (skip and skip.search(p.stem))
+    )
     # Which mesh each hashed fileID is: match the kinds of material an override
     # puts in its slots against the kinds each FBX mesh's slots hold.
-    sig = {m: sorted((s or "").lower() for s in d["slots"]) for m, d in meshes_info.items()}
+    sig = {
+        m: sorted((s or "").lower() for s in d["slots"]) for m, d in meshes_info.items()
+    }
     fid_mesh, taken = {}, set()
     for prefab in prefabs:
         for fid, o in sorted(read_prefab(prefab).overrides.items()):
             mats = [o["materials"][k] for k in sorted(o.get("materials", {}))]
             if not mats or fid in fid_mesh:
                 continue
-            want = sorted(role_of(guids[g].stem if g in guids else "", roles).lower() for g in mats)
+            want = sorted(
+                role_of(guids[g].stem if g in guids else "", roles).lower()
+                for g in mats
+            )
             cands = sorted(m for m, s in sig.items() if s == want and m not in taken)
             if cands:
                 fid_mesh[fid] = cands[0]
@@ -250,10 +429,14 @@ def build_override(cfg, pack, meshes_info, bake):
             infos = [mat_info(g) for g in mats]
             for key, entry in infos:
                 bake[key] = entry
-            by_role = {role_of(guids[g].stem if g in guids else "", roles).lower(): k
-                       for g, (k, _) in zip(mats, infos)}
+            by_role = {
+                role_of(guids[g].stem if g in guids else "", roles).lower(): k
+                for g, (k, _) in zip(mats, infos)
+            }
             slots = meshes_info[mesh]["slots"] or [None]
-            textures[mesh] = [f"tex/{by_role.get((s or '').lower(), infos[0][0])}.webp" for s in slots]
+            textures[mesh] = [
+                f"tex/{by_role.get((s or '').lower(), infos[0][0])}.webp" for s in slots
+            ]
         # Meshes a variant does not override take the role's texture from any
         # mesh that shares it (ANEMONE's pattern covers every "cloth" mesh).
         role_tex = {}
@@ -266,13 +449,16 @@ def build_override(cfg, pack, meshes_info, bake):
                 if all((s or "").lower() in role_tex for s in slots):
                     textures[mesh] = [role_tex[(s or "").lower()] for s in slots]
         vid = re.sub(r"\W+", "_", prefab.stem).strip("_").lower()
-        variants[vid] = {"label": pretty(prefab.stem.replace("DarkAlice_", "No. ")),
-                         "textures": textures, "shapes": shapes}
+        variants[vid] = {
+            "label": pretty(prefab.stem.replace("DarkAlice_", "No. ")),
+            "textures": textures,
+            "shapes": shapes,
+        }
     unresolved = [m for m in meshes_info if m not in fid_mesh.values()]
     return variants, list(meshes_info), fid_mesh, unresolved
 
 
-def build(set_id: str, cfg: dict) -> dict:
+def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
     pack = EX / cfg["pack"]
     fbx = next(pack.glob(cfg["fbx"]))
     meshes_info = fbx_info(fbx)
@@ -281,7 +467,9 @@ def build(set_id: str, cfg: dict) -> dict:
     if cfg["kind"] == "full":
         variants, meshes = build_full(cfg, pack, meshes_info, bake)
     else:
-        variants, meshes, fid_mesh, unresolved = build_override(cfg, pack, meshes_info, bake)
+        variants, meshes, fid_mesh, unresolved = build_override(
+            cfg, pack, meshes_info, bake
+        )
         if unresolved:
             notes.append(f"no override matched: {unresolved}")
     default_vid = next(iter(variants))
@@ -290,21 +478,52 @@ def build(set_id: str, cfg: dict) -> dict:
     for m in meshes:
         files = default.get(m)
         if not files:  # never textured by any variant: take the first that has it
-            files = next((v["textures"][m] for v in variants.values() if m in v["textures"]), None)
+            files = next(
+                (v["textures"][m] for v in variants.values() if m in v["textures"]),
+                None,
+            )
         if not files:
-            bake.setdefault("solid-bfbfbf", {"texture": None, "tint": [0.75, 0.75, 0.75]})
+            bake.setdefault(
+                "solid-bfbfbf", {"texture": None, "tint": [0.75, 0.75, 0.75]}
+            )
             files = ["tex/solid-bfbfbf.webp"]
         spec_meshes[m] = [Path(f).stem for f in files]
-    out = OUT / set_id
-    spec = {"fbx": str(fbx), "out_glb": str(out / "outfit.glb"), "tex_dir": str(out / "tex"),
-            "max_tex": 1024, "bake": bake, "meshes": spec_meshes}
+    out = out_root / set_id
+    spec = {
+        "fbx": str(fbx),
+        "out_glb": str(out / "outfit.glb"),
+        "tex_dir": str(out / "tex"),
+        "max_tex": 1024,
+        "bake": bake,
+        "meshes": spec_meshes,
+    }
+    if cfg.get("attach_to"):
+        # An accessory with no body bones of its own: graft it onto Manuka's.
+        spec["base_armature"] = str(
+            next(EX.glob("MANUKA_ver1.02/unity/**/FBX/MANUKA.fbx"))
+        )
+        spec["attach_to"] = cfg["attach_to"]
     spec_path = Path("/tmp/kaitts") / f"spec-{set_id}.json"
     spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
-    run = subprocess.run([str(BLENDER), "-b", "--python", str(HERE / "convert_outfit.py"), "--", str(spec_path)],
-                         capture_output=True, text=True)
-    result = next((line for line in run.stdout.splitlines() if line.startswith("RESULT ")), None)
+    run = subprocess.run(
+        [
+            str(BLENDER),
+            "-b",
+            "--python",
+            str(HERE / "convert_outfit.py"),
+            "--",
+            str(spec_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    result = next(
+        (line for line in run.stdout.splitlines() if line.startswith("RESULT ")), None
+    )
     if not result:
-        raise RuntimeError(f"{set_id}: conversion failed\n{run.stdout[-2000:]}\n{run.stderr[-2000:]}")
+        raise RuntimeError(
+            f"{set_id}: conversion failed\n{run.stdout[-2000:]}\n{run.stderr[-2000:]}"
+        )
 
     groups = {m: g for g, ms in cfg.get("groups", {}).items() for m in ms}
     labels = cfg.get("labels", {})
@@ -321,23 +540,57 @@ def build(set_id: str, cfg: dict) -> dict:
         v.pop("_keys", None)
     # `version` busts the week-long cache the model mount sets: a rebuilt set
     # keeps its file names, and without this browsers would keep the old one.
-    entry = {"label": cfg["label"], "file": "outfit.glb", "version": int(time.time()),
-             "defaultVariant": default_vid,
-             "shrink": cfg.get("shrink", {}), "parts": parts, "variants": variants}
-    print(f"{set_id}: {len(variants)} variants, {len(parts)} parts, {len(bake)} textures, "
-          f"{json.loads(result[7:])['size'] // 1024} KB" + (f"  NOTE {notes}" if notes else ""))
+    entry = {
+        "label": cfg["label"],
+        "file": "outfit.glb",
+        "version": int(time.time()),
+        "defaultVariant": default_vid,
+        "shrink": cfg.get("shrink", {}),
+        "parts": parts,
+        "variants": variants,
+    }
+    if cfg.get("hides"):
+        entry["hides"] = cfg["hides"]
+    if cfg.get("shade"):
+        entry["shade"] = cfg["shade"]
+    print(
+        f"{set_id}: {len(variants)} variants, {len(parts)} parts, {len(bake)} textures, "
+        f"{json.loads(result[7:])['size'] // 1024} KB"
+        + (f"  NOTE {notes}" if notes else "")
+    )
     return entry
 
 
 def main(argv):
-    wanted = argv or list(SETS)
+    wanted = argv or [*SETS, *EXTRAS]
     index_path = OUT / "index.json"
-    index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {"sets": {}}
-    for set_id in wanted:
-        index["sets"][set_id] = build(set_id, SETS[set_id])
+    index = (
+        json.loads(index_path.read_text(encoding="utf-8"))
+        if index_path.exists()
+        else {}
+    )
+    index.setdefault("sets", {})
+    index.setdefault("extras", {})
+    for item in wanted:
+        if item in SETS:
+            index["sets"][item] = build(item, SETS[item])
+        elif item in EXTRAS:
+            # Extras live under _extras/ so an id can never collide with a set.
+            index["extras"][item] = build(item, EXTRAS[item], OUT / "_extras")
+        else:
+            raise SystemExit(f"unknown set or extra: {item}")
     OUT.mkdir(parents=True, exist_ok=True)
-    index_path.write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("index:", index_path, sorted(index["sets"]))
+    index_path.write_text(
+        json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    print(
+        "index:",
+        index_path,
+        "sets",
+        sorted(index["sets"]),
+        "extras",
+        sorted(index["extras"]),
+    )
 
 
 if __name__ == "__main__":

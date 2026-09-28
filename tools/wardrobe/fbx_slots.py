@@ -4,13 +4,14 @@ Per FBX: {mesh: {"slots": [material names], "size": [x,y,z] sorted desc, metres}
 `size` matches Unity's m_AABB (2 x extent) up to axis order, which is how
 build_sets.py tells meshes apart when a prefab names them only by hashed ID.
 """
+
 import json
 import sys
 
 import bpy
 from mathutils import Vector
 
-args = sys.argv[sys.argv.index("--") + 1:]
+args = sys.argv[sys.argv.index("--") + 1 :]
 out = {}
 for path in args[1:]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -21,14 +22,20 @@ for path in args[1:]:
             continue
         pts = [o.matrix_world @ v.co for v in o.data.vertices]
         if pts:
-            lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-            hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+            lo = Vector(
+                (min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts))
+            )
+            hi = Vector(
+                (max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts))
+            )
             size = sorted((hi - lo), reverse=True)
         else:
             size = [0, 0, 0]
         keys = o.data.shape_keys.key_blocks[1:] if o.data.shape_keys else []
         info[o.name] = {
-            "slots": [s.material.name if s.material else None for s in o.material_slots],
+            "slots": [
+                s.material.name if s.material else None for s in o.material_slots
+            ],
             "size": [round(float(s), 5) for s in size],
             # Unity's m_BlendShapeWeights index into these, in this order
             # (Basis excluded - Unity has no basis shape).

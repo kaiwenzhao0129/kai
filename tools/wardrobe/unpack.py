@@ -2,6 +2,7 @@
 ~/kai/assets/booth/manuka/extracted/<pack>/ with the assets' real Unity paths,
 then print an inventory. A .unitypackage is a tar.gz of <guid>/{asset,pathname}.
 """
+
 import collections
 import io
 import os
@@ -29,7 +30,9 @@ def unitypackage(data: bytes, dest: Path) -> list[str]:
                 continue
             guid, _, leaf = m.name.lstrip("./").partition("/")
             if leaf == "pathname":
-                paths[guid] = tar.extractfile(m).read().decode("utf-8", "replace").splitlines()[0]
+                paths[guid] = (
+                    tar.extractfile(m).read().decode("utf-8", "replace").splitlines()[0]
+                )
             elif leaf == "asset":
                 blobs[guid] = tar.extractfile(m).read()
     written = []
@@ -72,8 +75,17 @@ for zpath in sorted(ZIPS.glob("*.zip")):
     dest = OUT / pack
     report: list[str] = []
     handle_zip(zpath.read_bytes(), dest, report)
-    exts = collections.Counter(os.path.splitext(r)[1].lower() or "(none)" for r in report)
-    print(f"=== {pack}: {len(report)} files  " + " ".join(f"{e}:{n}" for e, n in exts.most_common(8)))
+    exts = collections.Counter(
+        os.path.splitext(r)[1].lower() or "(none)" for r in report
+    )
+    print(
+        f"=== {pack}: {len(report)} files  "
+        + " ".join(f"{e}:{n}" for e, n in exts.most_common(8))
+    )
     for r in report:
-        if r.lower().endswith((".fbx", ".prefab", ".vrm", ".shader")) or "lilToon" in r and r.endswith(".shader"):
+        if (
+            r.lower().endswith((".fbx", ".prefab", ".vrm", ".shader"))
+            or "lilToon" in r
+            and r.endswith(".shader")
+        ):
             print("   ", r)

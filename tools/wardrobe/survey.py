@@ -1,4 +1,5 @@
 """Print what each outfit pack's prefabs say: meshes, on/off, base textures."""
+
 import sys
 from pathlib import Path
 
@@ -20,9 +21,14 @@ def tex_of(mat_guid):
 for pattern in sys.argv[1:]:
     for path in sorted(EX.glob(pattern)):
         p = read_prefab(path)
-        print(f"== {path.relative_to(EX)}  renderers={len(p.renderers)} overrides={len(p.overrides)}")
+        print(
+            f"== {path.relative_to(EX)}  renderers={len(p.renderers)} overrides={len(p.overrides)}"
+        )
         for r in p.renderers:
-            print(f"   {'ON ' if r.active else 'off'} {r.name}: " + "; ".join(tex_of(m) for m in r.materials))
+            print(
+                f"   {'ON ' if r.active else 'off'} {r.name}: "
+                + "; ".join(tex_of(m) for m in r.materials)
+            )
         for fid, o in list(p.overrides.items())[:40]:
             if o.get("materials") or "active" in o:
                 mats = "; ".join(tex_of(g) for g in o.get("materials", {}).values())

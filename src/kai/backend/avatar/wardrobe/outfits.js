@@ -60,6 +60,10 @@ export class OutfitSets extends EventTarget {
     this.partOn = {};
     this._worn = null;           // {objects:[], extraBones:[], textures:Map}
     this._token = 0;
+    // Extras: accessories worn over any set (a hairstyle, earrings), each on
+    // or off by itself. id -> {worn, variantId, token}
+    this.extras = {};
+    this._extraOn = new Map();
     this._loader = new GLTFLoader();
     this._tex = new THREE.TextureLoader();
     this.ready = this._loadIndex();
@@ -68,7 +72,79 @@ export class OutfitSets extends EventTarget {
     wardrobe.addEventListener('vrmchange', () => {
       this._worn = null; // the old body's disposal took the meshes with it
       if (this.setId !== BUILTIN) this.select(this.setId, this.variantId).catch(() => {});
+      const wearing = [...this._extraOn.entries()];
+      this._extraOn.clear();
+      for (const [id, e] of wearing) this.wearExtra(id, e.variantId).catch(() => {});
     });
+  }
+
+  // ─── Extras ────────────────────────────────────────────────────────────────
+
+  listExtras() {
+    return Object.entries(this.extras).map(([id, x]) => ({
+      id, label: x.label ?? id, on: this._extraOn.has(id),
+      variantId: this._extraOn.get(id)?.variantId ?? null,
+      variants: Object.entries(x.variants ?? {}).map(([vid, v]) => ({ id: vid, label: v.label ?? vid })),
+    }));
+  }
+
+  /** Put an extra on (or switch its colour, if it is already on). */
+  async wearExtra(id, variantId) {
+    await this.ready;
+    const extra = this.extras[id];
+    if (!extra) throw new Error(`Unknown extra "${id}"`);
+    const vrm = this.wardrobe.vrm;
+    if (!vrm) throw new Error('no body loaded');
+    variantId = variantId && extra.variants?.[variantId] ? variantId
+      : this._extraOn.get(id)?.variantId ?? extra.defaultVariant ?? Object.keys(extra.variants ?? {})[0];
+    const token = {};
+    let state = this._extraOn.get(id);
+    if (!state) {
+      state = { worn: null, variantId, token };
+      this._extraOn.set(id, state);
+      const gltf = await this._loader.loadAsync(this._setUrl(extra, extra.file));
+      if (this._extraOn.get(id) !== state || this.wardrobe.vrm !== vrm) { deepDispose(gltf.scene); return null; }
+      state.worn = bindOutfit(gltf.scene, vrm, this.wardrobe._rest, shadeMaterial(vrm, extra.shade));
+      // What it replaces on the body (a hairstyle hides her own hair).
+      for (const mesh of extra.hides ?? []) this.wardrobe.toggleSubMesh(mesh, false);
+    }
+    state.token = token;
+    state.variantId = variantId;
+    const variant = extra.variants?.[variantId];
+    if (variant) {
+      const ok = await this._applyLook(state.worn, extra, variant, () => state.token === token);
+      if (!ok) return null;
+    }
+    // Parts: the pack's own defaults, then whatever this variant says.
+    const on = {};
+    for (const [pid, p] of Object.entries(extra.parts ?? {})) {
+      for (const m of p.meshes ?? []) on[norm(m)] = variant?.parts?.[pid] ?? p.default !== false;
+    }
+    for (const obj of state.worn.meshes) obj.visible = lookup(on, obj.name) ?? true;
+    this._emit('extrachange', { id, on: true, variantId });
+    return { id, variantId };
+  }
+
+  takeOffExtra(id) {
+    const state = this._extraOn.get(id);
+    if (!state) return false;
+    this._extraOn.delete(id);
+    if (state.worn) takeOff(state.worn);
+    for (const mesh of this.extras[id]?.hides ?? []) {
+      // Give back only what no other worn extra is still hiding.
+      const stillHidden = [...this._extraOn.keys()].some((o) => (this.extras[o]?.hides ?? []).includes(mesh));
+      if (!stillHidden) this.wardrobe.toggleSubMesh(mesh, true);
+    }
+    this._emit('extrachange', { id, on: false });
+    return true;
+  }
+
+  toggleExtra(id, on) {
+    const wearing = this._extraOn.has(id);
+    const want = on === undefined ? !wearing : !!on;
+    if (want && !wearing) return this.wearExtra(id);
+    if (!want && wearing) return Promise.resolve(this.takeOffExtra(id));
+    return Promise.resolve(want);
   }
 
   // ─── Public API ────────────────────────────────────────────────────────────
@@ -95,7 +171,9 @@ export class OutfitSets extends EventTarget {
   }
 
   getState() {
-    return { setId: this.setId, variantId: this.variantId, parts: { ...this.partOn } };
+    const extras = {};
+    for (const [id, e] of this._extraOn) extras[id] = e.variantId;
+    return { setId: this.setId, variantId: this.variantId, parts: { ...this.partOn }, extras };
   }
 
   async select(setId, variantId) {
@@ -166,6 +244,9 @@ export class OutfitSets extends EventTarget {
       const index = await res.json();
       this._base = new URL('.', new URL(this.indexUrl, location.href)).href;
       for (const [id, s] of Object.entries(index.sets ?? {})) this.sets[id] = { ...s, _dir: `${this._base}${id}/` };
+      for (const [id, x] of Object.entries(index.extras ?? {})) {
+        this.extras[id] = { ...x, _dir: `${this._base}_extras/${id}/` };
+      }
       this._emit('catalogchange', {});
     } catch (error) {
       this._emit('error', { error });
@@ -203,33 +284,45 @@ export class OutfitSets extends EventTarget {
   async _applyVariant(set, variantId, token) {
     const variant = set.variants?.[variantId];
     if (!variant || !this._worn) return;
-    // `textures`: {meshName|"*": file | [file per material slot]}. glTF UVs
-    // want flipY=false. Mesh names are compared sanitised, as GLTFLoader
-    // stores them ("head ribbon" arrives as "head_ribbon").
+    const done = await this._applyLook(this._worn, set, variant, () => token === this._token);
+    if (!done) return;
+    // A variant may also fix which cut of a part is worn (e.g. the fuller top).
+    for (const [id, on] of Object.entries(variant.parts ?? {})) this.partOn[id] = on;
+    this._enforceGroups();
+  }
+
+  /**
+   * A variant's textures and shape keys onto worn meshes (a set's or an
+   * extra's). Returns false if `current()` goes false while textures load.
+   *
+   * `textures`: {meshName|"*": file | [file per material slot]}; glTF UVs want
+   * flipY=false. `shapes`: {meshName: {shape key: 0..1}} - how the pack fits
+   * each garment (K-Style's fit to Manuka, a shirt tucked in or out); a listed
+   * mesh is reset first so switching variant releases the last one's shapes.
+   */
+  async _applyLook(worn, set, variant, current) {
     const wanted = {};
     for (const [k, v] of Object.entries(variant.textures ?? {})) wanted[norm(k)] = v;
-    const cache = this._worn.textures;
     const load = async (file) => {
       const url = this._setUrl(set, file);
-      let tex = cache.get(url);
+      let tex = worn.textures.get(url);
       if (!tex) {
         tex = await this._tex.loadAsync(url);
         tex.flipY = false;
         tex.colorSpace = THREE.SRGBColorSpace;
-        cache.set(url, tex);
+        worn.textures.set(url, tex);
       }
       return tex;
     };
-    for (const obj of this._worn.meshes) {
+    for (const obj of worn.meshes) {
       const entry = lookup(wanted, obj.name) ?? wanted['*'];
       if (!entry) continue;
       const files = [entry].flat();
       const prims = [];
       obj.traverse((m) => { if (m.isMesh) prims.push(m); });
       for (const m of prims) {
-        const file = files[Math.min(m.userData.slot ?? 0, files.length - 1)];
-        const tex = await load(file);
-        if (token !== this._token) return;
+        const tex = await load(files[Math.min(m.userData.slot ?? 0, files.length - 1)]);
+        if (!current()) return false;
         for (const mat of [m.material].flat()) {
           if ('map' in mat) mat.map = tex;
           if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = tex;
@@ -237,12 +330,9 @@ export class OutfitSets extends EventTarget {
         }
       }
     }
-    // Shape keys: how the pack fits each garment (K-Style's fit to Manuka, a
-    // shirt tucked in or out). A listed mesh is reset first, so switching
-    // variant releases the last one's shapes; unlisted meshes are left alone.
     const shapes = {};
     for (const [k, v] of Object.entries(variant.shapes ?? {})) shapes[norm(k)] = v;
-    for (const obj of this._worn.meshes) {
+    for (const obj of worn.meshes) {
       const weights = lookup(shapes, obj.name);
       if (!weights) continue;
       obj.traverse((m) => {
@@ -254,9 +344,7 @@ export class OutfitSets extends EventTarget {
         }
       });
     }
-    // A variant may also fix which cut of a part is worn (e.g. the fuller top).
-    for (const [id, on] of Object.entries(variant.parts ?? {})) this.partOn[id] = on;
-    this._enforceGroups();
+    return true;
   }
 
   _applyParts() {
@@ -281,13 +369,17 @@ export class OutfitSets extends EventTarget {
   _takeOff() {
     const worn = this._worn;
     this._worn = null;
-    if (!worn) return;
-    for (const obj of worn.meshes) { obj.removeFromParent(); deepDispose(obj); }
-    for (const bone of worn.extraBones) bone.removeFromParent();
-    for (const tex of worn.textures.values()) tex.dispose();
+    if (worn) takeOff(worn);
   }
 
   _emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+}
+
+/** Remove a bound costume or extra from the body and free what it held. */
+function takeOff(worn) {
+  for (const obj of worn.meshes) { obj.removeFromParent(); deepDispose(obj); }
+  for (const bone of worn.extraBones) bone.removeFromParent();
+  for (const tex of worn.textures.values()) tex.dispose();
 }
 
 // ─── binding a costume onto the body ─────────────────────────────────────────
@@ -343,9 +435,18 @@ export function bindOutfit(outfit, vrm, rest, material) {
   const skinned = [];
   outfit.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
   for (const mesh of skinned) {
+    // Where the mesh's vertices sit in the outfit's world at bind time, read
+    // from its own skeleton: boneWorld · inverseBind · bindMatrix is the same
+    // for every bone at rest. Not mesh.matrixWorld - an exporter may fold a
+    // unit scale into the inverse-bind matrices instead (the earrings did, and
+    // landed 1000x too far out while hair and outfits happened to be fine).
+    const bone0 = mesh.skeleton.bones[0];
+    const bindSpace = bone0
+      ? bone0.matrixWorld.clone().multiply(mesh.skeleton.boneInverses[0]).multiply(mesh.bindMatrix)
+      : mesh.matrixWorld.clone();
     const bones = mesh.skeleton.bones.map(adopt);
     const inverses = bones.map((b) => worldRest(b).clone().invert());
-    const bindMatrix = align.clone().multiply(mesh.matrixWorld);
+    const bindMatrix = align.clone().multiply(bindSpace);
     // The node GLTFLoader names after the Blender object may be a Group of
     // primitives; keep that node so parts toggle as one.
     const node = mesh.parent && !mesh.parent.isBone && mesh.parent !== outfit
@@ -428,12 +529,19 @@ function fitAlignment(outfit, bodyBones, restWorld) {
 
 /** Her own costume material, so a set shades like the uniform she shipped in. */
 function costumeMaterial(vrm) {
+  return shadeMaterial(vrm, 'costume');
+}
+
+/** One of her MToon materials by name fragment (`costume`, `hair`), so an
+ * extra shades like the part of her it sits with. */
+function shadeMaterial(vrm, kind = 'costume') {
+  const want = new RegExp(kind, 'i');
   let found = null;
   vrm.scene.traverse((m) => {
     if (found || !m.isMesh) return;
     for (const mat of [m.material].flat()) {
-      if (/costume/i.test(mat?.name ?? '') && !/outline/i.test(mat.name)) { found = mat; return; }
+      if (want.test(mat?.name ?? '') && !/outline/i.test(mat.name)) { found = mat; return; }
     }
   });
-  return found;
+  return found ?? (kind === 'costume' ? null : shadeMaterial(vrm, 'costume'));
 }

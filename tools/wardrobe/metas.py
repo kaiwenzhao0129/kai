@@ -1,6 +1,7 @@
 """Second pass over the Booth packs: write each asset's .meta beside it and a
 guid_map.json per pack ({guid: unity path}), so prefabs and materials - which
 refer to everything by GUID and fileID - can be resolved without Unity."""
+
 import io
 import json
 import tarfile
@@ -12,7 +13,9 @@ ZIPS, OUT = ROOT / "zips", ROOT / "extracted"
 
 
 def safe(p):
-    return "/".join(x for x in p.replace("\\", "/").split("/") if x not in ("", ".", ".."))
+    return "/".join(
+        x for x in p.replace("\\", "/").split("/") if x not in ("", ".", "..")
+    )
 
 
 def unitypackage(data, dest, gmap):
@@ -23,7 +26,9 @@ def unitypackage(data, dest, gmap):
                 continue
             guid, _, leaf = m.name.lstrip("./").partition("/")
             if leaf == "pathname":
-                paths[guid] = tar.extractfile(m).read().decode("utf-8", "replace").splitlines()[0]
+                paths[guid] = (
+                    tar.extractfile(m).read().decode("utf-8", "replace").splitlines()[0]
+                )
             elif leaf == "asset.meta":
                 metas[guid] = tar.extractfile(m).read()
     for guid, rel in paths.items():
@@ -57,7 +62,9 @@ for zpath in sorted(ZIPS.glob("*.zip")):
     gmap = {}
     walk(zpath.read_bytes(), OUT / zpath.stem, gmap)
     if gmap:
-        (OUT / zpath.stem / "guid_map.json").write_text(json.dumps(gmap, ensure_ascii=False, indent=0))
+        (OUT / zpath.stem / "guid_map.json").write_text(
+            json.dumps(gmap, ensure_ascii=False, indent=0)
+        )
         total.update(gmap)
 (OUT / "guid_map_all.json").write_text(json.dumps(total, ensure_ascii=False, indent=0))
 print(len(total), "guids mapped")

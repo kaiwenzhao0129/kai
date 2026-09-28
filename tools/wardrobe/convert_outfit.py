@@ -40,12 +40,100 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.fbx(filepath=spec["fbx"], use_anim=False)
 
 
+def graft_onto_body(base_fbx: str, attach_to: str) -> None:
+    """Give an accessory a body to hang from.
+
+    A hair or earring rig has none of Manuka's body bones (Lemon hair: 178
+    bones, zero shared), so the runtime could neither place it nor make it
+    follow her head. Import the base Manuka armature from the same pack
+    family, merge the accessory's armature into it with its roots under
+    `attach_to`, and point the meshes at the merged rig. The GLB then carries
+    Hips...Head like any outfit, and the runtime binds it the same way.
+    """
+    accessory = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    # Where the accessory's meshes really are, taken BEFORE the join: joining
+    # reparents them onto the body armature keeping their local transform, so
+    # an accessory armature with a unit scale (the earrings': 0.001) leaves
+    # them 1000x too big the moment it is merged away.
+    placed = {
+        o.name: o.matrix_world.copy() for o in bpy.data.objects if o.type == "MESH"
+    }
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=base_fbx, use_anim=False)
+    added = [o for o in bpy.data.objects if o not in before]
+    body = next(o for o in added if o.type == "ARMATURE")
+    for o in added:
+        if o.type == "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)  # only its skeleton is wanted
+    roots = [b.name for b in accessory.data.bones if b.parent is None]
+    # Bones the body already has (an earring rig's own `Head`) keep the body's;
+    # the accessory's copy would be renamed by the join and left dangling.
+    shared = {b.name for b in accessory.data.bones} & {b.name for b in body.data.bones}
+    bpy.ops.object.select_all(action="DESELECT")
+    accessory.select_set(True)
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+    bpy.ops.object.mode_set(mode="EDIT")
+    edit = body.data.edit_bones
+    anchor = edit.get(attach_to)
+    for name in roots:
+        bone = edit.get(name)
+        if bone is None and name in shared:
+            bone = edit.get(f"{name}.001")
+        if bone is not None and bone != anchor and bone.parent is None:
+            bone.parent = anchor
+            bone.use_connect = False
+    for name in shared:
+        dup = edit.get(f"{name}.001")
+        if dup is not None:
+            for child in list(dup.children):
+                child.parent = edit.get(name)
+            edit.remove(dup)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for o in bpy.data.objects:
+        if o.type == "MESH":
+            for mod in o.modifiers:
+                if mod.type == "ARMATURE":
+                    mod.object = body
+            o.parent = body
+            if o.name in placed:
+                o.matrix_world = placed[o.name]
+
+    # Bake object transforms into the data - the armature first, then the
+    # meshes. The packs' FBXs carry unit scales on their objects (the earrings'
+    # armature is scale 0.001, the meshes inherit it), which Blender honours
+    # but glTF's skinned-mesh export only half does: the earrings came out
+    # 1000x too big beside a metre-scale skeleton. Applied, bones and vertices
+    # simply are where Blender shows them.
+    def apply(objs):
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        if objs:
+            bpy.context.view_layer.objects.active = objs[0]
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    apply([body])
+    apply([o for o in bpy.data.objects if o.type == "MESH"])
+
+
+if spec.get("base_armature"):
+    graft_onto_body(spec["base_armature"], spec.get("attach_to", "Head"))
+
+
 def to_srgb(x):
-    return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(np.clip(x, 0, None), 1 / 2.4) - 0.055)
+    return np.where(
+        x <= 0.0031308,
+        x * 12.92,
+        1.055 * np.power(np.clip(x, 0, None), 1 / 2.4) - 0.055,
+    )
 
 
 def to_linear(x):
-    return np.where(x <= 0.04045, x / 12.92, np.power((np.clip(x, 0, None) + 0.055) / 1.055, 2.4))
+    return np.where(
+        x <= 0.04045, x / 12.92, np.power((np.clip(x, 0, None) + 0.055) / 1.055, 2.4)
+    )
 
 
 def rgb_hsv(c):
@@ -70,7 +158,9 @@ def hsv_rgb(hsv):
     f = h - np.floor(h)
     p, q, t = v * (1 - s), v * (1 - s * f), v * (1 - s * (1 - f))
     out = np.empty((len(h), 3), dtype=np.float32)
-    for k, (a, b_, c_) in enumerate([(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)]):
+    for k, (a, b_, c_) in enumerate(
+        [(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)]
+    ):
         m = i == k
         out[m, 0], out[m, 1], out[m, 2] = a[m], b_[m], c_[m]
     return out
@@ -100,7 +190,11 @@ def bleed(rgb, alpha, width, height):
     fill = col / np.maximum(wt, 1e-6)[..., None]
     for col, wt in reversed(levels):
         up = np.repeat(np.repeat(fill, 2, axis=0), 2, axis=1)
-        up = np.pad(up, ((0, col.shape[0] - up.shape[0]), (0, col.shape[1] - up.shape[1]), (0, 0)), mode="edge")
+        up = np.pad(
+            up,
+            ((0, col.shape[0] - up.shape[0]), (0, col.shape[1] - up.shape[1]), (0, 0)),
+            mode="edge",
+        )
         have = wt > 0
         fill = np.where(have[..., None], col / np.maximum(wt, 1e-6)[..., None], up)
     out = np.where(w[..., None] > 0, img, fill)
@@ -158,17 +252,29 @@ def bake(key: str, entry: dict) -> str:
             lc = lp[:, :3] * np.array(col[:3], dtype=np.float32)
             la = (lp[:, 3] * col[3])[:, None]
             mode = layer.get("blend", 0)
-            if mode == 1:      # add
+            if mode == 1:  # add
                 c = c + lc * la
-            elif mode == 2:    # screen
+            elif mode == 2:  # screen
                 c = 1 - (1 - c) * (1 - lc * la)
-            elif mode == 3:    # multiply
+            elif mode == 3:  # multiply
                 c = c * (1 - la + lc * la)
-            else:              # normal
+            else:  # normal
                 c = c * (1 - la) + lc * la
         c = np.clip(c, 0, 1)
         px[:, :3] = to_linear(c) if img.is_float else c
-        if entry.get("alpha", "opaque") == "opaque":
+        mask = entry.get("alpha_mask")
+        if mask and os.path.exists(mask["texture"]):
+            # lilToon's _AlphaMask (red channel): 1 replace, 2 multiply,
+            # 3 add, 4 subtract - each after scale and offset.
+            _, mp, _, _ = load_px(mask["texture"], w, h)
+            m = np.clip(
+                mp[:, 0] * mask.get("scale", 1.0) + mask.get("value", 0.0), 0, 1
+            )
+            a = px[:, 3]
+            px[:, 3] = {1: m, 2: a * m, 3: a + m, 4: a - m}.get(mask["mode"], m).clip(
+                0, 1
+            )
+        elif entry.get("alpha", "opaque") == "opaque":
             # Opaque in Unity: the alpha channel is a mask, not transparency.
             px[:, 3] = 1.0
         img.pixels.foreach_set(px.ravel())
@@ -176,7 +282,9 @@ def bake(key: str, entry: dict) -> str:
         # A colour-only material: a swatch. 4x4 is plenty; UVs sample one colour.
         # A byte image, so its pixels are the sRGB values themselves.
         img = bpy.data.images.new(key, 4, 4, alpha=True)
-        img.pixels.foreach_set(np.tile(np.array([*tint[:3], 1.0], dtype=np.float32), 16))
+        img.pixels.foreach_set(
+            np.tile(np.array([*tint[:3], 1.0], dtype=np.float32), 16)
+        )
     img.filepath_raw = dst
     img.file_format = "WEBP"
     img.save()
@@ -225,5 +333,13 @@ bpy.ops.export_scene.gltf(
     export_image_format="WEBP",
     export_yup=True,
 )
-print("RESULT " + json.dumps({"glb": spec["out_glb"], "size": os.path.getsize(spec["out_glb"]),
-                              "textures": len(baked)}))
+print(
+    "RESULT "
+    + json.dumps(
+        {
+            "glb": spec["out_glb"],
+            "size": os.path.getsize(spec["out_glb"]),
+            "textures": len(baked),
+        }
+    )
+)

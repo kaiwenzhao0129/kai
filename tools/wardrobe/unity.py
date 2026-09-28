@@ -36,15 +36,17 @@ def docs(text: str):
     heads = list(DOC.finditer(text))
     for i, m in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
-        yield int(m.group(1)), m.group(2), text[m.end():end]
+        yield int(m.group(1)), m.group(2), text[m.end() : end]
 
 
 @dataclass
 class Renderer:
     name: str
     active: bool
-    materials: list[str]              # material guids, one per slot
-    shapes: list[float] = field(default_factory=list)  # blend shape weights, 0-100, FBX order
+    materials: list[str]  # material guids, one per slot
+    shapes: list[float] = field(
+        default_factory=list
+    )  # blend shape weights, 0-100, FBX order
 
 
 @dataclass
@@ -53,7 +55,7 @@ class Prefab:
     renderers: list[Renderer] = field(default_factory=list)
     # PrefabInstance overrides: fileID -> {"active": bool, "materials": {slot: guid}}
     overrides: dict[str, dict] = field(default_factory=dict)
-    source: str | None = None         # guid of the instanced FBX/prefab
+    source: str | None = None  # guid of the instanced FBX/prefab
 
 
 def read_prefab(path: Path) -> Prefab:
@@ -65,20 +67,31 @@ def read_prefab(path: Path) -> Prefab:
         if cls == 1:
             name = re.search(r"m_Name: (.*)", body)
             act = re.search(r"m_IsActive: (\d)", body)
-            objects[fid] = (yaml_str(name.group(1)) if name else "?", bool(act and act.group(1) == "1"))
+            objects[fid] = (
+                yaml_str(name.group(1)) if name else "?",
+                bool(act and act.group(1) == "1"),
+            )
         elif cls == 137:
             go = re.search(r"m_GameObject: \{fileID: (-?\d+)\}", body)
-            mats = body.split("m_Materials:", 1)[1].split("m_StaticBatchInfo", 1)[0] if "m_Materials:" in body else ""
+            mats = (
+                body.split("m_Materials:", 1)[1].split("m_StaticBatchInfo", 1)[0]
+                if "m_Materials:" in body
+                else ""
+            )
             # Shape key weights: how a garment is tucked/shrunk to sit under
             # another (a shirt inside a jacket). Without them, layers clip.
             shapes = []
             if "m_BlendShapeWeights:" in body:
                 block = body.split("m_BlendShapeWeights:", 1)[1]
                 block = re.split(r"\n  m_\w+", block, maxsplit=1)[0]
-                shapes = [float(x) for x in re.findall(r"^\s*- ([\d.eE+-]+)\s*$", block, re.M)]
+                shapes = [
+                    float(x) for x in re.findall(r"^\s*- ([\d.eE+-]+)\s*$", block, re.M)
+                ]
             smrs.append((go.group(1) if go else "", GUID.findall(mats), shapes))
         elif cls == 1001:
-            src = re.search(r"m_SourcePrefab: \{fileID: -?\d+, guid: ([0-9a-f]{32})", body)
+            src = re.search(
+                r"m_SourcePrefab: \{fileID: -?\d+, guid: ([0-9a-f]{32})", body
+            )
             prefab.source = src.group(1) if src else None
             for mod in re.finditer(
                 # Unity wraps long flow mappings, so `type: 3}` may be on its own line.
@@ -114,14 +127,18 @@ def main_texture(mat_path: Path) -> str | None:
     """guid of a material's base texture (lilToon/Poiyomi/Standard all use one of these)."""
     text = mat_path.read_text(encoding="utf-8", errors="replace")
     for key in ("_MainTex", "_BaseMap", "_BaseColorMap"):
-        m = re.search(rf"- {key}:\s*\n\s*m_Texture: \{{fileID: \d+, guid: ([0-9a-f]{{32}})", text)
+        m = re.search(
+            rf"- {key}:\s*\n\s*m_Texture: \{{fileID: \d+, guid: ([0-9a-f]{{32}})", text
+        )
         if m:
             return m.group(1)
     return None
 
 
 def _tex_guid(text: str, key: str) -> str | None:
-    m = re.search(rf"- {key}:\s*\n\s*m_Texture: \{{fileID: \d+, guid: ([0-9a-f]{{32}})", text)
+    m = re.search(
+        rf"- {key}:\s*\n\s*m_Texture: \{{fileID: \d+, guid: ([0-9a-f]{{32}})", text
+    )
     return m.group(1) if m else None
 
 
@@ -131,7 +148,10 @@ def _float(text: str, key: str, default: float) -> float:
 
 
 def _rgba(text: str, key: str, default):
-    m = re.search(rf"- {key}: \{{r: ([\d.eE+-]+), g: ([\d.eE+-]+), b: ([\d.eE+-]+), a: ([\d.eE+-]+)", text)
+    m = re.search(
+        rf"- {key}: \{{r: ([\d.eE+-]+), g: ([\d.eE+-]+), b: ([\d.eE+-]+), a: ([\d.eE+-]+)",
+        text,
+    )
     return [float(m.group(i)) for i in (1, 2, 3, 4)] if m else list(default)
 
 
@@ -149,18 +169,46 @@ def lil_layers(mat_path: Path) -> dict:
         if _float(text, f"_UseMain{n}Tex", 0) >= 0.5:
             g = _tex_guid(text, f"_Main{n}Tex")
             if g:
-                layers.append({
-                    "texture": g,
-                    "color": _rgba(text, f"_Color{n}", _rgba(text, f"_Main{n}Color", (1, 1, 1, 1))),
-                    "blend": int(_float(text, f"_Main{n}TexBlendMode", 0)),
-                })
+                layers.append(
+                    {
+                        "texture": g,
+                        "color": _rgba(
+                            text,
+                            f"_Color{n}",
+                            _rgba(text, f"_Main{n}Color", (1, 1, 1, 1)),
+                        ),
+                        "blend": int(_float(text, f"_Main{n}TexBlendMode", 0)),
+                    }
+                )
     return {"hsvg": _rgba(text, "_MainTexHSVG", (0, 1, 1, 1)), "layers": layers}
+
+
+def alpha_mask(mat_path: Path) -> dict | None:
+    """lilToon's separate alpha mask, if the material uses one.
+
+    Lemon hair is "opaque" by _TransparentMode yet cuts its strands out with
+    `_AlphaMask` (mode 1 = replace) on a cutout shader - so a configured mask,
+    not the mode, is what says a material has transparency.
+    """
+    text = mat_path.read_text(encoding="utf-8", errors="replace")
+    mode = int(_float(text, "_AlphaMaskMode", 0))
+    guid = _tex_guid(text, "_AlphaMask")
+    if not mode or not guid:
+        return None
+    return {
+        "texture": guid,
+        "mode": mode,
+        "scale": _float(text, "_AlphaMaskScale", 1.0),
+        "value": _float(text, "_AlphaMaskValue", 0.0),
+    }
 
 
 def base_color(mat_path: Path) -> list[float]:
     """The material's `_Color` (lilToon/Standard tint), rgb 0..1. White if unset."""
     text = mat_path.read_text(encoding="utf-8", errors="replace")
-    m = re.search(r"- _Color: \{r: ([\d.eE+-]+), g: ([\d.eE+-]+), b: ([\d.eE+-]+)", text)
+    m = re.search(
+        r"- _Color: \{r: ([\d.eE+-]+), g: ([\d.eE+-]+), b: ([\d.eE+-]+)", text
+    )
     return [float(m.group(i)) for i in (1, 2, 3)] if m else [1.0, 1.0, 1.0]
 
 

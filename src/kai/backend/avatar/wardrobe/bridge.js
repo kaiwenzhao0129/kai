@@ -7,6 +7,8 @@
 //   → { "type": "wardrobe.selectSet",     "set": "manukaji2", "variant": "b" }  // a whole costume
 //   → { "type": "wardrobe.setSetVariant", "variant": "a" }                       // its colourway
 //   → { "type": "wardrobe.togglePart",    "part": "heels", "state": false }      // one piece of it
+//   → { "type": "wardrobe.toggleAccessory",     "accessory": "lemonhair", "state": true }
+//   → { "type": "wardrobe.setAccessoryVariant", "accessory": "lemonhair", "variant": "pink" }
 //   → { "type": "wardrobe.toggleSubMesh", "mesh": "Jacket", "visible": true }
 //   → { "type": "wardrobe.setMood",       "mood": "teasing", "intensity": 0.8 }
 //   → { "type": "wardrobe.loadPack",      "url": "./avatars/manuka/pack.json" }
@@ -25,6 +27,10 @@ export function createWardrobeAPI(wardrobe, { expressionDriver, outfits } = {}) 
     listParts: () => outfits?.listParts() ?? [],
     togglePart: (partId, state) => outfits?.togglePart(partId, state),
     getOutfit: () => outfits?.getState() ?? null,
+    // Accessories (outfits.js "extras"): worn over any set, each on or off.
+    listAccessories: () => outfits?.listExtras() ?? [],
+    toggleAccessory: (id, state) => outfits?.toggleExtra(id, state),
+    setAccessoryVariant: (id, variantId) => outfits?.wearExtra(id, variantId),
     /** Layers that belong to no outfit - hair, ears, tail - worn with any set. */
     listExtras: () => {
       const uniform = new Set(outfits?.builtin.parts ?? []);
@@ -78,6 +84,9 @@ const COMMANDS = {
   selectSet: (api, m) => api.selectSet(m.set ?? m.setId, m.variant ?? m.variantId),
   setSetVariant: (api, m) => api.setSetVariant(m.variant ?? m.variantId),
   togglePart: (api, m) => api.togglePart(m.part ?? m.partId, m.state),
+  toggleAccessory: (api, m) => api.toggleAccessory(m.accessory ?? m.id, m.state),
+  setAccessoryVariant: (api, m) => api.setAccessoryVariant(m.accessory ?? m.id, m.variant ?? m.variantId),
+  listAccessories: (api) => api.listAccessories(),
   listSets: (api) => api.listSets(),
   listParts: (api) => api.listParts(),
   loadCharacter: (api, m) => api.loadCharacter(m.character ?? m.characterId, m.variant ?? m.variantId),

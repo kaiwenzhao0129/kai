@@ -825,22 +825,25 @@ function rememberOutfit(outfits, forced) {
       localStorage.setItem(KEY, JSON.stringify(outfits.getState()));
     } catch {}
   };
+  const listen = () => {
+    for (const type of ["setchange", "partchange", "extrachange"]) outfits.addEventListener(type, save);
+  };
   const setId = forced || saved?.setId;
-  if (setId && setId !== "uniform") {
-    outfits
-      .select(setId, forced ? undefined : saved?.variantId)
-      .then(() => {
-        if (!forced) for (const [id, on] of Object.entries(saved?.parts ?? {})) outfits.togglePart(id, on);
-      })
-      .catch(() => {})
-      .finally(() => {
-        outfits.addEventListener("setchange", save);
-        outfits.addEventListener("partchange", save);
-      });
-  } else {
-    outfits.addEventListener("setchange", save);
-    outfits.addEventListener("partchange", save);
-  }
+  const restoreSet =
+    setId && setId !== "uniform"
+      ? outfits.select(setId, forced ? undefined : saved?.variantId).then(() => {
+          if (!forced) for (const [id, on] of Object.entries(saved?.parts ?? {})) outfits.togglePart(id, on);
+        })
+      : Promise.resolve();
+  restoreSet
+    .catch(() => {})
+    .then(() =>
+      // Accessories too (a hairstyle, earrings), each in its remembered colour.
+      Promise.all(
+        Object.entries(saved?.extras ?? {}).map(([id, variantId]) => outfits.wearExtra(id, variantId).catch(() => {})),
+      ),
+    )
+    .finally(listen);
 }
 
 export async function boot({ container, feed = true, onStatus, onError, hudContainer }) {
