@@ -874,6 +874,15 @@ class Store:
 
         Empty conversations never appear: the `JOIN` requires a turn, and there
         is nothing to distil out of silence.
+
+        **A summary can belong to a conversation without naming it.** Two
+        conversations that say the same thing get the same summary, and `store`
+        collapses the second into the first, which keeps the first one's
+        `source`. The second is recorded only as *evidence* on that summary. Until
+        2026-09-28 this query looked only at `source`, so such a conversation
+        stayed owed forever and was re-read on every pass. With
+        `ORDER BY c.id LIMIT 3` in the daytime consolidation, three self-check
+        probes ("Say the single word: ready.") would have taken every run.
         """
         return [
             Conversation(
@@ -891,12 +900,17 @@ class Store:
                     SELECT 1 FROM memories m
                     WHERE m.kind = ? AND m.source = 'conversation:' || c.id
                 )
+                AND NOT EXISTS (
+                    SELECT 1 FROM memory_evidence e
+                    JOIN memories m ON m.id = e.memory_id
+                    WHERE m.kind = ? AND e.source = 'conversation:' || c.id
+                )
                 GROUP BY c.id
                 HAVING MAX(t.created_at) < ?
                 ORDER BY c.id
                 LIMIT ?
                 """,
-                (Kind.SUMMARY.value, _bound(before), limit),
+                (Kind.SUMMARY.value, Kind.SUMMARY.value, _bound(before), limit),
             )
         ]
 
