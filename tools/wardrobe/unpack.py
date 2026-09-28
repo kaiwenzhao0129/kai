@@ -4,9 +4,9 @@ then print an inventory. A .unitypackage is a tar.gz of <guid>/{asset,pathname}.
 """
 
 import collections
+import contextlib
 import io
 import os
-import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -53,10 +53,10 @@ def handle_zip(data: bytes, dest: Path, report: list[str]) -> None:
                 continue
             name = info.filename
             if not (info.flag_bits & 0x800):
-                try:  # Japanese names in cp932 zips
+                with contextlib.suppress(
+                    UnicodeEncodeError, UnicodeDecodeError
+                ):  # Japanese names in cp932 zips
                     name = name.encode("cp437").decode("cp932")
-                except (UnicodeEncodeError, UnicodeDecodeError):
-                    pass
             blob = z.read(info)
             low = name.lower()
             if low.endswith(".zip"):

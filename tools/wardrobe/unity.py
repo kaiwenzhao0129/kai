@@ -96,7 +96,8 @@ def read_prefab(path: Path) -> Prefab:
             for mod in re.finditer(
                 # Unity wraps long flow mappings, so `type: 3}` may be on its own line.
                 r"- target: \{fileID: (-?\d+), guid: [0-9a-f]{32},\s*type: \d+\}\s*\n"
-                r"\s*propertyPath: ([^\n]+)\n\s*value: ([^\n]*)\n\s*objectReference: \{([^}]*)\}",
+                r"\s*propertyPath: ([^\n]+)\n\s*value: ([^\n]*)\n"
+                r"\s*objectReference: \{([^}]*)\}",
                 body,
             ):
                 target, prop, value, ref = mod.groups()
@@ -124,7 +125,9 @@ def read_prefab(path: Path) -> Prefab:
 
 
 def main_texture(mat_path: Path) -> str | None:
-    """guid of a material's base texture (lilToon/Poiyomi/Standard all use one of these)."""
+    """guid of a material's base texture.
+
+    lilToon, Poiyomi and Standard all use one of these keys."""
     text = mat_path.read_text(encoding="utf-8", errors="replace")
     for key in ("_MainTex", "_BaseMap", "_BaseColorMap"):
         m = re.search(
@@ -149,7 +152,8 @@ def _float(text: str, key: str, default: float) -> float:
 
 def _rgba(text: str, key: str, default):
     m = re.search(
-        rf"- {key}: \{{r: ([\d.eE+-]+), g: ([\d.eE+-]+), b: ([\d.eE+-]+), a: ([\d.eE+-]+)",
+        rf"- {key}: \{{r: ([\d.eE+-]+), g: ([\d.eE+-]+), "
+        r"b: ([\d.eE+-]+), a: ([\d.eE+-]+)",
         text,
     )
     return [float(m.group(i)) for i in (1, 2, 3, 4)] if m else list(default)

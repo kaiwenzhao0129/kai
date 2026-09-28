@@ -8,7 +8,8 @@ spec.json (written by build_sets.py):
       "out_glb": "/abs/out/manukaji2/outfit.glb",
       "tex_dir": "/abs/out/manukaji2/tex",
       "max_tex": 1024,
-      "bake": {"Casual2_A-ffffff": {"texture": "/abs/Casual2_A.png", "tint": [1,1,1]}, ...},
+      "bake": {"Casual2_A-ffffff":
+                {"texture": "/abs/Casual2_A.png", "tint": [1,1,1]}, ...},
       "meshes": {"Casual2_Tops": ["Casual2_A-ffffff"], ...}     # baked key per slot
     }
 
@@ -31,7 +32,8 @@ import sys
 import bpy
 import numpy as np
 
-spec = json.load(open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8"))
+with open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8") as fh:
+    spec = json.load(fh)
 os.makedirs(spec["tex_dir"], exist_ok=True)
 os.makedirs(os.path.dirname(spec["out_glb"]), exist_ok=True)
 MAX = int(spec.get("max_tex", 1024))

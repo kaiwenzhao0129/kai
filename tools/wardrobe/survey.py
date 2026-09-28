@@ -22,7 +22,8 @@ for pattern in sys.argv[1:]:
     for path in sorted(EX.glob(pattern)):
         p = read_prefab(path)
         print(
-            f"== {path.relative_to(EX)}  renderers={len(p.renderers)} overrides={len(p.overrides)}"
+            f"== {path.relative_to(EX)}  "
+            f"renderers={len(p.renderers)} overrides={len(p.overrides)}"
         )
         for r in p.renderers:
             print(

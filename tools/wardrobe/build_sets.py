@@ -431,7 +431,7 @@ def build_override(cfg, pack, meshes_info, bake):
                 bake[key] = entry
             by_role = {
                 role_of(guids[g].stem if g in guids else "", roles).lower(): k
-                for g, (k, _) in zip(mats, infos)
+                for g, (k, _) in zip(mats, infos, strict=False)
             }
             slots = meshes_info[mesh]["slots"] or [None]
             textures[mesh] = [
@@ -441,7 +441,7 @@ def build_override(cfg, pack, meshes_info, bake):
         # mesh that shares it (ANEMONE's pattern covers every "cloth" mesh).
         role_tex = {}
         for mesh, files in textures.items():
-            for s, f in zip(meshes_info[mesh]["slots"] or [None], files):
+            for s, f in zip(meshes_info[mesh]["slots"] or [None], files, strict=False):
                 role_tex.setdefault((s or "").lower(), f)
         for mesh, d in meshes_info.items():
             if mesh not in textures:
@@ -554,7 +554,8 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
     if cfg.get("shade"):
         entry["shade"] = cfg["shade"]
     print(
-        f"{set_id}: {len(variants)} variants, {len(parts)} parts, {len(bake)} textures, "
+        f"{set_id}: {len(variants)} variants, {len(parts)} parts, "
+        f"{len(bake)} textures, "
         f"{json.loads(result[7:])['size'] // 1024} KB"
         + (f"  NOTE {notes}" if notes else "")
     )

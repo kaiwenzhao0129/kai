@@ -2,6 +2,7 @@
 guid_map.json per pack ({guid: unity path}), so prefabs and materials - which
 refer to everything by GUID and fileID - can be resolved without Unity."""
 
+import contextlib
 import io
 import json
 import tarfile
@@ -46,10 +47,8 @@ def walk(data, dest, gmap):
                 continue
             name = info.filename
             if not (info.flag_bits & 0x800):
-                try:
+                with contextlib.suppress(UnicodeEncodeError, UnicodeDecodeError):
                     name = name.encode("cp437").decode("cp932")
-                except (UnicodeEncodeError, UnicodeDecodeError):
-                    pass
             low = name.lower()
             if low.endswith(".zip"):
                 walk(z.read(info), dest / Path(safe(name)).stem, gmap)

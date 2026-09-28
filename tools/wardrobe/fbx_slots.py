@@ -42,4 +42,5 @@ for path in args[1:]:
             "shapes": [k.name for k in keys],
         }
     out[path] = info
-json.dump(out, open(args[0], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+with open(args[0], "w", encoding="utf-8") as fh:
+    json.dump(out, fh, ensure_ascii=False, indent=1)
