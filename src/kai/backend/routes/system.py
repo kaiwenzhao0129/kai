@@ -9,7 +9,7 @@ backend, because its job is to report whether the thing actually works.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast, get_args
 
 from fastapi import APIRouter, Request
 
@@ -27,8 +27,15 @@ from kai.backend.deps import (
     ToolsDep,
     VoiceDep,
 )
-from kai.backend.schemas import HealthResponse, ModuleStatus, StatusResponse
+from kai.backend.schemas import (
+    HealthResponse,
+    ModuleStatus,
+    StatusResponse,
+    VoiceEngine,
+    VoiceHealth,
+)
 from kai.logging import get_logger
+from kai.speech.voice import Voice
 
 log = get_logger(__name__)
 
@@ -158,5 +165,19 @@ def status(
         speech_available=speech.available(),
         voice_backend=voice.backend,
         voice_available=voice.available(),
+        voice_health=_voice_health(voice),
         modules=modules,
+    )
+
+
+def _voice_health(voice: Voice) -> VoiceHealth | None:
+    state = voice.health()
+    if state.engine not in get_args(VoiceEngine):
+        return None
+    return VoiceHealth(
+        engine=cast(VoiceEngine, state.engine),
+        degraded=state.degraded,
+        reason=state.reason,
+        realtime_factor=state.realtime_factor,
+        since=state.since,
     )

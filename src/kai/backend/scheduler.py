@@ -301,6 +301,8 @@ def build_context(app_state: Any) -> Context:
             "runs",
             "outbound",
             "config",
+            # For `voice-keeps-up`, which speaks a line to time it.
+            "voice",
             # Module 24's door, so an action that needs a model asks through it
             # rather than reaching for `brain.ask` - which `self_advice` does,
             # and which `test_no_new_unrouted_caller_appears` would otherwise

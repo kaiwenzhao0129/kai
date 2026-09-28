@@ -67,6 +67,10 @@ def say(voice: VoiceDep, body: SayRequest) -> Response:
     audio = voice.say(body.text)
     # no-store: the same sentence said twice is rare, and a cached reply is the
     # last thing a conversation's audio should be.
-    return Response(
-        content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"}
-    )
+    headers = {"Cache-Control": "no-store", "X-Kai-Voice": voice.speaking}
+    # Once per fallback, to whichever sentence asks first: the page says it
+    # before that sentence, so the change of voice is explained as it happens.
+    notice = voice.take_notice()
+    if notice:
+        headers["X-Kai-Voice-Notice"] = notice
+    return Response(content=audio, media_type="audio/wav", headers=headers)

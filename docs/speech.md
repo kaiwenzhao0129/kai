@@ -186,6 +186,67 @@ into loops ("How can I assist you today? How can I as…"). So the page holds a
 line of one to three words and says it with the next one. Letting api.py
 guess the language (`auto`) was also worse: 21/28 against 23/28.
 
+### Her first word, and knowing when the voice is not hers (2026-09-28)
+
+**The first chunk of a reply breaks at a clause.** Her first word waits for the
+whole first chunk to be made. SoVITS makes ~0.7 s of work per second of speech,
+so an opening sentence of fifteen words kept her silent for about 3 s. For the
+**first chunk only**, the page's splitter breaks at `,` `;` `—` (or 、，；),
+once four words come before it. A comma needs a space after it, so `1,250`
+never splits. Nothing breaks inside a `code span`. A held one- to three-word
+line counts towards the four words. After the first chunk it goes back to
+sentences, because clause-sized pieces all the way through would make her
+phrasing choppy for no gain. The cases are in `tests/test_home_splitter.py`,
+run in Node, both whole and streamed a character at a time.
+
+**Which voice is speaking is visible.**
+- **`/status` → `voice_health`:** `engine` (`sovits`/`piper`/`unavailable`),
+  `degraded`, `reason`, `since`, and `realtime_factor` from the last check.
+  A stopped container counts as degraded before any sentence has failed on it.
+- **`/speech/say`:** every response carries `X-Kai-Voice: <engine>`.
+- **The `voice-keeps-up` self-check:** runs with the others every half hour
+  and says a fixed line through the same path as a reply. It fails when Piper
+  is speaking in SoVITS's place, or when the voice runs below 1.0x realtime.
+
+**A fallback is announced once.** When SoVITS starts failing, the next
+`/speech/say` response carries `X-Kai-Voice-Notice`. The page says the notice
+first, then the sentence that sounds different.
+- **Handed out once, ever:** whoever asks first gets it. It isn't repeated on
+  later sentences, turns, or other open pages.
+- **The self-check doesn't claim it:** one found by the check at 3 a.m. is said
+  to the next person who hears her.
+- **A quiet recovery cancels it:** a recovery before anyone heard the voice
+  change cancels the notice.
+
+**Fallback and recovery are events** (`voice.degraded`, `voice.recovered`,
+producer `kai-voice`). They can wake a task. Like any producer, `kai-voice`
+must be in `KAI_EVENT_PRODUCERS`. Without it, the event is refused with a log
+line and the voice carries on.
+
+### The 3080, re-measured (2026-09-28)
+
+`deploy/gpu-bench.sh` measures the chat model's speed and placement, VRAM and
+the voice. `--reload` adds the case that decides whether anything else may live
+on the card: the chat model loading *after* it, as on a reboot.
+
+| | chat | voice |
+|---|---|---|
+| **as deployed**: SoVITS on the CPU | **74.5 tok/s**, 100% GPU | 1.5× |
+| SoVITS on the 3080, `qwen3:14b` already resident | 74.5 tok/s | **7.2×** |
+| …then the embedder loads | **`qwen3:14b` evicted** | — |
+| …embedder pinned to the CPU, then `qwen3:14b` reloads | **26.7 tok/s**, 9.0 of 10.4 GB on GPU | 7.3× |
+
+The flash-attention and q8_0 KV-cache settings the plan proposed were
+already live (`deploy/ollama.yml`), so there was no second saving to find. The
+voice fits on the card only while the chat model is already loaded. After any
+reload it doesn't, and chat silently runs at a third of its speed. That rules
+it out. CPU-pinned embeddings are cheap, though (44 ms warm), if that ever
+matters.
+
+Note that `brain-answers-quickly` would **not** catch that state: its floor is
+10 tok/s, so a model split onto the CPU at 26.7 tok/s passes it. The bench
+flags any split placement.
+
 ### What the page does with it
 
 The home page (`/`) splits the streaming reply into sentences and asks for each

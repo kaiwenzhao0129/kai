@@ -56,6 +56,7 @@ from kai.backend.scheduler import (
 from kai.brain import Brain
 from kai.config import Config, load_config
 from kai.diary import Diary
+from kai.errors import KaiError
 from kai.events import Events
 from kai.governance import Governor
 from kai.knowledge import Knowledge
@@ -71,6 +72,8 @@ from kai.planner import Planner
 from kai.router import Router, TaskKind
 from kai.skills import Skills
 from kai.speech import Speech
+from kai.speech.models import VoiceState
+from kai.speech.voice import EVENT_PRODUCER as VOICE_EVENT_PRODUCER
 from kai.speech.voice import Voice
 from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
@@ -481,6 +484,28 @@ def create_app(
             app.state.scheduler.start()
         else:
             log.info("scheduled tasks are disabled; nothing will run on its own")
+
+        # Her voice falling back to Piper, and coming back, are events: recorded
+        # like anything else Kai is told, and able to wake a task that listens
+        # for `voice.degraded`. Refused unless KAI_EVENT_PRODUCERS names
+        # `kai-voice`, like any producer - which costs a log line, not a turn.
+        def _voice_changed(state: VoiceState) -> None:
+            body = (
+                f"Kai's voice fell back to {state.engine}: {state.reason}"
+                if state.degraded
+                else f"Kai's voice is back on {state.engine}."
+            )
+            try:
+                app.state.events.receive(
+                    producer=VOICE_EVENT_PRODUCER,
+                    kind="voice.degraded" if state.degraded else "voice.recovered",
+                    body=body,
+                    fire=app.state.scheduler.fire,
+                )
+            except KaiError as exc:
+                log.info("voice change not recorded as an event: %s", exc)
+
+        app.state.voice.observe(_voice_changed)
         # Wire Kai's own health checks to its own scheduler. Both have
         # existed since Modules 17 and 20 and were never introduced,
         # which is how the model server stayed down for a day.

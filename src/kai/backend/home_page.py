@@ -687,13 +687,37 @@ const voice = (() => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     })
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then((b) => (b && gen === generation ? ctx.decodeAudioData(b) : null))
+      .then(async (r) => {
+        if (!r.ok) return null;
+        // Her voice just fell back (the server hands this out once, ever):
+        // say why before the sentence that sounds different.
+        const notice = r.headers.get("X-Kai-Voice-Notice");
+        const bytes = await r.arrayBuffer();
+        return { bytes, notice: notice ? fetchVoice(notice) : null };
+      })
+      .then(async (got) => {
+        if (!got || gen !== generation) return null;
+        return { main: await ctx.decodeAudioData(got.bytes), notice: got.notice };
+      })
       .catch(() => null);
     chain = chain.then(async () => {
-      const buffer = await audio;
-      if (buffer && gen === generation) await play(buffer);
+      const got = await audio;
+      if (!got || gen !== generation) return;
+      const notice = got.notice ? await got.notice : null;
+      if (notice && gen === generation) await play(notice);
+      if (gen === generation) await play(got.main);
     });
+  }
+
+  function fetchVoice(text) {
+    return fetch("/speech/say", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    })
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((b) => (b ? ctx.decodeAudioData(b) : null))
+      .catch(() => null);
   }
 
   function play(buffer) {
@@ -765,34 +789,65 @@ function sentences(emit) {
   // Full-width 。！？ end a Japanese or Chinese sentence with no space after
   // them, so they split at once - before this, a Japanese reply was one
   // "sentence" she could only start saying after the last token arrived.
-  const WIDE = "\\u3002\\uff01\\uff1f";
-  const ENDS = ".!?\\u2026";
-  const CLOSERS = ENDS + WIDE + "\\"')]\\u201d\\u2019\\u300d\\u300f";
-  let pending = "";
+  const WIDE = "。！？";
+  const ENDS = ".!?…";
+  const CLOSERS = ENDS + WIDE + "\\"')]”’」』";
+  // Where the *first* chunk of a reply may end early: at a clause, not only a
+  // sentence. Her first word waits for the whole first chunk to be made (~0.7 s
+  // per second of speech, on the CPU), so a reply that opened with a long
+  // sentence kept her silent while the model was already writing the next one.
+  // After the first chunk, sentences again: clause-sized pieces all the way
+  // through would make her phrasing choppy for no gain.
+  const CLAUSE = ",;—";
+  const WIDE_CLAUSE = "、，；";
+  let pending = "", first = true;
   // A line of one to three words ("Hello!", "Sure.") waits and is said with
   // the next one. The cloned voice garbled most of its failures on lines that
   // short - "Hello again!" came back as "Haraoge!" - and a longer line gives
   // it the context to get them right, for one less round trip.
   let held = "";
-  const words = (s) => s.split(/\\s+/).length;
-  const isShort = (s) => /[\\u3040-\\u30ff\\u3400-\\u9fff]/u.test(s)
-    ? s.length < 6 : words(s) < 4;
+  const words = (s) => s.split(/\\s+/).filter(Boolean).length;
+  const cjkText = (s) => /[぀-ヿ㐀-鿿]/u.test(s);
+  const isShort = (s) => cjkText(s) ? s.length < 6 : words(s) < 4;
   const take = (n, last) => {
     let s = pending.slice(0, n).trim();
     pending = pending.slice(n);
-    const cjk = /^[\\u3000-\\u9fff\\uff00-\\uffef]/u.test(s);
+    const cjk = /^[　-鿿＀-￯]/u.test(s);
     if (held && s) s = held + (cjk ? "" : " ") + s;
     else if (held) s = held;
     held = "";
     if (!s) return;
     if (!last && isShort(s)) { held = s; return; }
+    first = false;
     emit(s);
+  };
+  // Inside an open `code span` nothing breaks early: "f(a, b)" is one thing.
+  const inCode = (i) => (pending.slice(0, i).match(/`/g) || []).length % 2 === 1;
+  // 0: not a break. -1: cannot tell yet - "1," may still become "1,000".
+  // Otherwise where the first chunk ends. A comma or semicolon counts only
+  // with a space after it, so numbers and "a,b" never split; a dash needs
+  // none. At least four words must come before it, counting a held short line.
+  const clause = (i) => {
+    if (!first || inCode(i)) return 0;
+    const c = pending[i];
+    const lead = (held ? held + " " : "") + pending.slice(0, i);
+    if (WIDE_CLAUSE.includes(c)) {
+      return cjkText(lead) && lead.length >= 8 ? i + 1 : 0;
+    }
+    if (!CLAUSE.includes(c)) return 0;
+    if (words(lead) < 4) return 0;
+    if (c === "—") return i + 1;
+    if (i + 1 >= pending.length) return -1;
+    return " \\t".includes(pending[i + 1]) ? i + 1 : 0;
   };
   return {
     push(text) {
       pending += text;
       for (let i = 0; i < pending.length; i++) {
         if (pending[i] === "\\n") { take(i + 1); i = -1; continue; }
+        const cut = clause(i);
+        if (cut < 0) break;
+        if (cut > 0) { take(cut); i = -1; continue; }
         if (WIDE.includes(pending[i])) {
           let j = i + 1;
           while (j < pending.length && CLOSERS.includes(pending[j])) j++;
