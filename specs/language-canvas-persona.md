@@ -360,9 +360,40 @@ page draws it in the same three.js scene as the avatar.
     0.7-3 s per turn.
   - "What is the capital of France?" picked none.
 
+## 7. Built: persona-scoped preferences, Track C (2026-09-28)
+
+§3's rule stands: **memories are shared, because they are about the user.** This
+adds the one exception §3 named, a persona's own arrangement with the user.
+
+- **`memories.persona_id`**, NULL meaning shared. Every memory that already
+  existed is NULL, so the migration is one `ALTER` and no backfill.
+- **Only preferences can be scoped.** A fact, decision or project is about the
+  user and stays shared whatever the caller asks.
+- **Recall is scoped by who is speaking.** The chat route passes the active
+  persona, and the context builder shows the shared memories plus that
+  persona's own.
+  - Kai herself sees the shared ones only, so a nickname Rin was given never
+    turns up in Kai's mouth.
+  - Keyword search filters in SQL. The vector scan has no WHERE clause, so it
+    drops another persona's memories before they take a place in the ranking.
+  - Readers with no scope (the API, the diary, the checks) see everything.
+- **Distilling a persona's conversation**:
+  - **Attribution.** The character's lines are labelled `assistant (Rin)`, and
+    the prompt says that what Rin said is Rin's, never the user's: "Rin teased
+    the user" must not become "the user likes being teased".
+  - **Scope.** For a preference the model adds `"only_with": true` when it is
+    about how that character treats the user (a name only she uses, a game
+    between them). Anything else stays shared.
+  - Kai's own conversations are distilled exactly as before.
+- **Two personas means shared.** The same preference reached under a second
+  persona, or with none, is widened to shared, whether by an identical string
+  or a near-duplicate vector. Said to two characters, it is about the user.
+- **Still gated.** A distilled preference is stored unconfirmed as before, so a
+  scoped one acts only after `POST /memory/{id}/confirm`, like any other.
+- **API.** `persona_id` is on every memory record, and `POST /memory/store`
+  accepts one.
+
 ### Still open, from §1-3
-- **Persona-scoped preferences** (`memories.persona_id`) are not built, because
-  nothing needs them yet.
 - **Canvas:** images, a model from a library, and Kai *speaking* when a timer
   rings are not built. The board can only show what Kai can write or draw from
   primitives.

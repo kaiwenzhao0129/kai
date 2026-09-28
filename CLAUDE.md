@@ -343,6 +343,13 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Persona-scoped preferences, Track C (2026-09-28, spec §7): done.**
+  - `memories.persona_id`, NULL = shared. Only preferences can be scoped.
+  - Recall shows shared memories plus the speaking persona's own; Kai herself
+    sees shared only.
+  - Distilling labels the character's lines and lets the model mark
+    `only_with` preferences.
+  - A preference reached under two personas is widened to shared.
 - **Wardrobe batch 2 (2026-09-28).** 35 new Booth packs unpacked on Venus
   (`unpack.py`/`metas.py` now skip packs already done).
   - Built 10 outfit sets (Punk corset, Alluring, Itazura Devil, SWAN,

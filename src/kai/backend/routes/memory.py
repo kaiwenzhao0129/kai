@@ -44,6 +44,7 @@ def _to_schema(record: Record) -> MemoryRecord:
         updated_at=record.updated_at.isoformat(),
         confirmed_at=(record.confirmed_at.isoformat() if record.confirmed_at else None),
         evidence=record.evidence,
+        persona_id=record.persona_id,
     )
 
 
@@ -57,6 +58,7 @@ def store(request: StoreMemoryRequest, memory: MemoryDep) -> MemoryRecord:
             subject=request.subject,
             importance=request.importance,
             source="api",
+            persona_id=request.persona_id,
         )
     )
 

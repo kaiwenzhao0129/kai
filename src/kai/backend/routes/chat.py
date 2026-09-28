@@ -94,6 +94,7 @@ def _assemble(
     events=None,
     mood=None,
     recorder=None,
+    persona_id: str | None = None,
 ) -> _Assembled:
     """Gather what goes in front of the model, without needing a model.
 
@@ -139,6 +140,8 @@ def _assemble(
         # something is actually failing.
         mood=mood,
         recorder=recorder,
+        # Shared memories plus the speaking persona's own preferences.
+        persona_id=persona_id,
     )
     # Deliberately not folded into the system prompt: recall varies per
     # question, and anything that varies must sit behind everything stable or
@@ -364,6 +367,7 @@ def _answer(
         events,
         mood,
         recorder,
+        persona_service.attributed if persona_service is not None else None,
     )
     recalled = assembled.recalled
     if observed is not None:
@@ -738,6 +742,7 @@ def _stream_events(
             events,
             mood,
             recorder,
+            persona_service.attributed if persona_service is not None else None,
         )
 
         question = Question(
