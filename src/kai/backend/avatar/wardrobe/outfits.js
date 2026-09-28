@@ -1,0 +1,411 @@
+// Module 35 · Companion — outfit sets: whole costumes worn over one body.
+//
+// A *set* is a costume (Manukaji 2, Dark Alice, Detective Diary, …): one GLB of
+// skinned meshes converted from a Booth pack (tools/wardrobe, run on Venus),
+// bound at runtime onto the loaded VRM's skeleton by bone name. So a costume
+// costs its own few MB, not another 165 MB body, and switching is a GLB load,
+// not a model reload.
+//
+// Inside a set:
+//   variants — colourways (a texture swap), picked one at a time
+//   parts    — the pieces (top, skirt, hat, …), each toggled on/off; parts that
+//              share a `group` are alternatives (e.g. two cuts of the same top)
+//
+// The built-in set is the VRM's own uniform; its parts are catalog layers. Any
+// other set hides those and puts its GLB on instead. Hair, ears and tail are
+// not part of any set: they stay under "Hair & extras" whatever she wears.
+//
+// Events: setchange {setId, variantId}, partchange {partId, on}, error {error}
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { deepDispose } from './dispose.js';
+
+const BUILTIN = 'uniform';
+
+/** A node name as GLTFLoader stores it, so index.json can use the FBX's own. */
+const norm = (name) => THREE.PropertyBinding.sanitizeNodeName(String(name ?? ''));
+
+export class OutfitSets extends EventTarget {
+  /**
+   * @param {import('./wardrobe.js').Wardrobe} wardrobe
+   * @param {object} o
+   * @param {string} o.indexUrl         sets/index.json, written by the converter
+   * @param {object} o.builtin          {label, parts: [layerId…]} the VRM's own outfit
+   * @param {string[]} [o.bodyMesh]     mesh(es) carrying the Shrink_* shape keys
+   */
+  constructor(wardrobe, { indexUrl, builtin, bodyMesh = ['Manuka_body'] }) {
+    super();
+    this.wardrobe = wardrobe;
+    this.indexUrl = indexUrl;
+    this.builtin = builtin;
+    this.bodyMesh = bodyMesh;
+    this.sets = { [BUILTIN]: { label: builtin.label, builtin: true, parts: {}, variants: {} } };
+    this.setId = BUILTIN;
+    this.variantId = null;
+    this.partOn = {};
+    this._worn = null;           // {objects:[], extraBones:[], textures:Map}
+    this._token = 0;
+    this._loader = new GLTFLoader();
+    this._tex = new THREE.TextureLoader();
+    this.ready = this._loadIndex();
+
+    // A new body (character swap, context restore) needs the costume re-bound.
+    wardrobe.addEventListener('vrmchange', () => {
+      this._worn = null; // the old body's disposal took the meshes with it
+      if (this.setId !== BUILTIN) this.select(this.setId, this.variantId).catch(() => {});
+    });
+  }
+
+  // ─── Public API ────────────────────────────────────────────────────────────
+
+  listSets() {
+    return Object.entries(this.sets).map(([id, s]) => ({
+      id, label: s.label ?? id,
+      variants: Object.entries(s.variants ?? {}).map(([vid, v]) => ({ id: vid, label: v.label ?? vid })),
+    }));
+  }
+
+  /** The current set's toggleable pieces. For the built-in set, its catalog layers. */
+  listParts() {
+    if (this.setId === BUILTIN) {
+      const defs = this.wardrobe.layerDefs;
+      return this.builtin.parts.filter((id) => defs[id]).map((id) => ({
+        id, label: defs[id].label ?? id, group: defs[id].group ?? null, on: !!this.wardrobe._layerOn[id],
+      }));
+    }
+    const set = this.sets[this.setId];
+    return Object.entries(set.parts ?? {}).map(([id, p]) => ({
+      id, label: p.label ?? id, group: p.group ?? null, on: !!this.partOn[id],
+    }));
+  }
+
+  getState() {
+    return { setId: this.setId, variantId: this.variantId, parts: { ...this.partOn } };
+  }
+
+  async select(setId, variantId) {
+    await this.ready;
+    const set = this.sets[setId];
+    if (!set) throw new Error(`Unknown outfit set "${setId}"`);
+    const vrm = this.wardrobe.vrm;
+    if (!vrm) throw new Error('no body loaded');
+    const token = ++this._token;
+
+    if (setId === BUILTIN) {
+      this._takeOff();
+      this._showBuiltin(true);
+      this._shrink(null);
+      this.setId = BUILTIN; this.variantId = null; this.partOn = {};
+      this._emit('setchange', this.getState());
+      return this.getState();
+    }
+
+    variantId = variantId && set.variants?.[variantId] ? variantId
+      : (setId === this.setId && this.variantId) || set.defaultVariant || Object.keys(set.variants ?? {})[0] || null;
+
+    if (setId !== this.setId || !this._worn) {
+      const gltf = await this._loader.loadAsync(this._setUrl(set, set.file));
+      if (token !== this._token || this.wardrobe.vrm !== vrm) { deepDispose(gltf.scene); return null; }
+      this._takeOff();
+      this._worn = bindOutfit(gltf.scene, vrm, this.wardrobe._rest, costumeMaterial(vrm));
+      this._showBuiltin(false);
+      this._shrink(set.shrink);
+      this.setId = setId;
+      this.partOn = {};
+      for (const [id, p] of Object.entries(set.parts ?? {})) this.partOn[id] = p.default !== false;
+      this._enforceGroups();
+    }
+    await this._applyVariant(set, variantId, token);
+    if (token !== this._token) return null;
+    this.variantId = variantId;
+    this._applyParts();
+    this._emit('setchange', this.getState());
+    return this.getState();
+  }
+
+  setVariant(variantId) { return this.select(this.setId, variantId); }
+
+  /** Toggle a piece of the current set; `on` omitted = flip. */
+  togglePart(partId, on) {
+    if (this.setId === BUILTIN) return this.wardrobe.toggleLayer(partId, on);
+    const part = this.sets[this.setId]?.parts?.[partId];
+    if (!part) return false;
+    const next = on === undefined ? !this.partOn[partId] : !!on;
+    this.partOn[partId] = next;
+    if (next && part.group) {
+      for (const [id, p] of Object.entries(this.sets[this.setId].parts)) {
+        if (id !== partId && p.group === part.group) this.partOn[id] = false;
+      }
+    }
+    this._applyParts();
+    this._emit('partchange', { partId, on: next });
+    return next;
+  }
+
+  // ─── Internals ─────────────────────────────────────────────────────────────
+
+  async _loadIndex() {
+    try {
+      const res = await fetch(this.indexUrl, { cache: 'no-cache' });
+      if (!res.ok) return; // no converted sets yet: only the built-in outfit
+      const index = await res.json();
+      this._base = new URL('.', new URL(this.indexUrl, location.href)).href;
+      for (const [id, s] of Object.entries(index.sets ?? {})) this.sets[id] = { ...s, _dir: `${this._base}${id}/` };
+      this._emit('catalogchange', {});
+    } catch (error) {
+      this._emit('error', { error });
+    }
+  }
+
+  /** A set's file URL. `?v=` follows the build, because model files are
+   * served with a week's max-age and a rebuilt set keeps its file names. */
+  _setUrl(set, file) {
+    const url = new URL(file, set._dir);
+    if (set.version) url.searchParams.set('v', set.version);
+    return url.href;
+  }
+
+  _showBuiltin(show) {
+    for (const id of this.builtin.parts) {
+      if (this.wardrobe.layerDefs[id]) this.wardrobe.toggleLayer(id, show);
+    }
+  }
+
+  /** Pull the body in under the costume so skin does not poke through cloth. */
+  _shrink(keys) {
+    const vrm = this.wardrobe.vrm;
+    if (!vrm) return;
+    vrm.scene.traverse((m) => {
+      if (!m.morphTargetDictionary || !this.bodyMesh.some((n) => (m.name + (m.parent?.name ?? '')).includes(n))) return;
+      for (const [key, i] of Object.entries(m.morphTargetDictionary)) {
+        if (!key.startsWith('Shrink_')) continue;
+        if (key === 'Shrink_stocking (default)') continue; // the model's own default, left alone
+        m.morphTargetInfluences[i] = keys?.[key] ?? 0;
+      }
+    });
+  }
+
+  async _applyVariant(set, variantId, token) {
+    const variant = set.variants?.[variantId];
+    if (!variant || !this._worn) return;
+    // `textures`: {meshName|"*": file | [file per material slot]}. glTF UVs
+    // want flipY=false. Mesh names are compared sanitised, as GLTFLoader
+    // stores them ("head ribbon" arrives as "head_ribbon").
+    const wanted = {};
+    for (const [k, v] of Object.entries(variant.textures ?? {})) wanted[norm(k)] = v;
+    const cache = this._worn.textures;
+    const load = async (file) => {
+      const url = this._setUrl(set, file);
+      let tex = cache.get(url);
+      if (!tex) {
+        tex = await this._tex.loadAsync(url);
+        tex.flipY = false;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        cache.set(url, tex);
+      }
+      return tex;
+    };
+    for (const obj of this._worn.meshes) {
+      const entry = wanted[norm(obj.name)] ?? wanted['*'];
+      if (!entry) continue;
+      const files = [entry].flat();
+      const prims = [];
+      obj.traverse((m) => { if (m.isMesh) prims.push(m); });
+      for (const m of prims) {
+        const file = files[Math.min(m.userData.slot ?? 0, files.length - 1)];
+        const tex = await load(file);
+        if (token !== this._token) return;
+        for (const mat of [m.material].flat()) {
+          if ('map' in mat) mat.map = tex;
+          if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = tex;
+          mat.needsUpdate = true;
+        }
+      }
+    }
+    // A variant may also fix which cut of a part is worn (e.g. the fuller top).
+    for (const [id, on] of Object.entries(variant.parts ?? {})) this.partOn[id] = on;
+    this._enforceGroups();
+  }
+
+  _applyParts() {
+    const set = this.sets[this.setId];
+    if (!set || !this._worn) return;
+    const shown = new Set();
+    for (const [id, p] of Object.entries(set.parts ?? {})) {
+      if (this.partOn[id]) (p.meshes ?? []).forEach((n) => shown.add(norm(n)));
+    }
+    const listed = new Set(Object.values(set.parts ?? {}).flatMap((p) => p.meshes ?? []).map(norm));
+    for (const obj of this._worn.meshes) {
+      const n = norm(obj.name);
+      obj.visible = !listed.has(n) || shown.has(n);
+    }
+  }
+
+  _enforceGroups() {
+    const seen = new Set();
+    for (const [id, p] of Object.entries(this.sets[this.setId]?.parts ?? {})) {
+      if (!p.group || !this.partOn[id]) continue;
+      if (seen.has(p.group)) this.partOn[id] = false; else seen.add(p.group);
+    }
+  }
+
+  _takeOff() {
+    const worn = this._worn;
+    this._worn = null;
+    if (!worn) return;
+    for (const obj of worn.meshes) { obj.removeFromParent(); deepDispose(obj); }
+    for (const bone of worn.extraBones) bone.removeFromParent();
+    for (const tex of worn.textures.values()) tex.dispose();
+  }
+
+  _emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+}
+
+// ─── binding a costume onto the body ─────────────────────────────────────────
+
+/**
+ * Re-skin every SkinnedMesh in `outfit` onto `vrm`'s skeleton.
+ *
+ * Bones are matched by name - every Manuka pack uses the base rig's names.
+ * Orientation conventions are NOT assumed to match (Blender re-derives bone
+ * rolls on import), so the outfit's own inverse-bind matrices are discarded:
+ * each bone's inverse is rebuilt from the *body's* rest pose, which makes a
+ * body bone's movement move the cloth by exactly the same world delta.
+ * Placement comes from fitting the outfit's hips/head/legs onto the body's,
+ * which absorbs units, axis flips and VRM0's 180° turn in one matrix.
+ *
+ * Bones the body lacks (skirt, ribbons, hats) come along, hung under their
+ * nearest matched ancestor, and move rigidly with it.
+ */
+export function bindOutfit(outfit, vrm, rest, material) {
+  outfit.updateMatrixWorld(true);
+  const body = vrm.scene;
+  body.updateMatrixWorld(true);
+
+  const bodyBones = new Map();
+  body.traverse((o) => { if (o.isBone && !bodyBones.has(o.name)) bodyBones.set(o.name, o); });
+  const restWorld = (bone) => restWorldOf(bone, body, rest);
+
+  const align = fitAlignment(outfit, bodyBones, restWorld);
+  const extraRest = new Map();   // adopted bone -> its rest world matrix
+  const adopted = new Map();     // outfit bone -> bone now in the body
+  const extraBones = [];
+
+  const worldRest = (bone) => extraRest.get(bone) ?? restWorld(bone);
+
+  const adopt = (bone) => {
+    if (adopted.has(bone)) return adopted.get(bone);
+    const match = bodyBones.get(bone.name);
+    if (match) { adopted.set(bone, match); return match; }
+    // Not on the body: bring it, under the nearest ancestor that resolves.
+    const parent = bone.parent?.isBone ? adopt(bone.parent) : bodyBones.get('Hips') ?? body;
+    const w = align.clone().multiply(bone.matrixWorld);            // its rest world, body frame
+    const local = new THREE.Matrix4().copy(worldRest(parent)).invert().multiply(w);
+    bone.removeFromParent();
+    local.decompose(bone.position, bone.quaternion, bone.scale);
+    parent.add(bone);
+    extraRest.set(bone, w);
+    extraBones.push(bone);
+    adopted.set(bone, bone);
+    return bone;
+  };
+
+  const meshes = [];
+  const skinned = [];
+  outfit.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
+  for (const mesh of skinned) {
+    const bones = mesh.skeleton.bones.map(adopt);
+    const inverses = bones.map((b) => worldRest(b).clone().invert());
+    const bindMatrix = align.clone().multiply(mesh.matrixWorld);
+    // The node GLTFLoader names after the Blender object may be a Group of
+    // primitives; keep that node so parts toggle as one.
+    const node = mesh.parent && !mesh.parent.isBone && mesh.parent !== outfit
+      && mesh.parent.children.every((c) => c.isMesh) ? mesh.parent : mesh;
+    if (!meshes.includes(node)) meshes.push(node);
+    // Attached mode (the default) cancels the mesh's own world transform, so a
+    // vertex lands at  boneWorld · inverse(boneRestWorld) · bindMatrix · v  -
+    // exactly its fitted rest position until a bone moves, wherever the node sits.
+    mesh.bind(new THREE.Skeleton(bones, inverses), bindMatrix);
+    mesh.frustumCulled = false;
+    // The converter names materials "<mesh>#<slot>": remember the slot, so a
+    // colourway can give each slot of a multi-material mesh its own texture.
+    const srcName = [mesh.material].flat()[0]?.name ?? '';
+    const slot = Number(srcName.split('#').pop());
+    mesh.userData.slot = Number.isFinite(slot) ? slot : 0;
+    if (material) {
+      const src = [mesh.material].flat()[0];
+      const mat = material.clone();
+      if (src?.map) { mat.map = src.map; if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = src.map; }
+      mat.side = THREE.DoubleSide;
+      mat.transparent = false;
+      mat.alphaTest = 0.5;
+      mat.needsUpdate = true;
+      mesh.material = mat;
+      src?.dispose(); // its texture lives on in `mat`
+    }
+  }
+  // Bind matrices were computed from the outfit's world, so only now move the
+  // nodes into the body (where they are disposed with it).
+  for (const node of meshes) { node.removeFromParent(); body.add(node); }
+  deepDispose(outfit); // what is left: the outfit's own (now empty) armature
+  return { meshes, extraBones, textures: new Map() };
+}
+
+/** A bone's rest-pose world matrix, from the local matrices the wardrobe
+ * captured before the idle pose moved anything. */
+function restWorldOf(bone, root, rest) {
+  const chain = [];
+  for (let o = bone; o && o !== root; o = o.parent) chain.push(o);
+  const m = new THREE.Matrix4().copy(root.matrixWorld);
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const local = rest?.get(chain[i]) ?? chain[i].matrix;
+    m.multiply(local);
+  }
+  return m;
+}
+
+/** Similarity transform taking the outfit's rest skeleton onto the body's. */
+function fitAlignment(outfit, bodyBones, restWorld) {
+  const outBones = new Map();
+  outfit.traverse((o) => { if (o.isBone && !outBones.has(o.name)) outBones.set(o.name, o); });
+  const pick = (names) => names.find((n) => outBones.has(n) && bodyBones.has(n));
+  const hips = pick(['Hips', 'hips', 'J_Bip_C_Hips']);
+  const head = pick(['Head', 'head', 'J_Bip_C_Head', 'Neck', 'Chest']);
+  const legL = pick(['UpperLeg_L', 'Upper_Leg_L', 'LeftUpperLeg', 'J_Bip_L_UpperLeg', 'Leg_L']);
+  const legR = pick(['UpperLeg_R', 'Upper_Leg_R', 'RightUpperLeg', 'J_Bip_R_UpperLeg', 'Leg_R']);
+  if (!hips || !head) return new THREE.Matrix4(); // nothing to fit against; trust the file
+  const P = (m) => new THREE.Vector3().setFromMatrixPosition(m);
+  const og = (n) => P(outBones.get(n).matrixWorld);
+  const bv = (n) => P(restWorld(bodyBones.get(n)));
+
+  const frame = (h, up, l, r) => {
+    const y = up.clone().sub(h).normalize();
+    const x = l && r ? l.clone().sub(r) : new THREE.Vector3(1, 0, 0);
+    x.addScaledVector(y, -x.dot(y)).normalize();
+    const z = new THREE.Vector3().crossVectors(x, y);
+    return new THREE.Matrix4().makeBasis(x, y, z);
+  };
+  const Fo = frame(og(hips), og(head), legL && og(legL), legR && og(legR));
+  const Fb = frame(bv(hips), bv(head), legL && bv(legL), legR && bv(legR));
+  const scale = bv(head).distanceTo(bv(hips)) / og(head).distanceTo(og(hips));
+  const R = Fb.clone().multiply(Fo.clone().transpose());
+
+  return new THREE.Matrix4()
+    .makeTranslation(bv(hips))
+    .multiply(R)
+    .multiply(new THREE.Matrix4().makeScale(scale, scale, scale))
+    .multiply(new THREE.Matrix4().makeTranslation(og(hips).negate()));
+}
+
+/** Her own costume material, so a set shades like the uniform she shipped in. */
+function costumeMaterial(vrm) {
+  let found = null;
+  vrm.scene.traverse((m) => {
+    if (found || !m.isMesh) return;
+    for (const mat of [m.material].flat()) {
+      if (/costume/i.test(mat?.name ?? '') && !/outline/i.test(mat.name)) { found = mat; return; }
+    }
+  });
+  return found;
+}

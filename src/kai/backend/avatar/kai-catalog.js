@@ -4,9 +4,12 @@
 // Only list files that exist — a variant whose .vrm is missing shows an error in
 // the HUD and Kai stays in her current outfit.
 //
-// Source packages (Booth .unitypackage, not web-loadable) live OUTSIDE the served
-// folder, in ~/kai/assets/booth/manuka/. Build a VRM from them in Unity, export
-// VRM 0.x into avatars/manuka/, then add a variant line below.
+// One body, many costumes. MANUKA.vrm is the body and her café uniform; every
+// other costume is an *outfit set* (wardrobe/outfits.js): a GLB converted from
+// a Booth pack and worn over the same body. The sets are listed in
+// avatars/manuka/sets/index.json, which tools/wardrobe/build_sets.py writes on
+// Venus from ~/kai/assets/booth/manuka — so adding a costume is a converter
+// run, not a code change.
 
 export const KAI_CATALOG = {
   basePath: "/avatar/",
@@ -34,25 +37,19 @@ export const KAI_CATALOG = {
         ears: { label: "Kemono ears", meshes: ["Manuka_kemono_ear"] },
         tail: { label: "Tail", meshes: ["Manuka_kemono_tail"] },
       },
+      // Outfit sets. `builtin` is the uniform inside MANUKA.vrm: its pieces are
+      // the layers named here, and choosing any other set hides them. Every
+      // layer NOT named here (hair, ears, tail) is "Hair & extras" - worn with
+      // whichever set is on.
+      sets: {
+        index: "avatars/manuka/sets/index.json",
+        builtin: {
+          label: "Café uniform",
+          parts: ["apron", "nameplate", "shirt", "tie", "shorts", "shoes", "bracelet", "stockings"],
+        },
+      },
       variants: {
         default: { label: "Default", file: "avatars/manuka/MANUKA.vrm" },
-
-        // After exporting from Unity (packages in ~/kai/assets/booth/manuka/zips):
-        // detective: { label: "Detective", file: "avatars/manuka/manuka_detective.vrm" },
-        // kstyle:    { label: "K-Style Uniform", file: "avatars/manuka/manuka_kstyle.vrm" },
-        // anemone:   { label: "Anemone", file: "avatars/manuka/manuka_anemone.vrm" },
-        // da:        { label: "D.A", file: "avatars/manuka/manuka_da.vrm" },
-        // casual2:   { label: "Manukaji 2", file: "avatars/manuka/manuka_casual2.vrm" },
-        // Outfits that keep the base hair/ears can share the layers above; outfit-only
-        // parts go in that variant's own `layers: {...}`.
-      },
-    },
-
-    shinra: {
-      label: "Shinra",
-      defaultVariant: "default",
-      variants: {
-        default: { label: "Default", file: "avatars/shinra/Shinra.vrm" }, // the original CONFIG.modelUrl
       },
     },
   },

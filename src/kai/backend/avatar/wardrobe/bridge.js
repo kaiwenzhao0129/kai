@@ -4,6 +4,9 @@
 //   → { "type": "wardrobe.loadCharacter", "character": "manuka", "variant": "school", "id": "42" }
 //   → { "type": "wardrobe.setVariant",    "variant": "street" }
 //   → { "type": "wardrobe.toggleLayer",   "layer": "glasses", "state": false }   // omit state = flip
+//   → { "type": "wardrobe.selectSet",     "set": "manukaji2", "variant": "b" }  // a whole costume
+//   → { "type": "wardrobe.setSetVariant", "variant": "a" }                       // its colourway
+//   → { "type": "wardrobe.togglePart",    "part": "heels", "state": false }      // one piece of it
 //   → { "type": "wardrobe.toggleSubMesh", "mesh": "Jacket", "visible": true }
 //   → { "type": "wardrobe.setMood",       "mood": "teasing", "intensity": 0.8 }
 //   → { "type": "wardrobe.loadPack",      "url": "./avatars/manuka/pack.json" }
@@ -13,8 +16,24 @@
 // Messages whose type doesn't start with "wardrobe." are ignored, so this can share
 // Kai's main socket. Or skip the bridge and call KaiWardrobe.dispatch(msg) from your own handler.
 
-export function createWardrobeAPI(wardrobe, { expressionDriver } = {}) {
+export function createWardrobeAPI(wardrobe, { expressionDriver, outfits } = {}) {
   const api = {
+    // Outfit sets (outfits.js): pick a costume, a colourway, then its pieces.
+    listSets: () => outfits?.listSets() ?? [],
+    selectSet: (setId, variantId) => outfits?.select(setId, variantId),
+    setSetVariant: (variantId) => outfits?.setVariant(variantId),
+    listParts: () => outfits?.listParts() ?? [],
+    togglePart: (partId, state) => outfits?.togglePart(partId, state),
+    getOutfit: () => outfits?.getState() ?? null,
+    /** Layers that belong to no outfit - hair, ears, tail - worn with any set. */
+    listExtras: () => {
+      const uniform = new Set(outfits?.builtin.parts ?? []);
+      return api.listLayers().filter((l) => !uniform.has(l.id));
+    },
+    onOutfit: (type, fn) => {
+      outfits?.addEventListener(type, fn);
+      return () => outfits?.removeEventListener(type, fn);
+    },
     loadCharacter: (characterId, variantId) => wardrobe.loadCharacter(characterId, variantId).then(summary),
     setVariant: (variantId) => wardrobe.setVariant(variantId).then(summary),
     toggleLayer: (layerName, state) => wardrobe.toggleLayer(layerName, state),
@@ -24,7 +43,11 @@ export function createWardrobeAPI(wardrobe, { expressionDriver } = {}) {
     listLayers: () => Object.entries(wardrobe.layerDefs).map(([id, d]) => ({
       id, label: d.label ?? id, group: d.group ?? null, kind: d.prop ? 'prop' : 'mesh', on: !!wardrobe._layerOn[id],
     })),
-    getState: () => ({ ...wardrobe.getState(), mood: expressionDriver?.mood ?? null }),
+    getState: () => ({
+      ...wardrobe.getState(),
+      outfit: outfits?.getState() ?? null,
+      mood: expressionDriver?.mood ?? null,
+    }),
     setMood: (mood, intensity) => expressionDriver?.setMood(mood, intensity),
     registerPack: (pack) => wardrobe.registerPack(pack),
     loadPack: (url) => wardrobe.loadPack(url),
@@ -52,6 +75,11 @@ export function createWardrobeAPI(wardrobe, { expressionDriver } = {}) {
 }
 
 const COMMANDS = {
+  selectSet: (api, m) => api.selectSet(m.set ?? m.setId, m.variant ?? m.variantId),
+  setSetVariant: (api, m) => api.setSetVariant(m.variant ?? m.variantId),
+  togglePart: (api, m) => api.togglePart(m.part ?? m.partId, m.state),
+  listSets: (api) => api.listSets(),
+  listParts: (api) => api.listParts(),
   loadCharacter: (api, m) => api.loadCharacter(m.character ?? m.characterId, m.variant ?? m.variantId),
   setVariant: (api, m) => api.setVariant(m.variant ?? m.variantId),
   toggleLayer: (api, m) => api.toggleLayer(m.layer ?? m.layerName, m.state),
