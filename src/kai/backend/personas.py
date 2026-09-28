@@ -41,6 +41,7 @@ from kai.personas import (
     Personas,
     switch_target,
 )
+from kai.speech.language import has_script, script_language
 from kai.speech.models import VoiceReference
 from kai.speech.voice import Voice
 
@@ -125,6 +126,7 @@ class PersonaService:
                 name=package.display_name,
                 system=package.system,
                 language=package.language,
+                fixed=package.fixed,
             )
             if package
             else None
@@ -189,14 +191,23 @@ class PersonaService:
             return None
         return self.activate(target)
 
-    def asr_hint(self, audio: bytes) -> str | None:
-        """The language to force on a clip too short to detect, or None."""
-        package = self.personas.active
-        if package is None:
-            return None
+    def asr_hint(self, audio: bytes, previous: str | None = None) -> str | None:
+        """The language to tell Whisper for a clip too short to detect, or None.
+
+        Longer clips always detect. For a short one, the conversation's own last
+        language (`previous`, the person's last line) is the best guess - someone
+        speaking Japanese to an English-default persona says "はい" in Japanese -
+        then the active persona's `short_clip_hint`. Kai herself with no history
+        detects, as before.
+        """
         try:
             with wave.open(io.BytesIO(audio)) as clip:
                 seconds = clip.getnframes() / clip.getframerate()
         except (wave.Error, EOFError, ZeroDivisionError):
             return None  # not a WAV: let Whisper detect
-        return package.short_clip_hint if seconds < SHORT_CLIP_S else None
+        if seconds >= SHORT_CLIP_S:
+            return None
+        if previous and has_script(previous):
+            return script_language(previous)
+        package = self.personas.active
+        return package.short_clip_hint if package else None

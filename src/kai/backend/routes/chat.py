@@ -513,7 +513,9 @@ async def chat_voice(
     # afterwards is thinking, and `_answer` sets that.
     # A clip too short to detect its own language is heard in the active
     # persona's (`short_clip_hint`). Longer ones, and Kai herself, detect.
-    transcript = interface.hear(data, language or persona.asr_hint(data))
+    transcript = interface.hear(
+        data, language or persona.asr_hint(data, _last_said(memory, conversation_id))
+    )
 
     if not transcript.text.strip():
         # Whisper heard nothing it could turn into words - silence, a cough, a
@@ -927,3 +929,15 @@ def _switch(service: PersonaService | None, prompt: str) -> Swap | None:
     except Exception:  # noqa: BLE001 - a failed switch must not cost the turn
         log.exception("persona switch failed; answering normally")
         return None
+
+
+def _last_said(memory: Memory, conversation_id: int | None) -> str | None:
+    """The person's previous line in this conversation, for the short-clip hint."""
+    if conversation_id is None:
+        return None
+    try:
+        turns = memory.history(conversation_id, limit=6)
+    except Exception:  # noqa: BLE001 - a hint is never worth a failed turn
+        return None
+    said = [turn.content for turn in turns if turn.role == "user"]
+    return said[-1] if said else None

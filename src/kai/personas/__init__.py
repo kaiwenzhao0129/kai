@@ -74,6 +74,9 @@ class Package:
     greeting: str
     language: str
     short_clip_hint: str
+    fixed: bool
+    """`[language] reply = "fixed"` - always `language`, whatever the user
+    writes. `follow_user` (the default) answers in theirs."""
     voice_text: str | None
     voice_language: str
     path: Path
@@ -125,6 +128,12 @@ def load_package(directory: Path) -> Package:
     voice_language = _language(
         persona_id, "voice.language", voice.get("language", default)
     )
+    reply = str(language.get("reply", "follow_user")).strip().lower()
+    if reply not in ("follow_user", "fixed"):
+        raise ConfigError(
+            f"{persona_id}/{MANIFEST}: language.reply must be follow_user or fixed, "
+            f"got {reply!r}"
+        )
 
     has_voice = (directory / VOICE).is_file()
     voice_text = str(voice.get("ref_text") or "").strip() or None
@@ -145,6 +154,7 @@ def load_package(directory: Path) -> Package:
         greeting=str(prompt.get("greeting") or "").strip(),
         language=default,
         short_clip_hint=hint,
+        fixed=reply == "fixed",
         voice_text=voice_text,
         voice_language=voice_language,
         path=directory,

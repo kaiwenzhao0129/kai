@@ -29,6 +29,7 @@ from kai.personality.models import (
     INVARIANTS,
     LANGUAGE_NAMES,
     LAYER_OF,
+    NO_MIXING,
     PROACTIVITY_GUIDANCE,
     VERBOSITY_GUIDANCE,
     Challenge,
@@ -213,13 +214,15 @@ class Personality:
         if persona is None:
             return self.profile_prompt()
         language = LANGUAGE_NAMES.get(persona.language, persona.language)
-        return "\n\n".join(
-            [
-                persona.system.strip(),
+        if persona.fixed:
+            rule = f"Always answer in {language}, whatever language the user writes in."
+        else:
+            rule = (
                 f"Speak {language} by default. If the user writes in another "
-                "language, answer in theirs.",
-                *INVARIANTS,
-            ]
+                "language, answer in theirs."
+            )
+        return "\n\n".join(
+            [persona.system.strip(), rule + " " + NO_MIXING, *INVARIANTS]
         )
 
     def profile_prompt(self) -> str:
@@ -265,9 +268,13 @@ class Personality:
         parts.append(CHALLENGE_GUIDANCE[profile.challenge])
 
         if profile.languages:
-            parts.append("Answer in " + " or ".join(profile.languages) + ".")
+            parts.append(
+                "Answer in " + " or ".join(profile.languages) + ". " + NO_MIXING
+            )
         else:
-            parts.append("Answer in whichever language the user writes in.")
+            parts.append(
+                "Answer in whichever language the user writes in. " + NO_MIXING
+            )
 
         if profile.custom_instructions.strip():
             parts.append(profile.custom_instructions.strip())

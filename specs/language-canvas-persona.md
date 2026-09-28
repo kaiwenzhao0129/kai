@@ -177,6 +177,7 @@ description = "Shown on the wardrobe card"
 
 [language]
 default = "en"                  # en | ja | zh
+reply = "follow_user"           # or "fixed": always `default`, whatever is asked
 short_clip_hint = "en"          # Whisper's language for clips under 2 s
 
 [voice]
@@ -275,12 +276,34 @@ crosses into personality as a `PersonaPrompt(id, name, system, language)`,
 and the voice as a `VoiceReference(path, text, language)`. No module learns
 another's shape.
 
-### Still open, from §1-3
+## 5. Built: the language policy, Track A (2026-09-28)
 
-- **A language policy** beyond a persona's default language and short-clip
-  hint.
-- **Text-only fallback for Japanese** when SoVITS is down. Piper still reads it
-  in English phonemes.
+- **One detector.** `kai/speech/language.py` decides by script: kana is `ja`,
+  Han without kana is `zh`, anything else is the default. It is used by the
+  voice, the backup voice, the Whisper hint and the check.
+  - **Kanji-only lines are ambiguous.** 「元気？」 and 「本当？」 are Japanese
+    that looks like Chinese.
+  - SoVITS reads such a line in the language the reply was already speaking.
+  - `language-holds` accepts either language for such a line.
+- **The prompt.** Every prompt (Kai's profile, and every persona) carries one
+  stable line, so the KV cache survives: follow the user, or `reply = "fixed"`
+  for a persona that always answers in its own language. It adds: *keep a
+  reply in one language; do not switch partway through unless quoting.*
+- **The short-clip hint.** A clip under 2 s is transcribed in the language of
+  the person's previous line in that conversation, else the active persona's
+  `short_clip_hint`. Longer clips, and Kai with no history, detect as before.
+- **The backup voice speaks only its language.** Piper voices know theirs from
+  their name (`en_GB-...`). When SoVITS is down, a Japanese or Chinese sentence
+  is refused (501) rather than read as English noise: the page shows it as
+  text only. English sentences still fall back to Piper.
+- **`language-holds`** is a self-check read from recorded exchanges, not a
+  synthetic prompt.
+  - It passes when the replies over the last 24 h come back in the user's
+    language (or a fixed persona's). It fails on two misses in a row.
+  - On Venus's real history: 13 of 14 over the last day, 80 of 81 over 30
+    days. The one miss was "in japanese?", answered correctly in Japanese.
+
+### Still open, from §1-3
 - **Persona-scoped preferences** (`memories.persona_id`) are not built, because
   nothing needs them yet.
 - **A spatial canvas** stays deferred.
