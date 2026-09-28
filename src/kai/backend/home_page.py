@@ -187,6 +187,8 @@ body::after {
   align-self: flex-start; background: rgba(127,127,127,.09);
   border: 1px solid var(--edge); border-bottom-left-radius: 5px;
 }
+.msg.divider { align-self: center; background: none; border: 0; box-shadow: none;
+  color: var(--muted); font-size: .8rem; padding: .2rem .6rem; }
 .msg.err { align-self: center; color: var(--dead); font-size: .82rem;
   background: none; border: none; }
 .empty {
@@ -388,6 +390,36 @@ async function conversationId() {
 const log = document.getElementById("log");
 const say = document.getElementById("say");
 const send = document.getElementById("send");
+
+// A persona switch, however it happened: send the next message to the fresh
+// conversation it opened, and mark the change in the log. The body follows
+// through the avatar (window.KaiPersonas); the greeting arrives as the reply.
+function followPersona(swap, before) {
+  conversation = swap.conversation_id;
+  const line = bubble("kai", "— now talking to " + swap.display_name + " —");
+  line.classList.add("divider");
+  // Above the reply that is already on screen waiting for its words, so the
+  // greeting reads as the new persona's first line rather than the old one's.
+  if (before && before.parentNode === log) log.insertBefore(line, before);
+  if (window.KaiPersonas) window.KaiPersonas.follow(swap.persona_id);
+}
+
+// The name under the face is whoever is speaking.
+const nameplate = document.querySelector(".name");
+window.addEventListener("kai-persona-shown", (e) => {
+  if (nameplate) nameplate.textContent = e.detail.display_name || "Kai";
+});
+
+// A card in the wardrobe: the same, and the greeting spoken here, since no
+// reply is streaming to carry it.
+window.onKaiPersona = (swap) => {
+  followPersona(swap);
+  if (swap.greeting) {
+    bubble("kai", swap.greeting);
+    voice.unlock();
+    voice.say(swap.greeting);
+  }
+};
 
 function bubble(cls, text) {
   const empty = log.querySelector(".empty");
@@ -615,6 +647,7 @@ async function sendVoice(blob, type) {
     if (res.status === 501) throw new Error("no-speech");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
+    if (data.persona) followPersona(data.persona, answer);
     heard.textContent = (data.heard && data.heard.text) || "(couldn't make that out)";
     if (data.text) { answer.textContent = data.text; talkFor(data.text); }
     else { answer.remove(); }
@@ -947,6 +980,12 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
       for (const frame of frames) {
         const kind = (frame.match(/^event: (.*)$/m) || [])[1];
         const body = (frame.match(/^data: (.*)$/m) || [])[1];
+        if (kind === "persona" && body) {
+          // "Switch to Rin": the reply that follows is her greeting, and
+          // the next message belongs to the fresh conversation.
+          followPersona(JSON.parse(body), answer);
+          continue;
+        }
         if (kind !== "token" || !body) continue;
         const token = JSON.parse(body).text || "";
         if (first) { answer.textContent = ""; first = false; startTalking(); }

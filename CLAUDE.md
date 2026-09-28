@@ -343,6 +343,18 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Persona packages (2026-09-28, `specs/language-canvas-persona.md` §4).**
+  Packages live in `~/kai/personas/<id>/` (`KAI_PERSONAS_DIR`, deliberately
+  not under `data`, which the nightly backup archives): `persona.toml`, plus
+  optional `avatar.vrm`, `voice_ref.wav` and `preview.png`.
+  - **Switching:** from the wardrobe cards, or by saying "switch to Rin" (no
+    confirmation, the owner's call). Only the person's own words can switch.
+  - **What a switch changes:** prompt, voice reference, a fresh conversation,
+    and the page's body. Memories stay shared, and turns and the diary are
+    attributed.
+  - **GPT-SoVITS** reads the clips from `/workspace/personas`: the compose file
+    in `~/kai/sovits` mounts `KAI_PERSONAS_DIR` there read-only. The demo
+    package `rin` uses the Rin reference clip and keeps Manuka's body.
 - **Module F, infrastructure agency (2026-09-28): first rung done.** It adds
   three READ tools, `gpu_status`, `container_status` and `node_status`, which
   cover the card and model placement, the containers, and the compute nodes.

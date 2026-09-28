@@ -277,6 +277,13 @@ def _personality_reaches_the_model(parts: dict[str, Any]) -> Outcome:
     if personality is None:
         return skipped(expected, "no personality configured")
     prompt = personality.system_prompt()
+    persona = getattr(personality, "persona", None)
+    if persona is not None:
+        # A persona package is worn over the profile, so the profile's layers
+        # are absent on purpose. What must hold is that the package reached.
+        if persona.system.strip() not in prompt:
+            return failed(expected, f"persona {persona.id!r} is active but absent")
+        return passed(expected, f"persona {persona.id!r} active, {len(prompt)} chars")
     profile = personality.profile
 
     missing: list[str] = []

@@ -138,103 +138,149 @@ is a persona field), and C absorbs the avatar half of B.
 - **Kai must work with no canvas at all.** Everything in C works with the page
   closed; the `persona` field simply has no subscriber.
 
-## 4. Schema and contract
+## 4. Built: persona packages (2026-09-28)
 
-**Definitions stay in files. SQLite holds only relationships.** The profile
-already lives in TOML so that changing how Kai sounds is editing text
-(`personality/__init__.py`). A `personas` *table* would be a second source of
-truth for the same thing.
+The owner's review of this spec settled the open questions and chose a shape:
+**self-contained persona packages**, portable directories in a wardrobe.
+**Built in this PR.** This section describes what exists; §1-3 are the
+reasoning it followed.
+
+**Decisions**
+
+- **Switching by voice is allowed, with no confirmation.** "Kai, switch to Rin"
+  switches at once. That is safe because of *where* a switch may come from,
+  not because of a prompt: only the person's own words, never model output,
+  tool results or event bodies.
+- **One diary.** It stays in Kai's own voice and is attributed, not
+  partitioned.
+
+### A package
 
 ```
-{data_dir}/personas/<id>.toml   one file per persona - today's Profile, plus
-                                [voice], [language], [avatar] tables
-{data_dir}/personality.toml     unchanged; becomes the active persona's profile
+~/kai/personas/<id>/          (KAI_PERSONAS_DIR)
+├── persona.toml   required
+├── avatar.vrm     optional - else the body on screen stays
+├── voice_ref.wav  optional - else the container's default voice
+└── preview.png    optional - else the card shows an initial
 ```
 
-**SQLite, the only changes.** Both columns are nullable, so existing rows need
-no migration and mean what they mean today.
+**`~/kai/personas`, not `data/personas`.** `kai-backup.timer` archives every
+non-database file under `~/kai/data` each night and keeps fourteen. A VRM is
+tens of MB, so a package there would be copied fourteen times. Large binaries
+already live beside the data dir for that reason (`~/kai/voices`,
+`~/kai/avatar`). `KAI_PERSONAS_DIR` puts packages anywhere, `data` included.
 
-```sql
--- Which persona held this conversation. NULL = before personas existed = "kai".
-ALTER TABLE conversations ADD COLUMN persona_id TEXT;
+```toml
+id = "rin"                      # must match the directory
+display_name = "Rin"
+description = "Shown on the wardrobe card"
 
--- NULL = shared (the default and almost always right). Set only for a
--- preference that belongs to one persona ("call me Master").
-ALTER TABLE memories ADD COLUMN persona_id TEXT;
+[language]
+default = "en"                  # en | ja | zh
+short_clip_hint = "en"          # Whisper's language for clips under 2 s
 
-CREATE INDEX IF NOT EXISTS conversations_persona ON conversations(persona_id);
+[voice]
+ref_text = "Exactly what voice_ref.wav says"   # required with a voice_ref.wav
+language = "ja"                 # the clip's language
+
+[prompt]
+system = """The persona's whole system prompt."""
+greeting = "Said the moment she is switched to."
 ```
 
-**Pydantic.** It wraps the existing `Profile` schema rather than re-describing
-it.
+A package that fails to load (bad TOML, id mismatch, unknown language, a clip
+without its transcript) is skipped, and the reason is reported under `broken`
+in `GET /personas`. It never takes the others down.
 
-```python
-from typing import Literal
-from pydantic import BaseModel, Field
+### The built-in persona is Kai
 
-Language = Literal["en", "ja", "zh"]
+Id `kai`, always present, never a directory. It is `personality.toml`
+rendered as before. A persona's prompt is *worn over* the profile
+(`Personality.use_persona`) and never written into it, so switching back is
+the same Kai. The invariants apply to every persona.
 
-
-class VoiceSpec(BaseModel):
-    """What a persona sounds like. Zero-shot: a reference clip, never weights."""
-
-    engine: Literal["sovits", "piper"] = "sovits"
-    reference: str | None = None
-    """Relative to ~/kai/sovits/sovits_data/ref/, e.g. "rin/reference.wav"."""
-    reference_text: str | None = None
-    reference_language: Language | None = None
-    fallback: dict[Language, str | None] = {"en": "en_GB-jenny_dioco-medium"}
-    """Piper voice per language when SoVITS is down. A language with no entry
-    (Japanese) falls back to text only - never to another language's voice."""
-
-
-class LanguagePolicy(BaseModel):
-    reply: Literal["follow_user", "fixed"] = "follow_user"
-    languages: list[Language] = []
-    """Allowed reply languages; the first is the default for `fixed`. Empty
-    means any the user uses."""
-    stt_lock: Language | None = None
-    """Force Whisper to one language. None = detect, hinted by the last turn."""
-
-
-class Persona(BaseModel):
-    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")
-    profile: PersonalityResponse          # the existing Module 33 schema
-    voice: VoiceSpec = VoiceSpec()
-    language: LanguagePolicy = LanguagePolicy()
-    avatar: str | None = None
-    """A wardrobe set id (#168), or None to keep whatever the page shows."""
-```
-
-**Endpoints** (the same shape as `/personality`):
+### Contracts
 
 | | |
 |---|---|
-| `GET /personas` | every file in `{data_dir}/personas/`, and which is active |
-| `PUT /personas/{id}` | write one file, validated by `Persona` |
-| `POST /personas/{id}/activate` | the profile becomes `personality.toml` (the existing path), the voice reference applies from the next sentence, and the device state's `persona` field changes. It returns the new conversation id. |
+| `GET /personas` | rescans; returns `active`, `personas` (Kai first: `id`, `display_name`, `description`, `preview_url`, `avatar_url`, `default_language`, `greeting`) and `broken` |
+| `PUT /personas/{id}/activate` | switches now; returns `PersonaSwap` (`persona_id`, `display_name`, `greeting`, `conversation_id`, `avatar_url`, `language`). A `{"persona_id": ...}` body is accepted; the path wins. |
+| `GET /avatar/personas/{id}/avatar.vrm`, `…/preview.png` | only those two files. Never `persona.toml` or the voice sample. Versioned URLs (`?v=<mtime>`) with a week's max-age. |
+| `POST /chat`, `/chat/stream`, `/chat/voice` | "switch to Rin" is answered without the model: `ChatResponse.persona`, or a `persona` SSE frame before the greeting's `token` |
 
-**How it meets what exists**
+**A switch** (`backend/personas.py`), in this order:
+1. **Remember** the id in `{data_dir}/active_persona`.
+2. **Prompt:** `Personality.use_persona`.
+3. **Voice:** `Voice.use_reference`. GPT-SoVITS gets `refer_wav_path`,
+   `prompt_text` and `prompt_language` per request, from `/workspace/personas`
+   (the package root, mounted read-only into the container). Nothing reloads,
+   and the 3080 is never touched.
+4. **Conversation:** a fresh one, opened with the greeting as its first turn.
+5. **Device:** the `persona` field on the device state changes.
 
-- **`Voice`:** `SoVITSSynthesizer.synthesize` takes an optional reference
-  (`refer_wav_path`, `prompt_text`, `prompt_language`) from the active
-  persona. The container's default (`start-api.sh`) stays the fallback.
-- **`ContextBuilder`:**
-  - The language line comes from `LanguagePolicy`, stable per conversation.
-  - `recent()` labels each summary with its conversation's `persona_id`.
-  - `_wanted()` includes preferences with `persona_id IS NULL OR = active`.
-- **`distil`:** the prompt names the persona as the assistant, so its lines
-  are attributed. Memories stay `persona_id = NULL` unless the model
-  proposes a persona-scoped preference and a person confirms it (the existing
-  confirmation gate).
-- **The page:** when the device state's `persona` changes, preload the avatar set, then swap it, and
-  start sending to the returned conversation.
+The page follows that field over the SSE stream it already holds, so a switch
+made by voice or in another tab reaches every screen. No restart, no socket
+dropped.
 
-## What I would not decide without the owner
+**The page.**
+- The wardrobe HUD has a *Persona* card grid (`avatar/wardrobe/personas.js`).
+- A package's `avatar.vrm` is registered as wardrobe character
+  `persona:<id>` and loaded through the existing `Wardrobe.loadCharacter`
+  (disposal, fade, expression re-binding).
+- Outfit sets are fitted to Manuka's body, so they are hidden while another
+  body is on.
+- The name under the face follows the persona.
 
-- **Whether a persona switch should be possible by voice** ("let me talk to
-  Rin"). As a tool, it would be the first tool that changes Kai herself. That
-  is **write**, with confirmation, by the Module F rule.
-- **Whether personas share the diary.** Today there is one diary, in Kai's
-  voice. One diary per persona is simple (a `persona_id` on `diary_entries`)
-  but it is a character decision, not a technical one.
+### SQLite: attribution, not partitions
+
+```sql
+ALTER TABLE turns ADD COLUMN persona_id TEXT;       -- NULL = Kai herself
+ALTER TABLE diary_entries ADD COLUMN personas TEXT; -- JSON list of ids
+```
+
+Both are added on open when missing, and NULL means what every existing row
+already meant. Memories, conversations and the knowledge graph gain nothing:
+**what Kai knows about the user is shared across personas.**
+
+`diary_entries.personas` is a list rather than a `persona_id` because a day
+can hold several. The entry stays one objective account, written from
+`Personality.profile_prompt()` (Kai's own voice, whatever was active), and the
+day's record marks the lines a persona said, as `(speaking as rin)`.
+
+### Pydantic
+
+```python
+class PersonaSummary(BaseModel):  # one card in the wardrobe
+    id: str
+    display_name: str
+    description: str = ""
+    preview_url: str | None = None
+    avatar_url: str | None = None
+    default_language: str | None = None
+    greeting: str = ""
+    builtin: bool = False
+
+
+class PersonaSwap(BaseModel):  # a switch that happened
+    persona_id: str
+    display_name: str
+    greeting: str
+    conversation_id: int  # send the next turn here
+    avatar_url: str | None = None
+    language: str | None = None
+```
+
+The loader (`kai/personas`) returns frozen `Package` dataclasses. The prompt
+crosses into personality as a `PersonaPrompt(id, name, system, language)`,
+and the voice as a `VoiceReference(path, text, language)`. No module learns
+another's shape.
+
+### Still open, from §1-3
+
+- **A language policy** beyond a persona's default language and short-clip
+  hint.
+- **Text-only fallback for Japanese** when SoVITS is down. Piper still reads it
+  in English phonemes.
+- **Persona-scoped preferences** (`memories.persona_id`) are not built, because
+  nothing needs them yet.
+- **A spatial canvas** stays deferred.

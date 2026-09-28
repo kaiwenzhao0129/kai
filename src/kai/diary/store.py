@@ -15,9 +15,10 @@ module's entire migration story.
 from __future__ import annotations
 
 import builtins
+import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -62,6 +63,14 @@ class Store:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA journal_mode = WAL")
             self._connection.executescript(SCHEMA)
+            columns = {
+                row["name"]
+                for row in self._connection.execute("PRAGMA table_info(diary_entries)")
+            }
+            if "personas" not in columns:
+                self._connection.execute(
+                    "ALTER TABLE diary_entries ADD COLUMN personas TEXT"
+                )
             self._connection.commit()
 
     def close(self) -> None:
@@ -93,6 +102,7 @@ class Store:
         mood: str | None,
         model: str,
         personality_hash: str,
+        personas: Sequence[str] = (),
     ) -> int:
         """Write the account of a day, replacing any existing one.
 
@@ -107,15 +117,16 @@ class Store:
                 """
                 INSERT INTO diary_entries
                     (entry_date, title, body, mood, model, personality_hash,
-                     created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                     created_at, personas)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (entry_date) DO UPDATE SET
                     title            = excluded.title,
                     body             = excluded.body,
                     mood             = excluded.mood,
                     model            = excluded.model,
                     personality_hash = excluded.personality_hash,
-                    created_at       = excluded.created_at
+                    created_at       = excluded.created_at,
+                    personas         = excluded.personas
                 RETURNING id
                 """,
                 (
@@ -126,6 +137,7 @@ class Store:
                     model,
                     personality_hash,
                     _now(),
+                    json.dumps(list(personas)) if personas else None,
                 ),
             )
             return int(cursor.fetchone()["id"])
@@ -180,4 +192,5 @@ def _entry(row: sqlite3.Row) -> Entry:
         model=row["model"],
         personality_hash=row["personality_hash"],
         created_at=datetime.fromisoformat(row["created_at"]),
+        personas=tuple(json.loads(row["personas"])) if row["personas"] else (),
     )

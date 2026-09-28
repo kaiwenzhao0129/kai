@@ -27,6 +27,7 @@ import { Wardrobe } from "./wardrobe/wardrobe.js";
 import { createWardrobeAPI } from "./wardrobe/bridge.js";
 import { createWardrobeHUD } from "./wardrobe/hud.js";
 import { OutfitSets } from "./wardrobe/outfits.js";
+import { createPersonas } from "./wardrobe/personas.js";
 import { KAI_CATALOG } from "./kai-catalog.js";
 
 // ---------------------------------------------------------------------------
@@ -769,6 +770,11 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
           });
         } else {
           avatar.setKaiState(frame);
+          // Who is speaking. personas.js loads that package's body when it
+          // changes - a switch made by voice, or on another page.
+          if (typeof frame?.persona === "string") {
+            window.dispatchEvent(new CustomEvent("kai-persona", { detail: frame.persona }));
+          }
         }
       } catch (e) {
         console.warn("[kai-avatar] bad frame", e);
@@ -889,6 +895,17 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
     // Leave the lit empty scene up; the HUD shows the error.
   }
   if (avatar.outfits && avatar.vrm) rememberOutfit(avatar.outfits, params.get("set"));
+
+  // Persona packages: cards at the top of the wardrobe, and the body that
+  // follows whoever is speaking. After the first load, so a restored persona's
+  // model replaces Kai's rather than racing it. `onKaiPersona` is the page's:
+  // it adopts the switch's fresh conversation and says the greeting.
+  window.KaiPersonas = createPersonas({
+    avatar,
+    catalog: avatar.wardrobe.catalog,
+    onSwap: (swap) => window.onKaiPersona && window.onKaiPersona(swap),
+  });
+  window.KaiPersonas.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
 
   if (feed) {
     window.KaiFeed = connectFeed(

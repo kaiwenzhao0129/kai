@@ -124,6 +124,8 @@ def config(tmp_path_factory):
             # machine happens to have Piper and a voice in ~/kai/voices must not
             # change the result. Tests that want a voice supply their own.
             "KAI_VOICE_DIR": str(tmp_path_factory.mktemp("kai-voices")),
+            # Same for persona packages: an empty directory, never ~/kai/personas.
+            "KAI_PERSONAS_DIR": str(tmp_path_factory.mktemp("kai-personas")),
         }
     )
 

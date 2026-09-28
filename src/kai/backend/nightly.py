@@ -45,7 +45,20 @@ def sources_from(memory: Memory):
 
     def gather(start: datetime, end: datetime) -> Sequence[Source]:
         record = [
-            Source(at=turn.created_at, kind="turn", who=turn.role, text=turn.content)
+            Source(
+                at=turn.created_at,
+                kind="turn",
+                who=turn.role,
+                # One diary, and it should know who was talking: a line Kai
+                # said as Rin is marked, so the entry is not written as if she
+                # had said it in her own voice.
+                text=(
+                    f"(speaking as {turn.persona_id}) {turn.content}"
+                    if turn.persona_id and turn.role == "assistant"
+                    else turn.content
+                ),
+                persona=turn.persona_id,
+            )
             for turn in memory.turns_between(start, end)
             if turn.role not in SKIP_ROLES
         ]
@@ -96,7 +109,7 @@ def write_day(
         day,
         sources=sources_from(memory),
         writer=writer_from(brain, interface),
-        voice=personality.system_prompt(),
+        voice=personality.profile_prompt(),
         model=brain.model,
     )
 
@@ -113,7 +126,7 @@ def catch_up(
     written = diary.catch_up(
         sources=sources_from(memory),
         writer=writer_from(brain, interface),
-        voice=personality.system_prompt(),
+        voice=personality.profile_prompt(),
         model=brain.model,
     )
     if written:

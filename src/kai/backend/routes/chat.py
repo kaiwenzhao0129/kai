@@ -29,6 +29,7 @@ from kai.backend.deps import (
     MemoryDep,
     MoodDep,
     PersonalityDep,
+    PersonaServiceDep,
     PlannerDep,
     RecorderDep,
     RunsDep,
@@ -37,8 +38,9 @@ from kai.backend.deps import (
 from kai.backend.device import Device
 from kai.backend.errors import status_for
 from kai.backend.interface import Answer, Interface, Question
+from kai.backend.personas import PersonaService, Swap
 from kai.backend.routing import Selection
-from kai.backend.schemas import ChatRequest, ChatResponse
+from kai.backend.schemas import ChatRequest, ChatResponse, PersonaSwap
 from kai.brain.messages import Message
 from kai.errors import KaiError, MemoryNotFoundError, SpeechError
 from kai.knowledge import Knowledge
@@ -210,7 +212,12 @@ def _system_for(
     return f"{system}\n\n{today_line()}"
 
 
-def _record(memory: Memory, request: ChatRequest, answer: str) -> list[str]:
+def _record(
+    memory: Memory,
+    request: ChatRequest,
+    answer: str,
+    persona_id: str | None = None,
+) -> list[str]:
     """Persist the exchange, if this belongs to a conversation.
 
     Returns what could not be written. The answer has already been generated and
@@ -221,8 +228,12 @@ def _record(memory: Memory, request: ChatRequest, answer: str) -> list[str]:
     if request.conversation_id is None or not answer:
         return []
     try:
-        memory.add_turn(request.conversation_id, "user", request.prompt)
-        memory.add_turn(request.conversation_id, "assistant", answer)
+        memory.add_turn(
+            request.conversation_id, "user", request.prompt, persona_id=persona_id
+        )
+        memory.add_turn(
+            request.conversation_id, "assistant", answer, persona_id=persona_id
+        )
     except Exception:  # noqa: BLE001 - see the docstring
         log.exception("could not record the exchange; returning the answer anyway")
         return ["recording"]
@@ -282,6 +293,7 @@ def chat(
     planner: PlannerDep,
     events: EventsDep,
     recorder: RecorderDep,
+    persona: PersonaServiceDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -304,6 +316,7 @@ def chat(
         events,
         mood,
         recorder,
+        persona_service=persona,
     )
 
 
@@ -322,6 +335,7 @@ def _answer(
     mood,
     recorder=None,
     observed: str | None = None,
+    persona_service: PersonaService | None = None,
 ) -> ChatResponse:
     """One turn, from an assembled request to a reply.
 
@@ -330,6 +344,16 @@ def _answer(
     this; everything after the words exist is identical, which is the whole
     claim Module 24 made and Module 27 finally makes reachable.
     """
+    swap = _switch(persona_service, request.prompt)
+    if swap is not None:
+        return ChatResponse(
+            text=swap.greeting,
+            model="",
+            provider="persona",
+            conversation_id=swap.conversation_id,
+            persona=PersonaSwap(**swap.as_dict()),
+        )
+
     assembled = _assemble(
         request,
         memory,
@@ -404,7 +428,12 @@ def _answer(
     # recorded as one.
     write_failures: list[str] = []
     if pending is None:
-        write_failures = _record(memory, request, answer)
+        write_failures = _record(
+            memory,
+            request,
+            answer,
+            persona_service.attributed if persona_service else None,
+        )
 
     return ChatResponse(
         text=answer,
@@ -448,6 +477,7 @@ async def chat_voice(
     planner: PlannerDep,
     events: EventsDep,
     recorder: RecorderDep,
+    persona: PersonaServiceDep,
     audio: UploadFile = File(..., description="wav, mp3, ogg, webm, flac"),
     language: str | None = Form(default=None),
     conversation_id: int | None = Form(default=None),
@@ -481,7 +511,9 @@ async def chat_voice(
     # Deliberately outside `device.busy()`: the device was listening while it
     # recorded this and has already said so. What the server does with the file
     # afterwards is thinking, and `_answer` sets that.
-    transcript = interface.hear(data, language)
+    # A clip too short to detect its own language is heard in the active
+    # persona's (`short_clip_hint`). Longer ones, and Kai herself, detect.
+    transcript = interface.hear(data, language or persona.asr_hint(data))
 
     if not transcript.text.strip():
         # Whisper heard nothing it could turn into words - silence, a cough, a
@@ -525,6 +557,7 @@ async def chat_voice(
         events,
         mood,
         recorder,
+        persona_service=persona,
     )
     return response.model_copy(
         update={
@@ -655,6 +688,7 @@ def _stream_events(
     events=None,
     mood=None,
     recorder=None,
+    persona_service: PersonaService | None = None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -662,6 +696,28 @@ def _stream_events(
     because the status line is already sent by the time generation starts. A
     client must therefore treat `error` as a real failure, not a message.
     """
+    swap = _switch(persona_service, request.prompt)
+    if swap is not None:
+        # A switch is not a turn for the model: it is answered here, in the new
+        # voice, with a `persona` frame first so the page can follow it.
+        yield _sse("persona", swap.as_dict())
+        if swap.greeting:
+            yield _sse("token", {"text": swap.greeting})
+        yield _sse(
+            "done",
+            {
+                "model": None,
+                "provider": "persona",
+                "conversation_id": swap.conversation_id,
+                "route": None,
+                "degraded": [],
+                "pending_tool": None,
+                "tools_used": [],
+                "proposed_plan": None,
+                "stopped": None,
+            },
+        )
+        return
     collected: list[str] = []
     answer: Answer | None = None
     stripper = mood_marker.Stripper() if want_mood else None
@@ -770,7 +826,16 @@ def _stream_events(
     # yet. `_answer` has held that second rule since tools existed; this path
     # could not break it before, because it could not run tools.
     pending = answer.pending if answer is not None else None
-    write_failures = _record(memory, request, "".join(collected)) if not pending else []
+    write_failures = (
+        _record(
+            memory,
+            request,
+            "".join(collected),
+            persona_service.attributed if persona_service else None,
+        )
+        if not pending
+        else []
+    )
     answered = chosen[-1] if chosen else None
     yield _sse(
         "done",
@@ -816,6 +881,7 @@ def chat_stream(
     planner: PlannerDep,
     events: EventsDep,
     recorder: RecorderDep,
+    persona: PersonaServiceDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -836,6 +902,7 @@ def chat_stream(
             events,
             mood,
             recorder,
+            persona,
         ),
         media_type="text/event-stream",
         headers={
@@ -845,3 +912,18 @@ def chat_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+def _switch(service: PersonaService | None, prompt: str) -> Swap | None:
+    """A request to switch persona, carried out - or None if it is not one.
+
+    Given `request.prompt` and nothing else: the only text that may change who
+    is talking is what the person typed or said.
+    """
+    if service is None:
+        return None
+    try:
+        return service.switch_from(prompt)
+    except Exception:  # noqa: BLE001 - a failed switch must not cost the turn
+        log.exception("persona switch failed; answering normally")
+        return None

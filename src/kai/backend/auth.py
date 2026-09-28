@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 
 from fastapi import FastAPI, Request
@@ -78,6 +79,9 @@ COOKIE_PATHS = frozenset(
         "/companion",
         "/device/view",
         "/device/stream",
+        # The wardrobe's persona cards. Names, descriptions and asset URLs -
+        # presentation, the same class of thing as `/avatar/`.
+        "/personas",
     }
 )
 """Exactly the pages. Not `/diary/entries` and not `/runs`: both are
@@ -134,6 +138,8 @@ act as Kai. The reason it must be here at all is the same one that opened
 renders once and then 401s every model it reaches for."""
 
 SAFE_METHODS = frozenset({"GET", "HEAD"})
+
+PERSONA_SWITCH = re.compile(r"^/personas/[a-z0-9][a-z0-9-]{0,31}/activate$")
 
 
 def _cookie_readable(path: str) -> bool:
@@ -246,7 +252,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return False
         reading = _cookie_readable(request.url.path) and request.method in SAFE_METHODS
         talking = request.url.path in COOKIE_POSTS and request.method == "POST"
-        return reading or talking
+        # Switching persona from the wardrobe. No more than the cookie can
+        # already do by saying "switch to Rin" through `/chat/stream`, which
+        # it may POST - so refusing the button would protect nothing.
+        switching = request.method == "PUT" and bool(
+            PERSONA_SWITCH.match(request.url.path)
+        )
+        return reading or talking or switching
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

@@ -24,6 +24,7 @@ from kai.backend.auth import install_auth
 from kai.backend.device import Device
 from kai.backend.errors import install_handlers
 from kai.backend.interface import Interface
+from kai.backend.personas import PersonaService
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import companion as companion_routes
 from kai.backend.routes import console as console_routes
@@ -38,6 +39,7 @@ from kai.backend.routes import nodes as node_routes
 from kai.backend.routes import observability as observability_routes
 from kai.backend.routes import outbound as outbound_routes
 from kai.backend.routes import personality as personality_routes
+from kai.backend.routes import personas as persona_routes
 from kai.backend.routes import plans as plan_routes
 from kai.backend.routes import route as route_routes
 from kai.backend.routes import runs as run_routes
@@ -69,6 +71,7 @@ from kai.orchestrator import Runs
 from kai.outbound import Outbound
 from kai.personality import Personality
 from kai.personality.mood import Mood
+from kai.personas import Personas
 from kai.planner import Planner
 from kai.router import Router, TaskKind
 from kai.skills import Skills
@@ -238,6 +241,16 @@ def _mount_avatar(app: FastAPI) -> None:
     failing startup. A host with no models still serves the page, and the
     wardrobe shows its own "model not found" rather than taking the backend down.
     """
+    # Persona packages' avatar.vrm and preview.png, under /avatar so the page's
+    # cookie can load them like any other model. A route, not a mount: only
+    # those two files, never persona.toml or the voice sample. Registered
+    # before the /avatar mount, which would otherwise answer first.
+    app.add_api_route(
+        "/avatar/personas/{persona_id}/{name}",
+        persona_routes.asset,
+        methods=["GET", "HEAD"],
+        include_in_schema=False,
+    )
     models = (
         Path(os.environ.get("KAI_AVATAR_DIR", "~/kai/avatar")).expanduser() / "avatars"
     )
@@ -435,6 +448,25 @@ def create_app(
         app.state.voice = runtime.own(
             "voice", voice, lambda: Voice.from_config(resolved_config), closer=None
         )
+        # Persona packages. After the voice, the personality and the device,
+        # because a switch changes all three - and applied now, so a restart
+        # comes back as whoever was speaking.
+        app.state.persona = PersonaService(
+            Personas(
+                resolved_config.personality.personas_dir or Path("/nonexistent"),
+                resolved_config.personality.active_file
+                or resolved_config.data_dir / "active_persona",
+            ),
+            app.state.personality,
+            app.state.voice,
+            app.state.device,
+            app.state.memory,
+            resolved_config.personality.sovits_personas_root,
+        )
+        try:
+            app.state.persona.apply()
+        except Exception:  # noqa: BLE001 - a broken package must not stop Kai
+            log.exception("could not apply the active persona; Kai is herself")
         # Module 24. The one door: everything that asks Kai something comes
         # through here, so there is one copy of assemble-route-run and one
         # answer to "which model, and why". Built after speech and vision
@@ -598,6 +630,7 @@ def create_app(
     app.include_router(login_routes.router)
     app.include_router(tool_routes.router)
     app.include_router(personality_routes.router)
+    app.include_router(persona_routes.router)
     app.include_router(plan_routes.router)
     app.include_router(run_routes.router)
     app.include_router(node_routes.router)

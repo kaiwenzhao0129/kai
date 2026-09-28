@@ -275,6 +275,14 @@ class Store:
                     "UPDATE memories SET confirmed_at = created_at"
                 )
                 log.info("existing memories marked confirmed (schema %s -> 4)", was)
+            turn_columns = {
+                row["name"]
+                for row in self._connection.execute("PRAGMA table_info(turns)")
+            }
+            if "persona_id" not in turn_columns:
+                # Attribution only: which persona spoke. Memories stay shared,
+                # so nothing else gains the column.
+                self._connection.execute("ALTER TABLE turns ADD COLUMN persona_id TEXT")
             if "evidence" not in columns:
                 # Asked of the table rather than version-gated, for the reason
                 # `confirmed_at` gives above.
@@ -719,14 +727,21 @@ class Store:
             turn_count=row["turn_count"],
         )
 
-    def add_turn(self, conversation_id: int, role: str, content: str) -> int:
+    def add_turn(
+        self,
+        conversation_id: int,
+        role: str,
+        content: str,
+        persona_id: str | None = None,
+    ) -> int:
         with self._write() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO turns (conversation_id, role, content, created_at)
-                VALUES (?, ?, ?, ?) RETURNING id
+                INSERT INTO turns
+                    (conversation_id, role, content, created_at, persona_id)
+                VALUES (?, ?, ?, ?, ?) RETURNING id
                 """,
-                (conversation_id, role, content, _now()),
+                (conversation_id, role, content, _now(), persona_id),
             )
             return int(cursor.fetchone()["id"])
 
@@ -748,6 +763,7 @@ class Store:
                 role=row["role"],
                 content=row["content"],
                 created_at=_parse(row["created_at"]),
+                persona_id=_persona_of(row),
             )
             for row in self._query(sql, tuple(params))
         ]
@@ -767,6 +783,7 @@ class Store:
                 role=row["role"],
                 content=row["content"],
                 created_at=_parse(row["created_at"]),
+                persona_id=_persona_of(row),
             )
             for row in self._query(
                 """
@@ -797,6 +814,7 @@ class Store:
                 role=row["role"],
                 content=row["content"],
                 created_at=_parse(row["created_at"]),
+                persona_id=_persona_of(row),
             )
             for row in self._query(
                 "SELECT * FROM turns WHERE created_at >= ? AND created_at < ?"
@@ -939,3 +957,9 @@ def _record(row: sqlite3.Row) -> Record:
         confirmed_at=_parse(row["confirmed_at"]) if row["confirmed_at"] else None,
         evidence=row["evidence"],
     )
+
+
+def _persona_of(row: sqlite3.Row) -> str | None:
+    """Tolerates a query that did not select the column (a join, a view)."""
+    # .keys(), not `in row`: membership on a sqlite3.Row tests its values.
+    return row["persona_id"] if "persona_id" in row.keys() else None  # noqa: SIM118
