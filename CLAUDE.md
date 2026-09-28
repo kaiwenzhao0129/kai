@@ -273,8 +273,9 @@ Character Integration* — is the current plan and succeeds
 acceptance pair **both hold**, which is the result the audit insists on: one
 without the other is the wrong answer. The `unit` row needed fixing first, because
 it asked the *system* manager about a *user* unit and so reported FAIL against a
-backend answering in 0.03 s. **Next is Phase C** — pull the satellite's power
-mid-chat and bring it back. On Venus:
+backend answering in 0.03 s. **Phase C and D1 have since been done** — see
+*Where Phase 5 stands* below. The two probes are still the first thing to run
+on Venus:
 
 ```bash
 ./deploy/daily-life.py verify     # Phase A: is this a working Kai at all?
@@ -285,6 +286,65 @@ Then the satellite (Phase C: pull its power mid-chat, bring it back), then voice
 → vision → companion → a day of living with it (Phase D). The audit's last
 section lists each row and what it must not become: no new module, no second
 anything, no refactor.
+
+### Where Phase 5 stands — 2026-09-28
+
+**Done**
+
+- **Phase C, the satellite** — C1-C7 pass (verdicts above). The finding that
+  outlived it, *presence is not ability*, is closed: since #166 `node-present`
+  makes the loaded model **generate**, not just answer `/api/tags`. Since #167
+  it asks at the context the model is already loaded with, so the half-hourly
+  check no longer reloads `qwen3:14b` at 4096 (it cost ~7 s of the next
+  message). #166 also stops chat being routed to a vision model: the router
+  sorts avoided capabilities first.
+- **D1, voice — both directions.**
+  - Listening: `/` is served over HTTPS by `tailscale serve` on `:8443`, which
+    is what the browser microphone needs for `/chat/voice`.
+  - Speaking (#164): `POST /speech/say`, one sentence at a time while the reply
+    streams, with lip-sync driven by the audio itself.
+  - Since #170 the voice is **GPT-SoVITS**, cloned from a 4.3 s line in
+    `~/kai/sovits/sovits_data/ref/`. The container is at `~/kai/sovits`, **not
+    in git**, and its README is the setup doc. Piper stays behind it, so a dead
+    container changes her voice and never silences her.
+  - #171 fixed Japanese replies (they were read as English) and merges one-
+    to three-word lines, which garbled most.
+  - Numbers and knobs are in `docs/speech.md`.
+- **The 3D companion is the face on `/`** (#157-#162), and its **wardrobe** is
+  outfit *sets* built from the Booth packs (#168, #169). The converter is
+  `tools/wardrobe/` and the output is in `~/kai/avatar/avatars/manuka/sets/`.
+- **The dorm Wi-Fi keeps IPv4 after a roam** (#165): `docs/network.md`.
+
+**Measured 2026-09-28, and why the voice stays on the CPU.** The same lines
+were run both ways, with the chat model resident:
+
+| | CPU (as deployed) | the 3080, fp16 |
+|---|---|---|
+| voice | **1.5× realtime**; ~1-2 s to her first sentence | **does not run**: the weights fail to load with 378 MB free, and every request errors `KeyError: 'default'` |
+| `qwen3:14b` | 74.5 tok/s, 100% GPU | unchanged, but only because SoVITS failed |
+
+The card has ~1.65 GB free beside `qwen3:14b` at 16k context, and SoVITS needs
+more. Moving it there means making room: a smaller context, or a quantised KV
+cache. That is a change to the chat model, so it is a person's decision. The
+compose file takes `SOVITS_DEVICE=cuda SOVITS_HALF=true` for when there is room.
+On the CPU, `start-api.sh` must pass `-fp`: api.py switches to fp16 whenever it
+can *see* a card, and fp16 on the CPU took 45 s a line.
+
+**Open**
+
+- **D2 vision** — there is still no camera on Venus.
+- **D3 companion** — a person watching it on the touch display while a real
+  turn changes the mood.
+- **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- Voice: time to first audio is ~1-2 s (Piper's was ~70 ms), and an occasional
+  line still garbles. Both are properties of SoVITS on a CPU, not bugs to chase.
+- Wardrobe:
+  - Detective Diary is missing its textures (they come from the pack's shared
+    download).
+  - Dark Alice has three guessed part pairings.
+  - The skin, eye and makeup texture packs are not wired in.
+- `avahi-daemon` was found pinning a core for 30+ h on 2026-09-28 and was
+  restarted. If it comes back, something on the dorm LAN is flooding mDNS.
 
 ### Applied: the "Poised Confidante" persona (2026-09-23)
 
