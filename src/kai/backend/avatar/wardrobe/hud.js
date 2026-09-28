@@ -40,6 +40,14 @@ const STYLES = `
 .kai-hud footer .gpu{flex:none;white-space:nowrap}
 .kai-hud.err footer .msg{color:#ff9aa6;opacity:1}
 .kai-hud.docked{position:absolute;max-height:calc(100% - 24px)}
+/* Collapsed, it is a button - and must look like one. It used to be a 55%-opaque
+   grey card with a status line, which on the home page's light panel read as a
+   smudge; "where is the wardrobe?" was the result. Solid, labelled, no footer. */
+.kai-hud.collapsed{opacity:1;border-radius:999px;background:rgba(24,20,38,.86);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.kai-hud.collapsed footer,.kai-hud.collapsed .bar{display:none}
+.kai-hud.collapsed header{padding:7px 14px 7px 12px}
+.kai-hud.collapsed:hover{background:rgba(124,92,255,.92)}
+.kai-hud .icon{font-size:14px;line-height:1}
 .kai-hud .sets{display:flex;flex-direction:column;gap:3px}
 .kai-hud .sets button{text-align:left;background:rgba(255,255,255,.04);color:inherit;border:1px solid rgba(255,255,255,.08);
   border-radius:6px;padding:5px 8px;font:inherit;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
@@ -82,8 +90,9 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
   const bar = h('div', { className: 'bar' });
 
   const root = h('div', { className: 'kai-hud' + (collapsed ? ' collapsed' : '') },
-    h('header', { title: 'Wardrobe' },
-      h('span', { className: 'dot' }), h('b', { textContent: 'Wardrobe' }), h('span', { className: 'chev', textContent: '▾' })),
+    h('header', { title: 'Change what Kai is wearing', role: 'button', tabIndex: 0 },
+      h('span', { className: 'dot' }), h('span', { className: 'icon', textContent: '👗', ariaHidden: 'true' }),
+      h('b', { textContent: 'Wardrobe' }), h('span', { className: 'chev', textContent: '▾' })),
     bar,
     h('div', { className: 'body' },
       charRow,
@@ -101,9 +110,16 @@ export function createWardrobeHUD(api, wardrobe, { container = document.body, co
   if (container !== document.body) root.classList.add('docked');
   container.append(root);
 
-  root.querySelector('header').addEventListener('click', () => {
+  const header = root.querySelector('header');
+  const flip = () => {
     root.classList.toggle('collapsed');
+    header.setAttribute('aria-expanded', String(!root.classList.contains('collapsed')));
     try { localStorage.setItem(KEY, root.classList.contains('collapsed') ? '1' : '0'); } catch {}
+  };
+  header.setAttribute('aria-expanded', String(!collapsed));
+  header.addEventListener('click', flip);
+  header.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); }
   });
 
   const run = (p) => Promise.resolve(p).catch(() => {}); // errors surface via the 'error' event
