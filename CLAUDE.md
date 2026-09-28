@@ -237,7 +237,9 @@ Infrastructure before features. Current priority:
 1. Protect existing data — *backups run nightly since 2026-09-05*
 2. Reliable storage
 3. Reliable networking — *at UCSD since 2026-09-20: Venus on dorm Wi-Fi, the
-   gaming PC on a direct 2.5 GbE cable. The Wi-Fi's slow boot is an open item*
+   gaming PC on a direct 2.5 GbE cable. The Wi-Fi's slow boot is an open item;
+   its post-roam lease loss was fixed 2026-09-27 (`docs/network.md`, *The Wi-Fi
+   loses its lease*: 5 GHz only, `ipv4.may-fail no`, `kai-wifi-watchdog`)*
 4. Reliable development environment
 5. Git/GitHub workflow
 6. Runtime environment
