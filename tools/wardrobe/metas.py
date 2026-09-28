@@ -58,6 +58,11 @@ def walk(data, dest, gmap):
 
 total = {}
 for zpath in sorted(ZIPS.glob("*.zip")):
+    done = OUT / zpath.stem / "guid_map.json"
+    if done.exists():
+        # Mapped on an earlier run: reuse it rather than re-reading the zip.
+        total.update(json.loads(done.read_text()))
+        continue
     gmap = {}
     walk(zpath.read_bytes(), OUT / zpath.stem, gmap)
     if gmap:

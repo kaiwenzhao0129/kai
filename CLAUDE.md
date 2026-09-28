@@ -343,6 +343,21 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
+- **Wardrobe batch 2 (2026-09-28).** 35 new Booth packs unpacked on Venus
+  (`unpack.py`/`metas.py` now skip packs already done).
+  - Built 10 outfit sets (Punk corset, Alluring, Itazura Devil, SWAN,
+    Pastel Wave, Today bikini, Succubus bikini, Frill neko wear, Quest Gear,
+    Inuinubone) and 5 extras (Bloom and Soft long hair, Doggy ears & tail,
+    Platform canvas shoes, the Quest Gear hat).
+  - Converter: `variant_glob`, `default_off`, and rigid accessories (no
+    armature) bound whole to `attach_to`.
+  - Renderer: a garment's texture now scales her costume's rim light, which had
+    painted black cloth brown.
+  - Not converted: Love♡Cubus, PinkPudding hair, MAMOMING hair and the Tribal
+    arm warmer (hashed-override prefabs that need role tables); the pup collar
+    (raw FBX, no Unity materials); the skin/eye/makeup texture packs (no
+    texture-pack support yet). CCMATILDA K-Style is the existing K-Style
+    (identical FBX). AMI01 eye texture is a RAR that Windows tar cannot read.
 - **Canvas, Track B (2026-09-28, spec §6): done.**
   - A board of three places beside the avatar (notes, timers, 3D shapes) and a
     scene behind her (`plain`, `room`, `night`), all in memory.

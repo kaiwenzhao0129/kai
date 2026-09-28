@@ -52,7 +52,10 @@ def graft_onto_body(base_fbx: str, attach_to: str) -> None:
     `attach_to`, and point the meshes at the merged rig. The GLB then carries
     Hips...Head like any outfit, and the runtime binds it the same way.
     """
-    accessory = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    # A rigid accessory (the Quest Gear hat) has no armature at all: its mesh
+    # is modelled where it sits on the avatar, and Unity parents it to the head.
+    # It is bound whole to `attach_to` below instead of being merged.
+    accessory = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
     # Where the accessory's meshes really are, taken BEFORE the join: joining
     # reparents them onto the body armature keeping their local transform, so
     # an accessory armature with a unit scale (the earrings': 0.001) leaves
@@ -67,15 +70,27 @@ def graft_onto_body(base_fbx: str, attach_to: str) -> None:
     for o in added:
         if o.type == "MESH":
             bpy.data.objects.remove(o, do_unlink=True)  # only its skeleton is wanted
-    roots = [b.name for b in accessory.data.bones if b.parent is None]
-    # Bones the body already has (an earring rig's own `Head`) keep the body's;
-    # the accessory's copy would be renamed by the join and left dangling.
-    shared = {b.name for b in accessory.data.bones} & {b.name for b in body.data.bones}
-    bpy.ops.object.select_all(action="DESELECT")
-    accessory.select_set(True)
-    body.select_set(True)
-    bpy.context.view_layer.objects.active = body
-    bpy.ops.object.join()
+    if accessory is None:
+        for o in bpy.data.objects:
+            if o.type == "MESH" and o.name in placed:
+                group = o.vertex_groups.new(name=attach_to)
+                group.add(range(len(o.data.vertices)), 1.0, "REPLACE")
+                o.modifiers.new("Armature", "ARMATURE").object = body
+        accessory = body  # nothing to merge
+        roots, shared = [], set()
+    else:
+        roots = [b.name for b in accessory.data.bones if b.parent is None]
+        # Bones the body already has (an earring rig's own `Head`) keep the
+        # body's; the accessory's copy would be renamed by the join and left
+        # dangling.
+        shared = {b.name for b in accessory.data.bones} & {
+            b.name for b in body.data.bones
+        }
+        bpy.ops.object.select_all(action="DESELECT")
+        accessory.select_set(True)
+        body.select_set(True)
+        bpy.context.view_layer.objects.active = body
+        bpy.ops.object.join()
     bpy.ops.object.mode_set(mode="EDIT")
     edit = body.data.edit_bones
     anchor = edit.get(attach_to)

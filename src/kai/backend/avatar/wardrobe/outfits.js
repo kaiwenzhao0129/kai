@@ -326,6 +326,10 @@ export class OutfitSets extends EventTarget {
         for (const mat of [m.material].flat()) {
           if ('map' in mat) mat.map = tex;
           if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = tex;
+          // Her costume's rim light is beige and *added*: a soft glow on her
+          // light uniform, a brown haze over black cloth (Alluring, Itazura
+          // Devil). Scaled by the garment's own colour, dark cloth gets none.
+          if ('rimMultiplyTexture' in mat) mat.rimMultiplyTexture = tex;
           mat.needsUpdate = true;
         }
       }
@@ -465,7 +469,11 @@ export function bindOutfit(outfit, vrm, rest, material) {
     if (material) {
       const src = [mesh.material].flat()[0];
       const mat = material.clone();
-      if (src?.map) { mat.map = src.map; if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = src.map; }
+      if (src?.map) {
+        mat.map = src.map;
+        if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = src.map;
+        if ('rimMultiplyTexture' in mat) mat.rimMultiplyTexture = src.map; // see the swap above
+      }
       mat.side = THREE.DoubleSide;
       mat.transparent = false;
       mat.alphaTest = 0.5;
