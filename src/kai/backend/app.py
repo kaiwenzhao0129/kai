@@ -82,6 +82,7 @@ from kai.router import Router, TaskKind
 from kai.skills import Skills
 from kai.speech import Speech
 from kai.speech.models import VoiceState
+from kai.speech.moods import MoodClips
 from kai.speech.voice import EVENT_PRODUCER as VOICE_EVENT_PRODUCER
 from kai.speech.voice import Voice
 from kai.tasks import Tasks
@@ -436,6 +437,11 @@ def create_app(
         app.state.mood = Mood()
         # Lines Kai started (`speak_up`), newest served at GET /device/said.
         app.state.said = Said()
+        # Her voice by mood, from clips someone recorded (kai/speech/moods.py).
+        app.state.mood_clips = MoodClips(
+            resolved_config.voice.mood_clips_dir,
+            resolved_config.voice.sovits_mood_root,
+        )
         app.state.personality = runtime.own(
             "personality",
             personality,
