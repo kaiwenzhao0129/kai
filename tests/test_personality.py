@@ -479,6 +479,18 @@ def test_put_still_accepts_the_v1_body(client, adapter) -> None:
     assert "You are blunt." in adapter.seen[-1][0].content
 
 
+def test_long_custom_instructions_are_read_back(client) -> None:
+    """Up to 8000 characters of house rules; past 4000 the page once failed."""
+    rules = "Never end on a service line. " * 250  # 7250 characters
+    body = {"name": "Kai", "custom_instructions": rules}
+    assert client.put("/personality", json=body).status_code == 200
+    response = client.get("/personality")
+    assert response.status_code == 200
+    assert response.json()["profile"]["custom_instructions"] == rules
+    too_long = {"name": "Kai", "custom_instructions": "x" * 8_001}
+    assert client.put("/personality", json=too_long).status_code == 422
+
+
 def test_put_rejects_a_strength_outside_the_range(client) -> None:
     response = client.put(
         "/personality", json={"name": "Kai", "traits": {"blunt": 4.0}}
