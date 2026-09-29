@@ -32,8 +32,15 @@ UNATTRIBUTED = "unknown"
 All of them collapse to this one row, so unattributed repeats cannot be
 shown to be independent and do not count as though they were."""
 
-SCHEMA_VERSION = 6
-"""6 added `memories.persona_id`, NULL meaning shared - which is what every
+SCHEMA_VERSION = 7
+"""7 added `forgotten_sources`: where a forgotten memory came from, so the
+conversation it was distilled out of is not distilled again. Before it, forgetting
+a summary made its conversation "owed" (`settled_conversations` looks for a
+summary) and the next consolidation wrote the forgotten memory straight back -
+2026-09-29, the owner deleted "moving to UCSD" and it returned within the hour.
+A new table, created if absent; nothing to migrate.
+
+6 added `memories.persona_id`, NULL meaning shared - which is what every
 existing memory is, so the `ALTER` needs no backfill.
 
 5 added `memory_evidence` and the `memories.evidence` count it summarises.
@@ -150,6 +157,13 @@ CREATE TRIGGER IF NOT EXISTS memory_vectors_stale
 AFTER UPDATE OF content ON memories BEGIN
     DELETE FROM memory_vectors WHERE memory_id = old.id;
 END;
+
+-- Sources of memories someone forgot. A conversation listed here is never
+-- distilled again: forgetting has to stick.
+CREATE TABLE IF NOT EXISTS forgotten_sources (
+    source       TEXT PRIMARY KEY,
+    forgotten_at TEXT NOT NULL
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS conversations (
     id         INTEGER PRIMARY KEY,
@@ -568,12 +582,32 @@ class Store:
 
     def delete_memory(self, memory_id: int) -> bool:
         with self._write() as connection:
-            return (
+            # Where it came from, first: the evidence rows go with the memory.
+            sources = [
+                row[0]
+                for row in connection.execute(
+                    """
+                    SELECT source FROM memories WHERE id = ?
+                    UNION
+                    SELECT source FROM memory_evidence WHERE memory_id = ?
+                    """,
+                    (memory_id, memory_id),
+                )
+                if row[0] and str(row[0]).startswith("conversation:")
+            ]
+            deleted = (
                 connection.execute(
                     "DELETE FROM memories WHERE id = ?", (memory_id,)
                 ).rowcount
                 > 0
             )
+            if deleted and sources:
+                now = datetime.now(UTC).isoformat()
+                connection.executemany(
+                    "INSERT OR IGNORE INTO forgotten_sources VALUES (?, ?)",
+                    [(source, now) for source in sources],
+                )
+            return deleted
 
     def search_memories(
         self, query: str, kind: Kind | None, limit: int, scope: Scope | None = None
@@ -956,6 +990,11 @@ class Store:
                     SELECT 1 FROM memory_evidence e
                     JOIN memories m ON m.id = e.memory_id
                     WHERE m.kind = ? AND e.source = 'conversation:' || c.id
+                )
+                -- Something distilled from it was forgotten: leave it be.
+                AND NOT EXISTS (
+                    SELECT 1 FROM forgotten_sources f
+                    WHERE f.source = 'conversation:' || c.id
                 )
                 GROUP BY c.id
                 HAVING MAX(t.created_at) < ?
