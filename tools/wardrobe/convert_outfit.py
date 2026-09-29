@@ -350,8 +350,43 @@ for ob in bpy.data.objects:
     else:
         ob.data.materials.append(new[0])
 
+# Drop shape keys no variant uses (build_sets.py `keep_shapes`).
+if "keep_shapes" in spec:
+    for o in bpy.data.objects:
+        if o.type != "MESH" or not o.data.shape_keys:
+            continue
+        wanted = set(spec["keep_shapes"].get(o.name, ()))
+        blocks = o.data.shape_keys.key_blocks
+        for kb in list(blocks)[1:]:
+            if kb.name not in wanted:
+                o.shape_key_remove(kb)
+        if len(o.data.shape_keys.key_blocks) == 1:
+            o.shape_key_remove(o.data.shape_keys.key_blocks[0])  # just the basis
+
+# Bones re-parented for Kai's pose (see build_sets.py `reparent`).
+if spec.get("reparent"):
+    rig = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+    if rig is not None:
+        bpy.context.view_layer.objects.active = rig
+        bpy.ops.object.mode_set(mode="EDIT")
+        edit = rig.data.edit_bones
+        for child, parent in spec["reparent"].items():
+            if edit.get(child) and edit.get(parent):
+                edit[child].parent = edit[parent]
+                edit[child].use_connect = False
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+# Draco: Alluring was 12.8 MB and Inuinubone 26 MB, almost all geometry, which
+# is what made them slow to put on. The page decodes it (outfits.js).
 bpy.ops.export_scene.gltf(
     filepath=spec["out_glb"],
+    export_draco_mesh_compression_enable=bool(spec.get("draco", True)),
+    export_draco_mesh_compression_level=6,
+    export_draco_position_quantization=14,
+    export_draco_normal_quantization=10,
+    export_draco_texcoord_quantization=12,
+    export_draco_color_quantization=10,
+    export_draco_generic_quantization=12,
     export_format="GLB",
     export_skins=True,
     export_morph=True,

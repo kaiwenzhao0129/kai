@@ -350,6 +350,23 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
   - Distilling labels the character's lines and lets the model mark
     `only_with` preferences.
   - A preference reached under two personas is widened to shared.
+- **Wardrobe round 3 (2026-09-28).**
+  - Outfits are Draco-compressed and keep only shape keys a variant uses
+    (Alluring 12.8 MB -> 1.7 MB). `KAI_WARDROBE_DRACO=0` builds uncompressed
+    for a page older than the decoder - the output dir is the live one.
+  - Material slots the FBX names generically pair metal to the smallest part
+    (Punk corset's two styles had the same shirt).
+  - `reparent` moves cloth bones onto the arm (Quest Gear sleeves), `offset`
+    moves an accessory (the hat), `covers` per piece replaced torso shrinks
+    that sank bare collarbones (Manukaji 2, Itazura).
+  - Softer lights (key 0.9, ambient 0.45): light colourways stopped clipping
+    to white.
+  - Saved looks per set: `avatar/wardrobe/presets.js` (`registerField` adds a
+    field), stored by `/wardrobe/presets` in `data/wardrobe_presets.json`.
+  - The home page frames waist up; "full body" in its links shows head to
+    toe (`KaiAvatar.setFraming`).
+  - Rin's voice is Kai's default (`sovits_data/ref`); the demo `rin` package
+    moved to `~/kai/personas-archive/`.
 - **Wardrobe batch 2 (2026-09-28).** 35 new Booth packs unpacked on Venus
   (`unpack.py`/`metas.py` now skip packs already done).
   - Built 10 outfit sets (Punk corset, Alluring, Itazura Devil, SWAN,

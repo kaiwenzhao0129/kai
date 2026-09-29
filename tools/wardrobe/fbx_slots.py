@@ -37,6 +37,12 @@ for path in args[1:]:
                 s.material.name if s.material else None for s in o.material_slots
             ],
             "size": [round(float(s), 5) for s in size],
+            # Faces per material slot: when a slot's name says nothing
+            # ("Material.006"), size is what tells cloth from its metal trim.
+            "slot_faces": [
+                sum(1 for f in o.data.polygons if f.material_index == i)
+                for i in range(len(o.material_slots))
+            ],
             # Unity's m_BlendShapeWeights index into these, in this order
             # (Basis excluded - Unity has no basis shape).
             "shapes": [k.name for k in keys],

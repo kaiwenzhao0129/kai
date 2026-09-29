@@ -19,6 +19,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { deepDispose } from './dispose.js';
 
 const BUILTIN = 'uniform';
@@ -67,6 +68,11 @@ export class OutfitSets extends EventTarget {
     this.extras = {};
     this._extraOn = new Map();
     this._loader = new GLTFLoader();
+    // Outfits are Draco-compressed (build_sets.py): a fifth of the download.
+    // The decoder comes from the same three.js release the page imports.
+    const draco = new DRACOLoader();
+    draco.setDecoderPath(new URL('libs/draco/gltf/', import.meta.resolve('three/addons/')).href);
+    this._loader.setDRACOLoader(draco);
     this._tex = new THREE.TextureLoader();
     this.ready = this._loadIndex();
 

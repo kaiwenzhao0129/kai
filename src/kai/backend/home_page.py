@@ -274,6 +274,7 @@ _BODY: Final[str] = """
     <div class="links">
       <a href="/console">console</a>
       <a href="/diary">diary</a>
+      <a href="#" id="framing">full body</a>
       <a href="/avatar/">full screen</a>
     </div>
   </section>
@@ -1057,9 +1058,28 @@ const note = (text) => {
 if (!window.WebGLRenderingContext) {
   note("This device can't show the 3D avatar (no WebGL).");
 } else {
+  // Waist up by default on this page; "full body" in the links shows her head
+  // to toe, and the choice is remembered. `?framing=` still wins.
+  let framing = "waist";
+  try { framing = localStorage.getItem("kai.framing") || "waist"; } catch {}
+  const asked = new URLSearchParams(location.search).get("framing");
+  if (asked) framing = asked;
+  const framingLink = document.getElementById("framing");
+  const labelFraming = () => {
+    framingLink.textContent = framing === "full" ? "waist up" : "full body";
+  };
+  labelFraming();
+  framingLink.addEventListener("click", (e) => {
+    e.preventDefault();
+    framing = framing === "full" ? "waist" : "full";
+    if (window.KaiAvatar) window.KaiAvatar.setFraming(framing);
+    try { localStorage.setItem("kai.framing", framing); } catch {}
+    labelFraming();
+  });
   boot({
     container: host,
     feed: true,
+    framing,
     // Dock the wardrobe in the avatar's column: floating over the window, it
     // covered the chat whenever it was opened.
     hudContainer: document.querySelector(".stage"),

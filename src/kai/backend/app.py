@@ -49,6 +49,7 @@ from kai.backend.routes import speech as speech_routes
 from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
 from kai.backend.routes import vision as vision_routes
+from kai.backend.routes import wardrobe as wardrobe_routes
 from kai.backend.routing import BrainProvider, Selector
 from kai.backend.runtime import Runtime
 from kai.backend.scheduler import (
@@ -57,6 +58,7 @@ from kai.backend.scheduler import (
     ensure_consolidation,
     ensure_self_check,
 )
+from kai.backend.wardrobe_presets import WardrobePresets
 from kai.brain import Brain
 from kai.canvas import Canvas
 from kai.config import Config, load_config
@@ -347,6 +349,10 @@ def create_app(
         device: Device = app.state.device
         app.state.canvas = runtime.hold(
             "canvas", Canvas(on_change=lambda revision: device.update(canvas=revision))
+        )
+        # Saved looks per outfit set, shared by every page that shows her.
+        app.state.wardrobe_presets = WardrobePresets(
+            resolved_config.data_dir / "wardrobe_presets.json"
         )
         app.state.governor = runtime.own(
             "governor", governor, lambda: Governor.from_config(resolved_config)
@@ -662,6 +668,7 @@ def create_app(
     app.include_router(companion_routes.router)
     app.include_router(device_routes.router)
     app.include_router(canvas_routes.router)
+    app.include_router(wardrobe_routes.router)
     app.include_router(console_routes.router)
     app.include_router(pending.router)
     # After the routers, so no static file can shadow an endpoint. The mounts are
