@@ -193,6 +193,8 @@ const FACES = {
   confused:  { brow: -3,  lift: -2, mouth: "M140 199 Q150 193 160 199 Q170 205 180 198",
                squint: 0.92, browR: 11 },
   excited:   { brow: -9,  lift: -7, mouth: "M134 190 Q160 218 186 190", squint: 1.12 },
+  annoyed:   { brow: -10, lift: 1,  mouth: "M142 199 Q160 196 178 199", squint: 0.8  },
+  concerned: { brow: 9,   lift: 2,  mouth: "M140 199 Q160 194 180 199", squint: 1.02 },
 };
 
 // Expression is the controller's word, not ours. `lookUp` is the only preset it

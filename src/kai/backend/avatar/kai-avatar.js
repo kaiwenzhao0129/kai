@@ -128,6 +128,16 @@ const STATES = {
     expr: { [P.Happy]: 0.85, [P.Surprised]: 0.4 },
     pose: { lean: 0.04, tilt: -0.03 },
   },
+  // annoyed: irritation at a thing, not hostility - a light frown, chin down.
+  annoyed: {
+    expr: { [P.Angry]: 0.35, browDown: 0.3 },
+    pose: { tilt: -0.04, browHint: 0.2 },
+  },
+  // concerned: worry for someone - a soft sad, head tilted, leaning in.
+  concerned: {
+    expr: { [P.Sad]: 0.5, [P.Surprised]: 0.1 },
+    pose: { lean: 0.04, tilt: 0.07 },
+  },
 };
 
 // Activities (backend ACTIVITIES: idle, listening, thinking, speaking) are an
