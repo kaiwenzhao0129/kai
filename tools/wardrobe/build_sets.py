@@ -59,6 +59,8 @@ TORSO = {
     "Shrink_Spine 2": 1,
 }
 HIPS = {"Shrink_Hips": 1}
+SPINE = {"Shrink_Spine 1": 1, "Shrink_Spine 2": 1}
+THIGHS = {"Shrink_UpperLeg": 1}
 
 SETS = {
     "manukaji2": {
@@ -160,7 +162,8 @@ SETS = {
             "Punk corset Manuka 2": "Style 2",
         },
         "labels": {"Neckless": "Necklace"},
-        "shrink": {**TORSO, **HIPS},
+        "shrink": {},
+        "covers": {"shirts": TORSO, "corset": SPINE, "Skirt": HIPS},
     },
     "alluring": {
         "label": "Alluring",
@@ -176,7 +179,7 @@ SETS = {
             "Corset(Small)": "Corset",
             "Corset(Big~Plus)": "Corset (fuller cut)",
         },
-        "shrink": {**TORSO, **HIPS},
+        "shrink": {},
     },
     "itazura": {
         "label": "Itazura Devil",
@@ -185,7 +188,8 @@ SETS = {
         "kind": "full",
         "variant_glob": "**/for MANUKA/ItazuraDevil/*.prefab",
         "labels": {"TOP": "Top", "Tights.2": "Tights (2)", "Garter.2": "Garter (2)"},
-        "shrink": {**TORSO, **HIPS, "Shrink_UpperLeg": 1},
+        "shrink": {},
+        "covers": {"TOP": TORSO, "Skirt": HIPS},
     },
     "swan": {
         "label": "SWAN",
@@ -194,7 +198,8 @@ SETS = {
         "kind": "full",
         "variant_glob": "SWAN_MANUKA/**/SWAN/MANUKA/*.prefab",
         "labels": {"Chuckles": "Buckles", "Bracelets R": "Bracelets"},
-        "shrink": {**TORSO, **HIPS},
+        "shrink": {},
+        "covers": {"Dress": {**TORSO, **HIPS}},
     },
     "pastelwave": {
         "label": "Pastel Wave",
@@ -254,7 +259,8 @@ SETS = {
         "kind": "full",
         "variants": {"Quesgear_manuka": "Default"},
         "labels": {"BootsCover": "Boot covers", "BackBag": "Backpack"},
-        "shrink": {**TORSO, **HIPS, "Shrink_UpperLeg": 1},
+        "shrink": {},
+        "covers": {"Shirt": TORSO, "Coat": TORSO, "Skirt": HIPS},
     },
     "inuinubone": {
         "label": "Inuinubone",
@@ -264,7 +270,8 @@ SETS = {
         "variants": {"inuinubone-manuka": "Default"},
         "labels": {"long t": "Long tee", "socks1": "Socks", "socks2": "Socks (long)"},
         "groups": {"socks": ["socks1", "socks2"]},
-        "shrink": {**TORSO, **HIPS},
+        "shrink": {},
+        "covers": {"long t": {**TORSO, **HIPS}},
     },
     # Detective Diary is not here: its Manuka pack has meshes and prefabs but no
     # materials or textures - they are in the pack's shared download, which is
@@ -391,6 +398,17 @@ EXTRAS |= {
         "shade": "costume",
         "attach_to": "Head",
     },
+}
+
+# Her whole body, from the pack's FBX. MANUKA.vrm was exported with the skin
+# under her uniform deleted - the lower legs are two seam strips a centimetre
+# wide - so any outfit that shows her legs showed nothing. The runtime wears this
+# body instead of the VRM's whenever a set is on (outfits.js `_wearBody`).
+BODY = {
+    "pack": "MANUKA_ver1.02",
+    "fbx": "**/FBX/MANUKA.fbx",
+    "mesh": "Manuka_body",
+    "material": "**/Materials/lilToon/Manuka_body.mat",
 }
 
 guids = load_guids(EX)
@@ -740,6 +758,11 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
         # tattoo renders as a solid block without it).
         if first_parts.get(m) is False or m in cfg.get("default_off", ()):
             part["default"] = False
+        # `covers`: the body areas this piece hides, pulled in only while it
+        # is worn - so a revealing set, or a top switched off, shows the body
+        # whole instead of a chest shrunk for cloth that is not there.
+        if m in cfg.get("covers", {}):
+            part["shrink"] = cfg["covers"][m]
         parts[m] = part
     for v in variants.values():
         v.pop("_keys", None)
@@ -767,8 +790,48 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
     return entry
 
 
+def build_body(out_root: Path = OUT) -> dict:
+    """The complete `Manuka_body`, with its shape keys and her lilToon skin."""
+    pack = EX / BODY["pack"]
+    fbx = next(pack.glob(BODY["fbx"]))
+    mat = next(pack.glob(BODY["material"]))
+    # The material's own .meta names its guid; the pack map may list the
+    # asset under another copy of the same path.
+    meta = mat.with_name(mat.name + ".meta").read_text(encoding="utf-8")
+    guid = re.search(r"guid: ([0-9a-f]{32})", meta).group(1)
+    key, entry = mat_info(guid)
+    out = out_root / "_body"
+    spec = {
+        "fbx": str(fbx),
+        "out_glb": str(out / "outfit.glb"),
+        "tex_dir": str(out / "tex"),
+        "max_tex": 2048,  # skin is seen close up
+        "bake": {key: entry},
+        "meshes": {BODY["mesh"]: [key]},
+    }
+    spec_path = Path("/tmp/kaitts") / "spec-_body.json"
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    run = subprocess.run(
+        [
+            str(BLENDER),
+            "-b",
+            "--python",
+            str(HERE / "convert_outfit.py"),
+            "--",
+            str(spec_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if not any(line.startswith("RESULT ") for line in run.stdout.splitlines()):
+        raise RuntimeError(f"body: conversion failed\n{run.stdout[-2000:]}")
+    print(f"body: {BODY['mesh']} from {fbx.name}")
+    return {"file": "outfit.glb", "version": int(time.time()), "mesh": BODY["mesh"]}
+
+
 def main(argv):
-    wanted = argv or [*SETS, *EXTRAS]
+    wanted = argv or ["body", *SETS, *EXTRAS]
     index_path = OUT / "index.json"
     index = (
         json.loads(index_path.read_text(encoding="utf-8"))
@@ -778,7 +841,9 @@ def main(argv):
     index.setdefault("sets", {})
     index.setdefault("extras", {})
     for item in wanted:
-        if item in SETS:
+        if item == "body":
+            index["body"] = build_body()
+        elif item in SETS:
             index["sets"][item] = build(item, SETS[item])
         elif item in EXTRAS:
             # Extras live under _extras/ so an id can never collide with a set.
