@@ -318,6 +318,8 @@ const MOOD_HUE = {
   relaxed:   "165 40% 46%",
   sad:       "216 44% 56%",
   angry:     "6 62% 56%",
+  annoyed:   "14 48% 52%",
+  concerned: "250 30% 58%",
   surprised: "280 46% 62%",
   confused:  "265 32% 58%",
 };

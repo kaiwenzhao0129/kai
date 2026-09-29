@@ -63,6 +63,8 @@ Emotion = Literal[
     "surprised",
     "confused",
     "excited",
+    "annoyed",
+    "concerned",
 ]
 
 CONTROLLER: Final[Controller] = Controller()
@@ -89,6 +91,12 @@ EMOTIONS: Final[frozenset[str]] = frozenset(
         # reaching for them. See below.
         "confused",
         "excited",
+        # Two more on 2026-09-29, from the owner's v1.1 brief: the feelings
+        # short of `angry` and `sad` that a companion needs most - irritation
+        # at a thing, and worry for someone. Blended from presets like the two
+        # above (`companion/models.py`, `avatar/kai-avatar.js`).
+        "annoyed",
+        "concerned",
     }
 )
 """What Kai can feel. Six are VRM presets; two are not.

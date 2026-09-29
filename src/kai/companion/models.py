@@ -151,6 +151,10 @@ VRM_PRESET: Final[dict[str, str]] = {
     # `excited` is a shade of happy rather than a different thing, so the
     # nearest preset is genuinely near.
     "excited": "happy",
+    # Softer than their presets, which the 3D face renders at partial weight;
+    # a preset-only renderer shows the nearest whole one.
+    "annoyed": "angry",
+    "concerned": "sad",
 }
 """Feelings that are not VRM presets, and the preset a VRM renderer should use.
 
