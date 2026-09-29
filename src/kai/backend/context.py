@@ -30,7 +30,7 @@ withheld at all, and anything dropped is logged.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -315,6 +315,67 @@ def _best_effort(name: str, read, degraded: list[str], default, reraise=()):
         return default
 
 
+NOW_PREAMBLE = "Right now: "
+
+PINNED_PREAMBLE = (
+    "What you always know - about Kaiwen and your world, whether or not it comes up:\n"
+)
+
+DIARY_PREAMBLE = (
+    "From your own diary - your words, about a recent day. Let it colour what "
+    "you bring up; never recite it:\n"
+)
+
+DIARY_DAYS = 2
+"""How old a diary entry may be and still be brought up. Past that it is not
+what is on her mind; the diary itself is one tool call away."""
+
+DIARY_CHARS = 700
+"""An excerpt, not the entry: enough for the gist of the day, and cheap - this
+block is re-read every turn."""
+
+
+@dataclass(frozen=True, slots=True)
+class Grounding:
+    """Where and when Kai is, and what she always knows (2026-09-29).
+
+    Everything here varies - the clock by the minute - so it rides in the
+    per-turn block, behind the history, never in the system prompt: see
+    `Brain.build_messages` and `routes/chat.py` `today_line`.
+    """
+
+    location: str = ""
+    pinned: tuple[str, ...] = ()
+    diary: Any = None
+    """`kai.diary.Diary`, for her most recent entry."""
+    now: Callable[[], datetime] | None = None
+    """For tests. The server's local time otherwise."""
+
+    def clock(self) -> str:
+        local = (self.now() if self.now else datetime.now(UTC)).astimezone()
+        where = f", in {self.location}" if self.location else ""
+        return (
+            f"{NOW_PREAMBLE}{local:%A} {local.day} {local:%B} {local.year}, "
+            f"{local:%H:%M}{where}."
+        )
+
+    def recent_diary(self) -> str:
+        if self.diary is None:
+            return ""
+        entries = self.diary.entries(limit=1)
+        if not entries:
+            return ""
+        entry = entries[0]
+        today = (self.now() if self.now else datetime.now(UTC)).astimezone().date()
+        if (today - entry.entry_date).days > DIARY_DAYS:
+            return ""
+        text = " ".join(entry.body.split())
+        if len(text) > DIARY_CHARS:
+            text = text[:DIARY_CHARS].rsplit(" ", 1)[0] + " ..."
+        title = f"{entry.title.strip()} - " if entry.title else ""
+        return f"({entry.entry_date:%A %d %B}) {title}{text}"
+
+
 class ContextBuilder:
     """Assembles what the model sees. Owns nothing; reads everything."""
 
@@ -333,7 +394,11 @@ class ContextBuilder:
         min_tools_to_select: int = MIN_TOOLS_TO_SELECT,
         max_tools: int = MAX_TOOLS,
         persona_id: str | None = None,
+        grounding: Grounding | None = None,
     ) -> None:
+        self._grounding = grounding
+        """The clock, the place, her diary and the pinned knowledge. `None`
+        (most tests, and the tool-selection path) leaves all four out."""
         self._memory = memory
         self._scope = Scope(persona_id)
         """Who is speaking, so recall shows shared memories plus that persona's
@@ -374,6 +439,13 @@ class ContextBuilder:
         blocks: list[str] = []
         recalled = 0
         degraded: list[str] = []
+        grounding = self._grounding
+
+        # When and where, before anything else: "tonight", "this weekend" and
+        # "it's late" all depend on it, and nothing else in front of the model
+        # carries a clock (the system prompt has the date only, on purpose).
+        if grounding is not None:
+            blocks.append(grounding.clock())
 
         # First in the block, and short. It colours how the rest is read, and a
         # feeling stated after a page of retrieved facts reads as an
@@ -389,6 +461,18 @@ class ContextBuilder:
         # and inserted here, because one half of it - which sources failed on
         # this turn - is not known until they have all been tried.
         condition_at = len(blocks)
+
+        # Kaiwen, always - not only when a message happens to name him.
+        pinned = ""
+        if grounding is not None and grounding.pinned and self._knowledge is not None:
+            pinned = _best_effort(
+                "knowledge",
+                lambda: self._knowledge.pinned(grounding.pinned),
+                degraded,
+                "",
+            )
+            if pinned:
+                blocks.append(f"{PINNED_PREAMBLE}{pinned}")
 
         if self._memory is not None:
             wanted = _best_effort("preferences", self._wanted, degraded, [])
@@ -448,8 +532,23 @@ class ContextBuilder:
             known = _best_effort(
                 "knowledge", lambda: self._knowledge.context_for(prompt), degraded, ""
             )
+            # What the pinned block already said is not said twice.
+            if known and pinned:
+                known = "\n\n".join(
+                    part
+                    for part in known.split("\n\n")
+                    if part not in pinned
+                    and part.split(" (", 1)[0] not in grounding.pinned
+                )
             if known:
                 blocks.append(f"{KNOWLEDGE_PREAMBLE}{known}")
+
+        # Her own diary, like her mood: her state, not something looked up for
+        # the question, so it is not gated on `recall`.
+        if grounding is not None:
+            written = _best_effort("diary", grounding.recent_diary, degraded, "")
+            if written:
+                blocks.append(f"{DIARY_PREAMBLE}{written}")
 
         working = _best_effort(
             "working", lambda: self.working(conversation_id), degraded, ""
