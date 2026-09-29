@@ -17,6 +17,10 @@ account, no API key and a server you can run yourself - which is why it is here
 rather than mail, whose credentials Kai would have to hold to send anything at
 all.
 
+`webhook` (2026-09-29) hands the notification to an automation tool the owner
+runs - n8n, Home Assistant, a desktop listener - as signed JSON, and leaves
+what happens next to it.
+
 ## What leaves the machine
 
 Everything in the notification. On `ntfy.sh` that means the title and body of
@@ -28,10 +32,13 @@ who would rather it did not.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from kai.config import OutboundConfig
@@ -133,7 +140,64 @@ class NtfyChannel:
         return f"published to {self._server} as {status}"
 
 
-KNOWN = ("log", "ntfy")
+class WebhookChannel:
+    """POSTs the notification as JSON to a URL the owner chose (2026-09-29).
+
+    For automation tools - n8n, Home Assistant, a desktop listener - which take
+    a webhook and decide for themselves what to do with it. The body is
+    `{"source": "kai", "title", "body", "sent_at"}`; nothing else about Kai
+    leaves the machine.
+
+    With a secret, the body is signed: `X-Kai-Signature: sha256=<hex>`, an
+    HMAC-SHA256 of the exact bytes sent, so the receiver can tell Kai from
+    anybody else who learns the URL. Without one, the URL is the only secret.
+    """
+
+    name = "webhook"
+
+    def __init__(
+        self,
+        url: str,
+        secret: str = "",
+        timeout: float = TIMEOUT,
+        opener: Callable[..., Any] = urllib.request.urlopen,
+    ) -> None:
+        self._url = url
+        self._secret = secret
+        self._timeout = timeout
+        self._opener = opener
+
+    def send(self, notification: Notification) -> str:
+        body = json.dumps(
+            {
+                "source": "kai",
+                "title": notification.title,
+                "body": notification.body,
+                "sent_at": datetime.now(UTC).isoformat(),
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json", "User-Agent": "kai-outbound"}
+        if self._secret:
+            digest = hmac.new(self._secret.encode(), body, hashlib.sha256).hexdigest()
+            headers["X-Kai-Signature"] = f"sha256={digest}"
+        request = urllib.request.Request(
+            self._url, data=body, headers=headers, method="POST"
+        )
+        try:
+            with self._opener(request, timeout=self._timeout) as response:
+                status = getattr(response, "status", 200)
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", "replace")[:200] if error.fp else ""
+            raise NotificationError(
+                f"the webhook refused the notification: {error.code} {detail}".strip()
+            ) from error
+        except (urllib.error.URLError, OSError) as error:
+            raise NotificationError(f"the webhook is unreachable: {error}") from error
+        return f"posted to the webhook as {status}"
+
+
+KNOWN = ("log", "ntfy", "webhook")
 
 
 def build_channels(config: OutboundConfig) -> tuple[Channel, ...]:
@@ -157,6 +221,14 @@ def build_channels(config: OutboundConfig) -> tuple[Channel, ...]:
             channels.append(
                 NtfyChannel(config.ntfy_server, config.ntfy_topic, config.ntfy_token)
             )
+        elif name == "webhook":
+            url = config.webhook_url
+            if not url.startswith(("https://", "http://")):
+                raise ConfigError(
+                    "KAI_OUTBOUND_CHANNELS names 'webhook' and "
+                    "KAI_OUTBOUND_WEBHOOK_URL is not an http(s) URL"
+                )
+            channels.append(WebhookChannel(url, config.webhook_secret))
         else:
             raise ConfigError(
                 f"unknown outbound channel {name!r}; known: {', '.join(KNOWN)}"
