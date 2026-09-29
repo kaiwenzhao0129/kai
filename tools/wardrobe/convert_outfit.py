@@ -287,6 +287,11 @@ def bake(key: str, entry: dict) -> str:
                 c = c * (1 - la + lc * la)
             else:  # normal
                 c = c * (1 - la) + lc * la
+        sheen = entry.get("sheen")
+        if sheen:
+            # lilToon's reflection, flattened: screened over the cloth at the
+            # strength a matte view of it shows (build_sets.py `sheen`).
+            c = 1 - (1 - np.clip(c, 0, 1)) * (1 - np.array(sheen, dtype=np.float32))
         c = np.clip(c, 0, 1)
         px[:, :3] = to_linear(c) if img.is_float else c
         mask = entry.get("alpha_mask")

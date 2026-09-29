@@ -43,6 +43,7 @@ from unity import (  # noqa: E402
     load_guids,
     main_texture,
     read_prefab,
+    sheen,
 )
 
 HOME = Path.home()
@@ -60,6 +61,7 @@ TORSO = {
     "Shrink_Spine 2": 1,
 }
 HIPS = {"Shrink_Hips": 1}
+CHEST = {"Shrink_Chest 1": 1, "Shrink_Chest 2": 1}
 SPINE = {"Shrink_Spine 1": 1, "Shrink_Spine 2": 1}
 THIGHS = {"Shrink_UpperLeg": 1}
 
@@ -195,6 +197,12 @@ SETS = {
         "kind": "full",
         "variant_glob": "**/for MANUKA/ItazuraDevil/*.prefab",
         "labels": {"TOP": "Top", "Tights.2": "Tights (2)", "Garter.2": "Garter (2)"},
+        # "purple4" and "red" are dark cloth with a coloured reflection; the
+        # web has no reflections, so bake it in or both read as black.
+        "sheen": 0.6,
+        # White cloth on a white texture, lit past what lilToon's shadow colour
+        # would allow in Unity: its folds vanished. A step down, this one only.
+        "tone": {"white": 0.85},
         "shrink": {},
         "covers": {"TOP": SPINE, "Skirt": HIPS},
     },
@@ -225,11 +233,17 @@ SETS = {
         "pack": "Today_manuka_bikini_1.0",
         "fbx": "**/FBX/manuka_bikini.fbx",
         "kind": "full",
-        "variants": {
-            "Manuka_bikini": "No. 1",
-            "Manuka_bikini_02": "No. 2",
-            "Manuka_bikini_03": "No. 3",
+        # Its three prefabs differ only in fabric normal maps - one check print
+        # each. The colours are the pack's loose textures: one variant each,
+        # the shoes following where the pack has them in that colour too.
+        "base_prefab": "Manuka_bikini",
+        "texture_variants": {
+            "glob": "**/TEX/bikini_tex/*.png",
+            "skip": r"^normal",
+            "material": "bikini_01",
+            "follow": {"shoes": "**/TEX/shose_tex/{name}.png"},
         },
+        "default_variant": "check_02",
         "shrink": {},
     },
     "succubus": {
@@ -264,10 +278,17 @@ SETS = {
         "pack": "feathersheep Quest Gear 3",
         "fbx": "**/fbx/Quesgear_manuka.fbx",
         "kind": "full",
-        "variants": {"Quesgear_manuka": "Default"},
+        # One prefab (Steam); the pack's other colours are its material folder.
+        # Glass is the see-through slot every colour shares, not a colour.
+        "base_prefab": "Quesgear_manuka",
+        "material_variants": "Quesgear_manuka1.00/**/material/*.mat",
+        "material_skip": r"^Glass$",
+        "default_variant": "steam",
         "labels": {"BootsCover": "Boot covers", "BackBag": "Backpack"},
         "shrink": {},
-        "covers": {"Shirt": TORSO, "Coat": TORSO, "Skirt": HIPS},
+        # A crop top and an open coat: the chest is under cloth, the belly is
+        # not - sunk with the rest, it showed as a hole (2026-09-29).
+        "covers": {"Shirt": CHEST, "Coat": CHEST, "Skirt": HIPS},
         # The coat's sleeves hang from ClothArm bones parented to the shoulder.
         # Unity keeps the arms out in a T-pose, so that works there; Kai drops
         # her arms, and the sleeves stayed up. Parent them to the upper arm.
@@ -405,7 +426,11 @@ EXTRAS |= {
         "pack": "feathersheep Quest Gear 3",
         "fbx": "Quesgear_manuka1.00/**/fbx/QuesgearHat.fbx",
         "kind": "full",
-        "variants": {"QuesgearHat": "Default"},
+        # The same colours as the set, so the hat can match the coat.
+        "base_prefab": "QuesgearHat",
+        "material_variants": "Quesgear_manuka1.00/**/material/*.mat",
+        "material_skip": r"^Glass$",
+        "default_variant": "steam",
         # The prefab's root: m_LocalPosition y -0.1187 (Unity y is up).
         "offset": [0, 0, -0.1187],
         "shade": "costume",
@@ -431,13 +456,19 @@ def pretty(name: str) -> str:
     return re.sub(r"[_\s　]+", " ", name).strip().capitalize()
 
 
-def mat_info(mat_guid: str) -> tuple[str, dict]:
-    """(bake key, {texture, tint}) for a Unity material guid."""
+def mat_info(
+    mat_guid: str, texture: Path | None = None, sheen_strength: float = 0.0
+) -> tuple[str, dict]:
+    """(bake key, {texture, tint}) for a Unity material guid.
+
+    `texture` replaces the material's main texture (`texture_variants`), and
+    `sheen_strength` bakes in its reflection colour (`sheen`).
+    """
     mat = guids.get(mat_guid)
     if not mat or not mat.exists():
         return "missing-808080", {"texture": None, "tint": [0.5, 0.5, 0.5]}
     tex_guid = main_texture(mat)
-    tex = guids.get(tex_guid) if tex_guid else None
+    tex = texture or (guids.get(tex_guid) if tex_guid else None)
     tint = base_color(mat)
     # Opaque in Unity means the texture's alpha is not transparency (lilToon
     # uses it for masks); baked solid, or a cutout would erase whole garments.
@@ -457,6 +488,9 @@ def mat_info(mat_guid: str) -> tuple[str, dict]:
         "hsvg": lil["hsvg"],
         "layers": layers,
     }
+    reflection = sheen(mat) if sheen_strength else None
+    if reflection:
+        entry["sheen"] = [round(v * sheen_strength, 4) for v in reflection]
     mask = alpha_mask(mat)
     if mask and guids.get(mask["texture"]) and guids[mask["texture"]].exists():
         entry["alpha"] = "clip"
@@ -568,16 +602,36 @@ def build_full(cfg, pack, meshes_info, bake):
             plan.append((found, pretty(strip.sub("", found.stem))))
     # A pack with one prefab but a folder of colour materials (Lemon hair: nine
     # hair colours) gets a variant per material, worn on the prefab's meshes.
-    swap = {}
+    swap, colour_mats = {}, set()
     if cfg.get("material_variants"):
         base = cfg["base_prefab"]
+        skip = re.compile(cfg.get("material_skip") or r"(?!)")
         for mat in sorted(pack.glob(cfg["material_variants"])):
             guid = next((g for g, p in guids.items() if p == mat), None)
-            if guid:
+            if guid and not skip.search(mat.stem):
                 label = mat.stem.split("_", 1)[-1].replace("_", " ")
                 vid = re.sub(r"\W+", "_", label).strip("_").lower()
                 swap[vid] = guid
+                colour_mats.add(guid)
                 plan.append((base, label, vid))
+    # A pack whose colours are loose textures (Today bikini): a variant per
+    # texture, put in place of one material's main texture - and of others'
+    # where the pack has that colour for them too (`follow`).
+    retex = {}
+    if cfg.get("texture_variants"):
+        tv = cfg["texture_variants"]
+        skip = re.compile(tv.get("skip") or r"(?!)")
+        for tex in sorted(pack.glob(tv["glob"])):
+            if skip.search(tex.stem):
+                continue
+            vid = re.sub(r"\W+", "_", tex.stem).strip("_").lower()
+            over = {tv["material"]: tex}
+            for mat_stem, pattern in tv.get("follow", {}).items():
+                hit = next(pack.glob(pattern.format(name=tex.stem)), None)
+                if hit:
+                    over[mat_stem] = hit
+            retex[vid] = over
+            plan.append((cfg["base_prefab"], pretty(tex.stem), vid))
     for item in plan:
         stem, label = item[0], item[1]
         if isinstance(stem, Path):  # found by `variant_glob`
@@ -596,11 +650,20 @@ def build_full(cfg, pack, meshes_info, bake):
             if not mesh:
                 continue
             r.name = mesh
-            mats = (
-                [swap[vid]] * max(1, len(r.materials)) if vid in swap else r.materials
-            )
-            r.materials = mats
-            infos = [mat_info(g) for g in r.materials] or [mat_info("")]
+            # A colour material takes the place of the colour slots only: Quest
+            # Gear's skirt keeps its see-through Glass slot in every colour.
+            if vid in swap:
+                mats = [swap[vid] if g in colour_mats else g for g in r.materials]
+                r.materials = mats or [swap[vid]]
+            over = retex.get(vid, {})
+            infos = [
+                mat_info(
+                    g,
+                    over.get(guids[g].stem) if g in guids else None,
+                    cfg.get("sheen", 0.0),
+                )
+                for g in r.materials
+            ] or [mat_info("")]
             for key, entry in infos:
                 bake[key] = entry
             names = [guids[g].stem if g in guids else "" for g in r.materials]
@@ -624,6 +687,9 @@ def build_full(cfg, pack, meshes_info, bake):
             "parts": parts,
             "shapes": shapes,
         }
+        # `tone`: a colourway lit a step down (Itazura's white - outfits.js).
+        if vid in cfg.get("tone", {}):
+            variants[vid]["tone"] = cfg["tone"][vid]
     return variants, list(parts_seen)
 
 
@@ -734,7 +800,9 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
         )
         if unresolved:
             notes.append(f"no override matched: {unresolved}")
-    default_vid = next(iter(variants))
+    default_vid = cfg.get("default_variant")
+    if default_vid not in variants:
+        default_vid = next(iter(variants))
     default = variants[default_vid]["textures"]
     spec_meshes = {}
     for m in meshes:
@@ -810,9 +878,8 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
         part = {"label": labels.get(m, pretty(m)), "meshes": [m]}
         if m in groups:
             part["group"] = groups[m]
-        # `default_off`: parts that are worn only when asked for - a decal whose
-        # shape comes from a mask the converter does not read (the Succubus
-        # tattoo renders as a solid block without it).
+        # `default_off`: parts that are worn only when asked for (the Succubus
+        # tattoo, a decal cut out by its alpha mask).
         if first_parts.get(m) is False or m in cfg.get("default_off", ()):
             part["default"] = False
         # `covers`: the body areas this piece hides, pulled in only while it

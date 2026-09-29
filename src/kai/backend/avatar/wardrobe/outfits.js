@@ -374,6 +374,17 @@ export class OutfitSets extends EventTarget {
           // light uniform, a brown haze over black cloth (Alluring, Itazura
           // Devil). Scaled by the garment's own colour, dark cloth gets none.
           if ('rimMultiplyTexture' in mat) mat.rimMultiplyTexture = tex;
+          // `tone`: a colourway lit a step down - white cloth on a white
+          // texture washed out its folds (Itazura's white). 1 for the rest.
+          const tone = variant.tone ?? 1;
+          if (mat.color) {
+            mat.userData.baseColor ??= mat.color.clone();
+            mat.color.copy(mat.userData.baseColor).multiplyScalar(tone);
+          }
+          if (mat.shadeColorFactor) {
+            mat.userData.baseShade ??= mat.shadeColorFactor.clone();
+            mat.shadeColorFactor.copy(mat.userData.baseShade).multiplyScalar(tone);
+          }
           mat.needsUpdate = true;
         }
       }
@@ -532,6 +543,10 @@ export function bindOutfit(outfit, vrm, rest, material) {
       mat.side = THREE.DoubleSide;
       mat.transparent = false;
       mat.alphaTest = 0.5;
+      // MToon keeps its own copy of the threshold and a clone does not sync it:
+      // left at 0, nothing was ever cut out, and the Succubus tattoo drew as
+      // the solid block of its texture (2026-09-29).
+      if (mat.uniforms?.alphaTest) mat.uniforms.alphaTest.value = mat.alphaTest;
       mat.needsUpdate = true;
       mesh.material = mat;
       src?.dispose(); // its texture lives on in `mat`

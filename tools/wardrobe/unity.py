@@ -159,6 +159,19 @@ def _rgba(text: str, key: str, default):
     return [float(m.group(i)) for i in (1, 2, 3, 4)] if m else list(default)
 
 
+def sheen(mat_path: Path) -> list[float] | None:
+    """lilToon's reflection colour, when the material turns reflection on.
+
+    Some colourways differ *only* there: Itazura Devil's "purple4" is its black
+    cloth with a purple sheen, and read as plain black without it.
+    """
+    text = mat_path.read_text(encoding="utf-8", errors="replace")
+    if _float(text, "_UseReflection", 0.0) < 0.5:
+        return None
+    rgba = _rgba(text, "_ReflectionColor", ())
+    return [float(v) for v in rgba[:3]] if rgba else None
+
+
 def lil_layers(mat_path: Path) -> dict:
     """The parts of a lilToon material that decide its colour, as guids/values.
 
