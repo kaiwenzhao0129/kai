@@ -57,6 +57,7 @@ Three things enforce it:
 |---|---|---|
 | `log` | nothing | `journalctl -u kai-backend` |
 | `ntfy` | a topic name | a phone, a desktop, a browser |
+| `webhook` | a URL, and ideally a secret | any automation tool: n8n, Home Assistant, a desktop listener |
 
 `log` exists so the module works and is testable without a service, and so a
 notification that could not go anywhere else still leaves the text of what Kai
@@ -69,6 +70,14 @@ than mail, whose credentials Kai would have to hold in order to send anything.
 Kai publishes JSON to the server root rather than plain text to `/{topic}`,
 because the plain-text form carries the title in an HTTP header and headers are
 ASCII. A title with an accent in it is not a bug worth having.
+
+`webhook` POSTs `{"source": "kai", "title", "body", "sent_at"}` as UTF-8 JSON
+and leaves what happens next to the receiver. With
+`KAI_OUTBOUND_WEBHOOK_SECRET` set, each request carries
+`X-Kai-Signature: sha256=<hex>`, an HMAC-SHA256 of the exact body bytes -
+verify it on the receiving side, or the URL is the only thing standing between
+the receiver and anybody who learns it. The wording rule above still holds:
+the body is Kai's own text or a task's, never a generation.
 
 **A channel that is named and not usable raises at startup.** `ntfy` with no
 `KAI_NTFY_TOPIC` stops the backend rather than being quietly skipped — a
@@ -89,6 +98,8 @@ KAI_OUTBOUND_CHANNELS=log,ntfy   # empty by default: Kai says nothing unprompted
 KAI_NTFY_SERVER=https://ntfy.sh  # your own server keeps the text off ntfy.sh
 KAI_NTFY_TOPIC=                  # required for ntfy; treat it as a secret
 KAI_NTFY_TOKEN=                  # only for a server with access control
+KAI_OUTBOUND_WEBHOOK_URL=        # required for webhook: http(s) URL to POST to
+KAI_OUTBOUND_WEBHOOK_SECRET=     # signs each body (X-Kai-Signature); advised
 KAI_OUTBOUND_PER_HOUR=20         # the failure mode of alerting is being ignored
 KAI_OUTBOUND_DEDUP_MINUTES=60    # 0 disables suppression
 ```

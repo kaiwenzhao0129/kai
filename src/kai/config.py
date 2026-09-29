@@ -605,6 +605,14 @@ class OutboundConfig:
     ntfy_token: str = ""
     """Optional bearer token for a server with access control."""
 
+    webhook_url: str = ""
+    """Where the `webhook` channel POSTs (an n8n or Home Assistant webhook, a
+    desktop listener). Required when `webhook` is named."""
+
+    webhook_secret: str = ""
+    """Signs each body (`X-Kai-Signature: sha256=<hmac>`) so the receiver can
+    tell Kai from anybody else who learns the URL. Optional, and advised."""
+
     per_hour: int = 20
     """The failure mode of an alerting system is being ignored, and the way it
     gets there is volume."""
@@ -1217,6 +1225,8 @@ def load_config(
         or "https://ntfy.sh",
         ntfy_topic=get("KAI_NTFY_TOPIC", "").strip(),
         ntfy_token=get("KAI_NTFY_TOKEN", "").strip(),
+        webhook_url=get("KAI_OUTBOUND_WEBHOOK_URL", "").strip(),
+        webhook_secret=get("KAI_OUTBOUND_WEBHOOK_SECRET", "").strip(),
         per_hour=_int(
             "KAI_OUTBOUND_PER_HOUR", get("KAI_OUTBOUND_PER_HOUR", "20"), minimum=1
         ),
