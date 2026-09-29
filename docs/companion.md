@@ -208,6 +208,26 @@ For the machine that has the screen, `deploy/kai.desktop` opens it fullscreen
 with no browser chrome; `deploy/README-kai-desktop.md` explains what a native
 shell would buy later and why a page is not the architecture.
 
+## Idle by mood, and turning her around (2026-09-29)
+
+**Idle rhythm.** Her breathing, eye darts, look-around and weight shift were
+always running; now they are paced by how she feels. `IDLE` in
+`avatar/kai-avatar.js` has a row per emotion - multipliers on the CONFIG
+values - and the frame loop blends toward the current one over a second or two.
+Sad breathes slower and shallower, glances less and tips the head down;
+excited breathes quicker and looks around more; annoyed and angry hold the gaze.
+Breathing and sway run on accumulated phase, so a change of rate never jumps.
+`tests/test_backend_avatar.py` fails if an emotion has no row.
+
+**The wardrobe turns her around.** While the wardrobe panel is open, dragging
+across her turns her about her own vertical axis, a full turn and on round;
+double-click faces her forward again, and closing the panel turns her back the
+short way. The camera does not move, so the framing, the board and the lights
+stay put, and the cursor stops steering her gaze while the panel is open - the
+pointer is turning her, not calling her. Touch works the same way. The turn is
+added to the model's own base rotation (a VRM 0.x model is loaded already
+turned to face the camera).
+
 ## What is not here
 
 - **No action or destination.** §7 sketches `action = walk`,

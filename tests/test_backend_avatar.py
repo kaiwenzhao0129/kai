@@ -39,6 +39,8 @@ def test_the_page_and_scripts_are_served(client):
     js = client.get("/avatar/kai-avatar.js")
     assert js.status_code == 200
     assert "setKaiState" in js.text
+    # Idle rhythm by mood, and turning her around in the wardrobe (2026-09-29).
+    assert "const IDLE = {" in js.text and "setOrbit" in js.text
 
     # The wardrobe lives in a subdirectory; a broken relative import would 404.
     wardrobe = client.get("/avatar/wardrobe/wardrobe.js")
@@ -184,3 +186,20 @@ def test_a_cookie_reads_the_avatar_and_cannot_post(
         # The read cookie stops at reading: a POST under /avatar is not a write it
         # is allowed to make, the same gate that stands between talking and doing.
         assert client.post("/avatar/kai-avatar.js").status_code == 401
+
+
+def test_every_emotion_has_an_idle_rhythm() -> None:
+    """`IDLE` in kai-avatar.js paces breathing and glances by mood. An emotion
+    the device can send with no row there would idle as neutral - quietly, which
+    is the drift a test is for."""
+    import re as _re
+    from pathlib import Path as _Path
+
+    from kai.backend.device import EMOTIONS
+
+    source = (
+        _Path(__file__).resolve().parent.parent / "src/kai/backend/avatar/kai-avatar.js"
+    ).read_text(encoding="utf-8")
+    table = source.split("const IDLE = {", 1)[1].split("};", 1)[0]
+    rows = set(_re.findall(r"^\s*([a-z]+):", table, _re.M))
+    assert rows == set(EMOTIONS)
