@@ -33,8 +33,13 @@ class _Interface:
         return self.reply
 
 
-def _run(*, watchers=1, reply="<relaxed>Quiet evening. How did the build go?",
-         last_activity=None, arguments=None):
+def _run(
+    *,
+    watchers=1,
+    reply="<relaxed>Quiet evening. How did the build go?",
+    last_activity=None,
+    arguments=None,
+):
     memory = Memory.in_memory()
     if last_activity is not None:
         memory.last_activity = lambda: last_activity  # type: ignore[method-assign]
