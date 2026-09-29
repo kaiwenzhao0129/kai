@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from kai.backend.context import DIARY_CHARS, ContextBuilder, Grounding
+import pytest
+
+from kai.backend.context import DIARY_CHARS, ContextBuilder, Grounding, part_of_day
 from kai.knowledge import Knowledge
 from kai.knowledge.models import Kind
 
@@ -33,6 +35,25 @@ def test_the_clock_says_when_and_where() -> None:
     assert "29 September 2026" in line
     assert "in San Diego, CA." in line
     assert line.startswith("Right now: ")
+    # The word for the hour rides with the clock, in the machine's own time.
+    assert any(f"({w})" in line for w in ("morning", "afternoon", "evening", "night"))
+
+
+@pytest.mark.parametrize(
+    ("hour", "word"),
+    [
+        (5, "morning"),
+        (11, "morning"),
+        (12, "afternoon"),
+        (13, "afternoon"),
+        (17, "evening"),
+        (20, "evening"),
+        (21, "night"),
+        (2, "night"),
+    ],
+)
+def test_the_hour_has_a_word(hour: int, word: str) -> None:
+    assert part_of_day(hour) == word
 
 
 def test_no_place_is_not_a_blank_place() -> None:

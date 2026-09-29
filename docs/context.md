@@ -44,8 +44,9 @@ backwards through them.
 `Grounding` adds four things to the **per-turn block**, which sits behind the
 history, so none of them costs the cached prefix anything:
 
-- **The clock**, first: `Right now: Tuesday 29 September 2026, 10:27, in San
-  Diego, CA.` The system prompt still has the date only, for the reason above;
+- **The clock**, first: `Right now: Tuesday 29 September 2026, 10:27 (morning),
+  in San Diego, CA.` - the word too, because told only "13:57" she once asked
+  how the morning had gone. The system prompt still has the date only, for the reason above;
   the clock lives here, where the block is re-read every turn anyway.
   `KAI_LOCATION` sets the place, and empty leaves it out.
 - **Pinned knowledge**, after Kai's condition: the entities named in
