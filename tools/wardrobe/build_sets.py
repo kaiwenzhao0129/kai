@@ -395,6 +395,8 @@ EXTRAS |= {
         "fbx": "Quesgear_manuka1.00/**/fbx/QuesgearHat.fbx",
         "kind": "full",
         "variants": {"QuesgearHat": "Default"},
+        # The prefab's root: m_LocalPosition y -0.1187 (Unity y is up).
+        "offset": [0, 0, -0.1187],
         "shade": "costume",
         "attach_to": "Head",
     },
@@ -717,6 +719,8 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
         "bake": bake,
         "meshes": spec_meshes,
     }
+    if cfg.get("offset"):
+        spec["offset"] = cfg["offset"]
     if cfg.get("attach_to"):
         # An accessory with no body bones of its own: graft it onto Manuka's.
         spec["base_armature"] = str(
