@@ -135,6 +135,35 @@ With `qwen3:14b` resident at 16384 context, expect roughly **10.2 GB** of the
 container is running without `OLLAMA_KV_CACHE_TYPE=q8_0`, and throughput will
 be about a quarter of what it should be.
 
+### The container-recovery guard
+
+At the dorm the Wi-Fi takes ~4 minutes to associate, and when dockerd starts
+first, Caddy - which publishes on the tailnet address - comes up `Up` with no
+network (`docs/network.md`, *Caddy boots before the tailnet*).
+`tailscale-online` waits 300 s for the address; this recreates whatever landed
+without it once the address exists, the same `--force-recreate` that fixed it
+by hand. A **user** unit - this user is in the `docker` group, so no root:
+
+```bash
+install -D -m 755 deploy/kai-container-recover.sh ~/.local/bin/kai-container-recover.sh
+mkdir -p ~/.config/systemd/user
+cp deploy/kai-container-recover.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now kai-container-recover.timer
+```
+
+`journalctl -t kai-container-recover` shows every time it acted; a healthy
+boot logs nothing. Decisions are pinned in `tests/test_container_recover.py`.
+
+| | fault | action |
+|---|---|---|
+| running with **no network**, not `host`/`none` | started before the address | `docker compose up -d --force-recreate <service>` |
+| exited with *cannot assign requested address*, restart policy set | a failed start, which Docker never retries | `docker start` |
+
+Both wait for `tailscale0` to hold an IPv4 address first - recreating before
+then would land it broken again. A container stopped on purpose matches
+neither row and is left alone.
+
 ## The backend
 
 `deploy.sh` installs the code and runs its tests. It does not *run* Kai, and

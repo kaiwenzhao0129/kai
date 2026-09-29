@@ -1,0 +1,12 @@
+# Recreates containers that came up before the Tailscale address existed (Caddy
+# with no network after a slow dorm Wi-Fi boot). A *user* unit: this user is in
+# the `docker` group, so nothing here needs root. The reasoning is in the
+# script - see kai-container-recover.sh.
+
+[Unit]
+Description=Recreate containers that started before the tailnet address
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/kai-container-recover.sh
+TimeoutStartSec=180

@@ -1,0 +1,15 @@
+# Every two minutes. The script does nothing until tailscale0 has an address,
+# so the first useful run is the first after the Wi-Fi associates (~4 min at
+# the dorm) - Caddy is back within about two minutes of that, instead of at
+# the next manual `--force-recreate`.
+
+[Unit]
+Description=Check for containers that started before the tailnet address
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

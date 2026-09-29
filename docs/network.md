@@ -308,6 +308,14 @@ and both need root:
    lands with no network. The check is already written down in the drop-in's
    own comment, which is a sign it should be executed rather than described.
 
+**Status 2026-09-29: all three are done.** 1 and 2 were already in place when
+checked (`wait-tailscale-ipv4 300`, `TimeoutStartSec=360`). 3 is
+`deploy/kai-container-recover.sh`, a user timer every two minutes: once
+`tailscale0` has an address, any container that is up with no network is
+recreated through its compose project, and any that failed to bind is started.
+Install and the decision table are in `deploy/README.md`, *The
+container-recovery guard*.
+
 ### The Wi-Fi loses its lease, and nothing asked for it back — fixed 2026-09-27
 
 Three outages in one afternoon — 13:09, 16:02, 16:35 — each ended only when
