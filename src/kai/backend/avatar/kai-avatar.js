@@ -45,6 +45,12 @@ const CONFIG = {
   // Re-aim the camera at the new head height when the CHARACTER changes (outfit
   // swaps keep the camera exactly where it is). Offset is head-bone → camera y.
   autoFrame: true,
+  // What the camera shows, from her head height so it fits any body:
+  //   head  - head and shoulders, the web page as it has always been
+  //   waist - waist up
+  //   full  - her whole body, for the device on a desk
+  // `?framing=waist` or `?framing=full` picks one per page.
+  framing: "head",
   frameOffset: 0.0,
   feedUrl: "/device/stream", // the same SSE the 2D face read
   // How fast expression weights chase their targets. Per-second rate fed to an
@@ -354,7 +360,20 @@ class Avatar {
     const head = this._bone("head");
     if (!head) return;
     this.vrm.scene.updateMatrixWorld(true);
-    const y = head.getWorldPosition(new THREE.Vector3()).y + CONFIG.frameOffset;
+    const hy = head.getWorldPosition(new THREE.Vector3()).y;
+    if (CONFIG.framing === "full" || CONFIG.framing === "waist") {
+      // Measured on Manuka (head at 1.25 m) in both, and scaled by head height
+      // so a taller or shorter persona body is framed the same way.
+      const full = CONFIG.framing === "full";
+      const y = hy * (full ? 0.56 : 0.9);
+      this.camera.fov = full ? 30 : 28;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(0, y, hy * (full ? 2.4 : 1.35));
+      this.cameraTarget.set(0, y, 0);
+      this.camera.lookAt(this.cameraTarget);
+      return;
+    }
+    const y = hy + CONFIG.frameOffset;
     this.camera.position.y = y;
     this.cameraTarget.y = y;
     this.camera.lookAt(this.cameraTarget);
@@ -909,6 +928,7 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
   createWardrobeHUD(window.KaiWardrobe, avatar.wardrobe, hudContainer ? { container: hudContainer } : {});
 
   const params = new URLSearchParams(location.search);
+  if (["head", "waist", "full"].includes(params.get("framing"))) CONFIG.framing = params.get("framing");
   try {
     await avatar.load(params.get("character") ?? CONFIG.character, params.get("variant") ?? CONFIG.variant);
   } catch (e) {

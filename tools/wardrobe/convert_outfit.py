@@ -41,6 +41,16 @@ MAX = int(spec.get("max_tex", 1024))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.fbx(filepath=spec["fbx"], use_anim=False)
 
+# A pack's prefab may move the whole accessory from where its FBX has it (the
+# Quest Gear hat's root sits 11.87 cm lower in Unity). Blender axes, metres.
+if spec.get("offset"):
+    for o in bpy.data.objects:
+        if o.parent is None:
+            o.location.x += spec["offset"][0]
+            o.location.y += spec["offset"][1]
+            o.location.z += spec["offset"][2]
+    bpy.context.view_layer.update()
+
 
 def graft_onto_body(base_fbx: str, attach_to: str) -> None:
     """Give an accessory a body to hang from.
