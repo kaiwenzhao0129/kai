@@ -59,6 +59,8 @@ export class OutfitSets extends EventTarget {
     this.variantId = null;
     this.partOn = {};
     this._worn = null;           // {objects:[], extraBones:[], textures:Map}
+    this.body = null;            // index.body: her complete body, worn under any set
+    this._body = null;           // {worn, hidden:[the VRM's own body meshes]}
     this._token = 0;
     // Extras: accessories worn over any set (a hairstyle, earrings), each on
     // or off by itself. id -> {worn, variantId, token}
@@ -71,6 +73,7 @@ export class OutfitSets extends EventTarget {
     // A new body (character swap, context restore) needs the costume re-bound.
     wardrobe.addEventListener('vrmchange', () => {
       this._worn = null; // the old body's disposal took the meshes with it
+      this._body = null; // and the swapped-in body with them
       if (this.setId !== BUILTIN) this.select(this.setId, this.variantId).catch(() => {});
       const wearing = [...this._extraOn.entries()];
       this._extraOn.clear();
@@ -186,6 +189,7 @@ export class OutfitSets extends EventTarget {
 
     if (setId === BUILTIN) {
       this._takeOff();
+      this._wearBody(false);
       this._showBuiltin(true);
       this._shrink(null);
       this.setId = BUILTIN; this.variantId = null; this.partOn = {};
@@ -200,6 +204,8 @@ export class OutfitSets extends EventTarget {
       const gltf = await this._loader.loadAsync(this._setUrl(set, set.file));
       if (token !== this._token || this.wardrobe.vrm !== vrm) { deepDispose(gltf.scene); return null; }
       this._takeOff();
+      await this._wearBody(true);
+      if (token !== this._token || this.wardrobe.vrm !== vrm) { deepDispose(gltf.scene); return null; }
       this._worn = bindOutfit(gltf.scene, vrm, this.wardrobe._rest, costumeMaterial(vrm));
       this._showBuiltin(false);
       this._shrink(set.shrink);
@@ -244,6 +250,7 @@ export class OutfitSets extends EventTarget {
       const index = await res.json();
       this._base = new URL('.', new URL(this.indexUrl, location.href)).href;
       for (const [id, s] of Object.entries(index.sets ?? {})) this.sets[id] = { ...s, _dir: `${this._base}${id}/` };
+      if (index.body) this.body = { ...index.body, _dir: `${this._base}_body/` };
       for (const [id, x] of Object.entries(index.extras ?? {})) {
         this.extras[id] = { ...x, _dir: `${this._base}_extras/${id}/` };
       }
@@ -259,6 +266,37 @@ export class OutfitSets extends EventTarget {
     const url = new URL(file, set._dir);
     if (set.version) url.searchParams.set('v', set.version);
     return url.href;
+  }
+
+  /**
+   * Her complete body under any set, or back to the VRM's own.
+   *
+   * MANUKA.vrm was exported with the skin under her uniform deleted: the lower
+   * legs are two seam strips, so a bikini showed no legs at all. The uniform
+   * hides that skin anyway and keeps the VRM body; every other set wears the
+   * whole body converted from the pack's FBX (`build_sets.py body`), shaded
+   * with her own skin material. It keeps the `Shrink_*` keys, so `_shrink`
+   * fits it under cloth exactly as before.
+   */
+  async _wearBody(on) {
+    const vrm = this.wardrobe.vrm;
+    if (!on || !this.body) {
+      if (this._body) {
+        takeOff(this._body.worn);
+        for (const m of this._body.hidden) m.visible = true;
+        this._body = null;
+      }
+      return;
+    }
+    if (this._body || !vrm) return;
+    const gltf = await this._loader.loadAsync(this._setUrl(this.body, this.body.file));
+    if (this.wardrobe.vrm !== vrm || this._body) { deepDispose(gltf.scene); return; }
+    const own = [];
+    vrm.scene.traverse((m) => { if (m.isMesh && m.name === this.body.mesh) own.push(m); });
+    const skin = own.map((m) => [m.material].flat()[0]).find(Boolean) ?? null;
+    const worn = bindOutfit(gltf.scene, vrm, this.wardrobe._rest, skin);
+    for (const m of own) m.visible = false;
+    this._body = { worn, hidden: own };
   }
 
   _showBuiltin(show) {
@@ -360,6 +398,17 @@ export class OutfitSets extends EventTarget {
       for (const m of p.meshes ?? []) table[norm(m)] = table[norm(m)] || !!this.partOn[id];
     }
     for (const obj of this._worn.meshes) obj.visible = lookup(table, obj.name) ?? true;
+    // Pieces that name the body areas they cover (`shrink` on a part) pull
+    // those areas in only while worn, over the set's own `shrink`.
+    const parts = Object.entries(set.parts ?? {});
+    if (parts.some(([, p]) => p.shrink)) {
+      const keys = { ...(set.shrink ?? {}) };
+      for (const [id, p] of parts) {
+        if (!this.partOn[id]) continue;
+        for (const [k, v] of Object.entries(p.shrink ?? {})) keys[k] = Math.max(keys[k] ?? 0, v);
+      }
+      this._shrink(keys);
+    }
   }
 
   _enforceGroups() {
