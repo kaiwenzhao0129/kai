@@ -452,7 +452,9 @@ class PersonalityProfile(BaseModel):
     proactivity: Literal["quiet", "responsive", "forthcoming"] = "responsive"
     challenge: Literal["defer", "candid", "insistent"] = "candid"
     languages: Annotated[list[str], Field(default_factory=list, max_length=6)]
-    custom_instructions: Annotated[str, Field(default="", max_length=4_000)]
+    # 8000: the owner's voice rules alone ran to 3.9k (2026-09-29), and past
+    # the cap GET /personality failed its own response model with a 500.
+    custom_instructions: Annotated[str, Field(default="", max_length=8_000)]
 
 
 class PersonalityResponse(BaseModel):
