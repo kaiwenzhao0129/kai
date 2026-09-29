@@ -350,6 +350,19 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
   - Distilling labels the character's lines and lets the model mark
     `only_with` preferences.
   - A preference reached under two personas is widened to shared.
+- **Wardrobe round 4 (2026-09-29).**
+  - Cut-outs work: MToon keeps its own `alphaTest` uniform, which a cloned
+    material left at 0, so no garment was ever cut out (the Succubus tattoo
+    drew as a solid pink block). `outfits.js` syncs it.
+  - `texture_variants`: a variant per loose colour texture (Today bikini's 11;
+    its three prefabs differ only in normal maps). `material_variants` now
+    swaps only the colour slots, and `material_skip` leaves one out (Quest
+    Gear's Glass) - Quest Gear and its hat have the pack's 7 colours.
+  - `sheen` bakes lilToon's reflection colour in (Itazura's purple4 and red
+    read as black without it); `tone` lights one colourway a step down
+    (Itazura's white). `default_variant` picks the first one worn.
+  - Quest Gear covers the chest only: its belly is bare, and sunk it was a hole.
+  - The console's "Talk to Kai" goes to `/`, and chat and diary link back.
 - **Wardrobe round 3 (2026-09-28).**
   - Outfits are Draco-compressed and keep only shape keys a variant uses
     (Alluring 12.8 MB -> 1.7 MB). `KAI_WARDROBE_DRACO=0` builds uncompressed

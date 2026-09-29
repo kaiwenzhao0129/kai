@@ -171,6 +171,7 @@ def _document(title: str, body: str) -> str:
 </head>
 <body>
 <div class="page">
+<p class="home"><a href="/">&larr; Kai</a></p>
 {body}
 </div>
 </body>

@@ -752,7 +752,7 @@ def render(
         f"<style>{STYLE}</style></head><body><main>"
         "<h1>Kai</h1>"
         f'<p class="sub">What is waiting for you, and what it is doing. '
-        f'<a href="/chat">Talk to Kai</a>. '
+        f'<a href="/">Talk to Kai</a>. '
         f'<span class="asof">as of {_when(rendered_at)} &middot; '
         f'<a href="/console">refresh</a></span></p>'
         f"{stopped}"
