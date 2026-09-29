@@ -352,6 +352,71 @@ def write_diary(arguments: Mapping[str, Any], context: Context) -> str:
     return f"{written} entr{'y' if written == 1 else 'ies'} written"
 
 
+def speak_up(arguments: Mapping[str, Any], context: Context) -> str:
+    """Say something first, on her own page. See `backend/speakup.py`.
+
+    Arguments, all optional: `hint` (a nudge for the model - "it is evening,
+    Kaiwen may be winding down"), `quiet_minutes` (default 20).
+    """
+    from datetime import UTC, datetime
+
+    from kai.backend import mood as mood_marker
+    from kai.backend import speakup
+    from kai.backend.context import ContextBuilder, Grounding
+    from kai.router import TaskKind
+
+    device = context.need("device")
+    if device.subscriber_count == 0:
+        return "not said: nobody has her page open"
+    memory = context.need("memory")
+    quiet = float(arguments.get("quiet_minutes", speakup.QUIET_MINUTES))
+    last = memory.last_activity()
+    if last is not None:
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=UTC)
+        if (datetime.now(UTC) - last).total_seconds() < quiet * 60:
+            return "not said: a conversation is under way"
+
+    config = context.need("config")
+    grounding = Grounding(
+        location=config.backend.location,
+        pinned=config.backend.pinned,
+        diary=context.parts.get("diary"),
+    )
+    # Her own state only: no memory recall, no inbound events, no tools.
+    block, _, _ = ContextBuilder(
+        knowledge=context.parts.get("knowledge"),
+        mood=context.parts.get("mood"),
+        grounding=grounding,
+    ).recall("")
+    hint = str(arguments.get("hint", "")).strip()
+    personality = context.parts.get("personality")
+    system = personality.system_prompt() if personality is not None else None
+    if block:
+        system = f"{system}\n\n{block}" if system else block
+    reply = context.need("interface").text(
+        speakup.PROMPT.format(hint=f"{hint} " if hint else ""),
+        kind=TaskKind.CHAT,
+        system=system,
+    )
+    felt, reply = mood_marker.split(reply)
+    text = speakup.clean(reply)
+    if text is None:
+        return "not said: nothing worth saying"
+
+    # Recorded as her turn in a fresh conversation the page then adopts, so a
+    # reply continues from it and tonight's diary knows she said it.
+    conversation = memory.start_conversation("Kai spoke first")
+    memory.add_turn(conversation.id, "assistant", text)
+    line = context.need("said").add(text, conversation.id)
+    if felt:
+        mood = context.parts.get("mood")
+        if mood is not None:
+            mood.felt(felt)
+    device.update(said=line.id, emotion=felt or None)
+    return f"said #{line.id}: {text[:80]}"
+
+
 BUILTIN: dict[str, Action] = {
     "noop": noop,
     "run_goal": run_goal,
@@ -361,6 +426,7 @@ BUILTIN: dict[str, Action] = {
     "self_advice": self_advice,
     "notify": notify,
     "write_diary": write_diary,
+    "speak_up": speak_up,
 }
 
 

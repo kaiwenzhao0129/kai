@@ -596,6 +596,10 @@ class DeviceStateResponse(BaseModel):
     canvas: int = 0
     """The board's revision. A change means `GET /canvas` has something new."""
 
+    said: int = 0
+    """The newest unprompted line's id. A change means `GET /device/said`
+    has something new."""
+
     revision: int
     """Bumped on every accepted change, so a client that reconnects can tell
     whether it missed anything."""

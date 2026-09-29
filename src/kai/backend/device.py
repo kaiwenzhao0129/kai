@@ -187,6 +187,11 @@ class DeviceState:
     """Which persona is speaking. The page loads that package's body when this
     changes; its one writer is `backend/personas.py`."""
 
+    said: int = 0
+    """The id of the newest line Kai said unprompted (`backend/speakup.py`).
+    Only the number rides the bus; a page that sees it move fetches
+    `GET /device/said`. Its one writer is the `speak_up` action."""
+
     canvas: int = 0
     """The board's revision (`kai/canvas/`). Only the number rides the bus:
     face tracking pushes frames at 30 fps, and carrying three notes on every one
@@ -209,6 +214,7 @@ class DeviceState:
             "gaze": {"yaw": self.yaw, "pitch": self.pitch},
             "persona": self.persona,
             "canvas": self.canvas,
+            "said": self.said,
             "revision": self.revision,
         }
 
@@ -254,6 +260,7 @@ class Device:
         expect_activity: str | None = None,
         persona: str | None = None,
         canvas: int | None = None,
+        said: int | None = None,
     ) -> DeviceState:
         """Change some fields and notify every subscriber. Returns the new state.
 
@@ -321,6 +328,8 @@ class Device:
                 changes["persona"] = persona[:32]
             if canvas is not None and canvas != self._state.canvas:
                 changes["canvas"] = canvas
+            if said is not None and said != self._state.said:
+                changes["said"] = said
 
             if not changes:
                 return self._state

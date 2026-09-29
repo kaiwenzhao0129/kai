@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 
 from kai.backend.deps import DeviceDep
@@ -62,6 +62,15 @@ async def _events(
 @router.get("", response_model=DeviceStateResponse, summary="What the device is doing")
 def get_device(device: DeviceDep) -> DeviceStateResponse:
     return DeviceStateResponse(**device.state.as_dict())
+
+
+@router.get("/said", summary="The last thing Kai said unprompted")
+def said(request: Request) -> dict:
+    """Newest line from the `speak_up` action, or `{}` if there has been none
+    since the backend started. The device stream's `said` says when to ask."""
+    lines = getattr(request.app.state, "said", None)
+    latest = lines.latest() if lines is not None else None
+    return latest.as_dict() if latest is not None else {}
 
 
 @router.post(

@@ -79,6 +79,9 @@ COOKIE_PATHS = frozenset(
         "/companion",
         "/device/view",
         "/device/stream",
+        # What Kai said unprompted, for the page that shows it - the same line
+        # the page would have heard her say. See `backend/speakup.py`.
+        "/device/said",
         # The wardrobe's persona cards. Names, descriptions and asset URLs -
         # presentation, the same class of thing as `/avatar/`.
         "/personas",

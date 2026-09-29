@@ -58,6 +58,7 @@ from kai.backend.scheduler import (
     ensure_consolidation,
     ensure_self_check,
 )
+from kai.backend.speakup import Said
 from kai.backend.wardrobe_presets import WardrobePresets
 from kai.brain import Brain
 from kai.canvas import Canvas
@@ -433,6 +434,8 @@ def create_app(
         # deliberately not persisted: a restart is a fresh start, and a mood
         # that survived one would be stranger than one that did not.
         app.state.mood = Mood()
+        # Lines Kai started (`speak_up`), newest served at GET /device/said.
+        app.state.said = Said()
         app.state.personality = runtime.own(
             "personality",
             personality,

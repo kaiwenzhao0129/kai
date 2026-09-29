@@ -42,6 +42,33 @@ interactive one does, and a person approves them later at `/runs`.
 > the proposing while nobody is watching. The deciding still waits for somebody
 > who is.
 
+### `speak_up`: Kai speaking first (2026-09-29)
+
+The one action that starts a conversation. A person writes the task, and so
+chooses when - no task, no unprompted speech:
+
+```bash
+POST /tasks {"name": "evening", "action": "speak_up", "trigger": "daily",
+             "daily_at": "19:30", "arguments": {"hint": "It is evening."}}
+```
+
+It says nothing when nobody has her page open (no `/device/stream`
+subscriber), when anyone spoke in the last `quiet_minutes` (20), or when the
+model answers `SKIP`. Otherwise it asks for one or two sentences with **only
+her own state** in front of the model - the clock and place, her mood, her
+recent diary, the pinned owner profile; no memory recall, no inbound events,
+no tools - records the line as her turn in a new conversation ("Kai spoke
+first"), and bumps the device stream's `said`. The home page fetches
+`GET /device/said`, shows the line, says it if her voice is on, and adopts the
+conversation so a reply continues from it. It never reaches a phone: that is
+`notify`, whose words a person wrote. See `backend/speakup.py`.
+
+Checked on a dev copy: with nobody watching, *"not said: nobody has her page
+open"*; with the page open she said *"The sun's already high enough to make
+shadows short - you must've been up early. How'd the morning treat you?"*, the
+page showed it, a reply continued the same conversation, and the next run
+declined, *"a conversation is under way"*.
+
 ## Schedules
 
 ```bash
