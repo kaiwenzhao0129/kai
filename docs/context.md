@@ -39,6 +39,26 @@ It is added on the **chat** path only. The diary writer is deliberately not
 told what today is — it writes about a specific past day, and `catch_up` walks
 backwards through them.
 
+## The clock, the place, the diary and the owner (2026-09-29)
+
+`Grounding` adds four things to the **per-turn block**, which sits behind the
+history, so none of them costs the cached prefix anything:
+
+- **The clock**, first: `Right now: Tuesday 29 September 2026, 10:27, in San
+  Diego, CA.` The system prompt still has the date only, for the reason above;
+  the clock lives here, where the block is re-read every turn anyway.
+  `KAI_LOCATION` sets the place, and empty leaves it out.
+- **Pinned knowledge**, after Kai's condition: the entities named in
+  `KAI_KNOWLEDGE_PINNED` (comma-separated), rendered every turn whether or not
+  the message names them - the owner, above all. `Knowledge.pinned` prints an
+  entity's note and attributes as well as its links, since a profile is mostly
+  note. The same entity is not repeated by the ordinary knowledge lookup.
+- **Her diary**, near the end: the newest entry if it is at most `DIARY_DAYS`
+  (2) days old, trimmed to `DIARY_CHARS` (700). Like her mood, it is her own
+  state, so it is not gated on `recall`.
+
+A builder without a `Grounding` (the tests, tool selection) leaves all of it out.
+
 ## Three kinds of claim, kept apart
 
 ```

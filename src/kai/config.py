@@ -423,6 +423,14 @@ class BackendConfig:
     mood: bool = False
     """Whether replies carry a mood marker for the device to render."""
 
+    location: str = ""
+    """Where Kai is ("San Diego, CA"), told to her with the time on every turn.
+    Empty leaves the place out; the clock is always there."""
+
+    pinned: tuple[str, ...] = ()
+    """Knowledge entities told to her on every turn, not only when named - the
+    owner above all. `KAI_KNOWLEDGE_PINNED`, comma-separated names."""
+
     client_base_url: str | None = None
     """Where a *client* connects, when that is not where the server binds.
 
@@ -1028,6 +1036,12 @@ def load_config(
         port=port,
         auth_token=auth_token,
         mood=_bool("KAI_BACKEND_MOOD", get("KAI_BACKEND_MOOD", DEFAULT_BACKEND_MOOD)),
+        location=get("KAI_LOCATION", "").strip(),
+        pinned=tuple(
+            name.strip()
+            for name in get("KAI_KNOWLEDGE_PINNED", "").split(",")
+            if name.strip()
+        ),
         client_base_url=get("KAI_CLIENT_BASE_URL", "").strip().rstrip("/") or None,
     )
 

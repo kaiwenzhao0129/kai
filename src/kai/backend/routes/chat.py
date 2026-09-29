@@ -24,6 +24,7 @@ from kai.backend.deps import (
     ConfigDep,
     DeviceDep,
     EventsDep,
+    GroundingDep,
     InterfaceDep,
     KnowledgeDep,
     MemoryDep,
@@ -95,6 +96,7 @@ def _assemble(
     mood=None,
     recorder=None,
     persona_id: str | None = None,
+    grounding=None,
 ) -> _Assembled:
     """Gather what goes in front of the model, without needing a model.
 
@@ -142,6 +144,7 @@ def _assemble(
         recorder=recorder,
         # Shared memories plus the speaking persona's own preferences.
         persona_id=persona_id,
+        grounding=grounding,
     )
     # Deliberately not folded into the system prompt: recall varies per
     # question, and anything that varies must sit behind everything stable or
@@ -297,6 +300,7 @@ def chat(
     events: EventsDep,
     recorder: RecorderDep,
     persona: PersonaServiceDep,
+    grounding: GroundingDep,
 ) -> ChatResponse:
     """Single-turn completion.
 
@@ -320,6 +324,7 @@ def chat(
         mood,
         recorder,
         persona_service=persona,
+        grounding=grounding,
     )
 
 
@@ -339,6 +344,7 @@ def _answer(
     recorder=None,
     observed: str | None = None,
     persona_service: PersonaService | None = None,
+    grounding=None,
 ) -> ChatResponse:
     """One turn, from an assembled request to a reply.
 
@@ -368,6 +374,7 @@ def _answer(
         mood,
         recorder,
         persona_service.attributed if persona_service is not None else None,
+        grounding=grounding,
     )
     recalled = assembled.recalled
     if observed is not None:
@@ -482,6 +489,7 @@ async def chat_voice(
     events: EventsDep,
     recorder: RecorderDep,
     persona: PersonaServiceDep,
+    grounding: GroundingDep,
     audio: UploadFile = File(..., description="wav, mp3, ogg, webm, flac"),
     language: str | None = Form(default=None),
     conversation_id: int | None = Form(default=None),
@@ -564,6 +572,7 @@ async def chat_voice(
         mood,
         recorder,
         persona_service=persona,
+        grounding=grounding,
     )
     return response.model_copy(
         update={
@@ -609,6 +618,7 @@ async def chat_image(
     planner: PlannerDep,
     events: EventsDep,
     recorder: RecorderDep,
+    grounding: GroundingDep,
     image: UploadFile = File(..., description="png, jpeg, webp, gif"),
     prompt: str | None = Form(default=None),
     conversation_id: int | None = Form(default=None),
@@ -663,6 +673,7 @@ async def chat_image(
         mood,
         recorder,
         observed=f"{SEEN_PREAMBLE}{description.text}",
+        grounding=grounding,
     )
     return response.model_copy(
         update={
@@ -695,6 +706,7 @@ def _stream_events(
     mood=None,
     recorder=None,
     persona_service: PersonaService | None = None,
+    grounding=None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -743,6 +755,7 @@ def _stream_events(
             mood,
             recorder,
             persona_service.attributed if persona_service is not None else None,
+            grounding=grounding,
         )
 
         question = Question(
@@ -889,6 +902,7 @@ def chat_stream(
     events: EventsDep,
     recorder: RecorderDep,
     persona: PersonaServiceDep,
+    grounding: GroundingDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -910,6 +924,7 @@ def chat_stream(
             mood,
             recorder,
             persona,
+            grounding=grounding,
         ),
         media_type="text/event-stream",
         headers={

@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Request
 
+from kai.backend.context import Grounding
 from kai.backend.device import Device
 from kai.backend.interface import Interface
 from kai.backend.personas import PersonaService
@@ -53,6 +54,16 @@ def get_memory(request: Request) -> Memory:
 
 def get_diary(request: Request) -> Diary:
     return request.app.state.diary
+
+
+def get_grounding(request: Request) -> Grounding:
+    """The clock, the place, the diary and the pinned names for a chat turn."""
+    config: Config = request.app.state.config
+    return Grounding(
+        location=config.backend.location,
+        pinned=config.backend.pinned,
+        diary=getattr(request.app.state, "diary", None),
+    )
 
 
 def get_device(request: Request) -> Device:
@@ -168,6 +179,7 @@ ConfigDep = Annotated[Config, Depends(get_config)]
 BrainDep = Annotated[Brain, Depends(get_brain)]
 MemoryDep = Annotated[Memory, Depends(get_memory)]
 DiaryDep = Annotated[Diary, Depends(get_diary)]
+GroundingDep = Annotated[Grounding, Depends(get_grounding)]
 DeviceDep = Annotated[Device, Depends(get_device)]
 MoodDep = Annotated[Mood, Depends(get_mood)]
 ToolsDep = Annotated[ToolManager, Depends(get_tools)]

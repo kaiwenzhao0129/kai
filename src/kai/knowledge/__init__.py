@@ -277,6 +277,28 @@ class Knowledge:
             depth=depth,
         )
 
+    def pinned(self, names: Sequence[str], *, depth: int = 1) -> str:
+        """The named entities, rendered as `context_for` would, whether or not
+        anything mentions them - what Kai should always know (the owner).
+
+        A name that resolves to nothing, or to two things, is skipped: a
+        pinned block that guessed would be a wrong fact on every turn.
+        """
+        blocks = []
+        for name in names:
+            entity = self.one(name)
+            if entity is None:
+                continue
+            # The entity's own note and attributes first: `render` lists only
+            # what it is linked to, and a profile of the owner is mostly note.
+            lines = [f"{entity.name} ({entity.kind}): {entity.note}".rstrip(": ")]
+            lines += [f"- {key}: {value}" for key, value in entity.attributes.items()]
+            linked = self.around(entity.id, depth).render()
+            if linked and not linked.endswith("nothing linked yet"):
+                lines.append(linked)
+            blocks.append("\n".join(lines))
+        return "\n\n".join(blocks)
+
     def context_for(self, text: str, *, depth: int = 1, limit: int = 3) -> str:
         """What Kai knows about the things named in this text.
 

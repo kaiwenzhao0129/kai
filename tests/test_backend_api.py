@@ -58,11 +58,21 @@ def test_chat_passes_history_and_system_through(client, adapter) -> None:
         },
     )
     roles = [(m.role, m.content) for m in adapter.seen[0]]
-    assert [role for role, _ in roles] == ["system", "user", "assistant", "user"]
+    # The per-turn block (the clock, at least) sits between the history and
+    # the question; see `Grounding`.
+    assert [role for role, _ in roles] == [
+        "system",
+        "user",
+        "assistant",
+        "system",
+        "user",
+    ]
     # The caller's system prompt leads. What follows it is the standing
     # preamble - today's date - which every turn carries; see `today_line`.
     assert roles[0][1].startswith("be terse")
-    assert [content for _, content in roles[1:]] == ["first", "reply", "second"]
+    assert [content for _, content in roles[1:3]] == ["first", "reply"]
+    assert roles[3][1].startswith("Right now: ")
+    assert roles[4][1] == "second"
 
 
 @pytest.mark.parametrize(
