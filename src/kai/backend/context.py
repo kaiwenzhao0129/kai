@@ -534,11 +534,11 @@ class ContextBuilder:
             )
             # What the pinned block already said is not said twice.
             if known and pinned:
+                names = grounding.pinned if grounding is not None else ()
                 known = "\n\n".join(
                     part
                     for part in known.split("\n\n")
-                    if part not in pinned
-                    and part.split(" (", 1)[0] not in grounding.pinned
+                    if part not in pinned and part.split(" (", 1)[0] not in names
                 )
             if known:
                 blocks.append(f"{KNOWLEDGE_PREAMBLE}{known}")
