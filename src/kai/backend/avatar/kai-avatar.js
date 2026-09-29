@@ -84,6 +84,34 @@ const CONFIG = {
   pointerGazeYaw: 0.5, // radians the gaze swings to follow the cursor across a page
   pointerGazePitch: 0.32,
   pointerGazeHoldS: 2.5, // how long she keeps looking where you last pointed
+  idleResponse: 1.2, // how fast the idle rhythm follows a change of mood (1/s)
+  orbitSpeed: 0.012, // radians of turn per pixel dragged, in the wardrobe
+  orbitResponse: 10, // how closely the turn follows the drag (1/s)
+  orbitReturn: 3, // how fast she turns back when the wardrobe closes (1/s)
+};
+
+// ---------------------------------------------------------------------------
+// Idle rhythm by mood (2026-09-29, the owner's v1.1 brief item 10).
+//
+// The same breathing, eye darts, look-around and sway, paced by how she feels:
+// multipliers on the CONFIG values above, blended toward the current emotion
+// (CONFIG.idleResponse) so a change of mood settles in over a second or two
+// instead of snapping. `breath` is rate and `depth` is amplitude; `saccade` is
+// the *interval* between eye darts (higher = calmer); `look` scales how far and
+// how often she looks around; `sway` the weight shift; `droop` tips the head
+// down (radians), for the low moods.
+// ---------------------------------------------------------------------------
+const IDLE = {
+  neutral:   { breath: 1.0,  depth: 1.0,  saccade: 1.0, look: 1.0, sway: 1.0, droop: 0 },
+  relaxed:   { breath: 0.8,  depth: 1.25, saccade: 1.3, look: 0.8, sway: 1.2, droop: 0 },
+  happy:     { breath: 1.1,  depth: 1.05, saccade: 0.9, look: 1.1, sway: 1.1, droop: 0 },
+  excited:   { breath: 1.45, depth: 1.2,  saccade: 0.6, look: 1.3, sway: 1.4, droop: -0.02 },
+  surprised: { breath: 1.3,  depth: 1.1,  saccade: 0.8, look: 0.7, sway: 0.8, droop: -0.02 },
+  confused:  { breath: 1.0,  depth: 1.0,  saccade: 0.9, look: 1.25, sway: 1.0, droop: 0 },
+  sad:       { breath: 0.75, depth: 0.8,  saccade: 1.6, look: 0.5, sway: 0.7, droop: 0.07 },
+  concerned: { breath: 1.1,  depth: 0.9,  saccade: 0.8, look: 0.6, sway: 0.8, droop: 0.035 },
+  annoyed:   { breath: 1.2,  depth: 1.1,  saccade: 0.7, look: 0.4, sway: 0.6, droop: 0 },
+  angry:     { breath: 1.35, depth: 1.2,  saccade: 0.7, look: 0.3, sway: 0.5, droop: 0 },
 };
 
 // ---------------------------------------------------------------------------
@@ -238,6 +266,16 @@ class Avatar {
     // fresh, then expires back to it. Set by lookToward() from a mousemove handler.
     this.pointerGaze = null; // {yaw, pitch, until}
 
+    // The idle rhythm, blended toward the current mood's row of IDLE. Breath
+    // and sway run on accumulated phase, so a change of rate never jumps.
+    this.idle = { ...IDLE.neutral };
+    this.breathPhase = 0;
+    this.swayPhase = 0;
+
+    // Turning her around in the wardrobe (item 11). Active while the wardrobe
+    // panel is open; `yaw` chases `target`, and both return to 0 on close.
+    this.orbit = { active: false, dragging: false, lastX: 0, yaw: 0, target: 0 };
+
     this.restRotations = new Map(); // bone → THREE.Euler captured at load
 
     // Called every frame with (dt, time), after the body moves and before the
@@ -247,6 +285,7 @@ class Avatar {
     this._initThree();
     this._initLights();
     this._initWardrobe();
+    this._initOrbit();
     window.addEventListener("resize", () => this._onResize());
     // The stage widens while the board has something on it, which is not a
     // window resize - so watch the container itself too.
@@ -535,9 +574,17 @@ class Avatar {
 
   // --- 3. Client-side idling (autonomy) + the render loop ------------------
 
-  _updateBreathing() {
+  _updateIdleMood(dt) {
+    const target = IDLE[this.currentEmotion] ?? IDLE.neutral;
+    for (const key of Object.keys(this.idle)) {
+      this.idle[key] = lerpTowards(this.idle[key], target[key], CONFIG.idleResponse, dt);
+    }
+  }
+
+  _updateBreathing(dt = 0) {
     if (!this.vrm) return;
-    const sway = Math.sin(this.time * CONFIG.breathRate * Math.PI * 2);
+    this.breathPhase += dt * CONFIG.breathRate * this.idle.breath * Math.PI * 2;
+    const sway = Math.sin(this.breathPhase);
     // Spine and chest sway together but the chest a little more, so the breath
     // reads in the shoulders. Applied on top of the captured rest rotation so
     // it never accumulates.
@@ -549,7 +596,7 @@ class Avatar {
       const bone = this._bone(name);
       const rest = this.restRotations.get(name);
       if (bone && rest) {
-        bone.rotation.x = rest.x + sway * CONFIG.breathDepth * factor;
+        bone.rotation.x = rest.x + sway * CONFIG.breathDepth * this.idle.depth * factor;
       }
     }
   }
@@ -575,14 +622,15 @@ class Avatar {
     // glance across the room carries the whole face, not just the eyeballs. Split
     // across neck and head so it reads as articulated rather than a hinge.
     const follow = this.gazeCurrent.yaw * CONFIG.headFollowGaze;
+    const lean = this.poseCurrent.lean + this.idle.droop;
     if (neck && neckRest) {
       neck.rotation.z = neckRest.z + this.poseCurrent.tilt * 0.5;
-      neck.rotation.x = neckRest.x + this.poseCurrent.lean * 0.5;
+      neck.rotation.x = neckRest.x + lean * 0.5;
       neck.rotation.y = neckRest.y + follow * 0.5;
     }
     if (head && headRest) {
       head.rotation.z = headRest.z + this.poseCurrent.tilt * 0.5;
-      head.rotation.x = headRest.x + this.poseCurrent.lean * 0.5;
+      head.rotation.x = headRest.x + lean * 0.5;
       head.rotation.y = headRest.y + follow * 0.5;
     }
     // browHint → a partial blink that reads as a squint, but only if the model
@@ -625,20 +673,22 @@ class Avatar {
         pitch: randRange(-amp, amp) + this.gazeDrift * 0.5,
       };
       this.saccadeT = 0;
-      this.saccadeNextAt = randRange(CONFIG.saccadeMinS, CONFIG.saccadeMaxS);
+      this.saccadeNextAt = randRange(CONFIG.saccadeMinS, CONFIG.saccadeMaxS) * this.idle.saccade;
     }
   }
 
   // A slow weight shift through the hips, over the captured rest so it never
   // accumulates. Two sines at different rates so it reads as breathing-adjacent
   // idle, not a metronome.
-  _updateIdleBody() {
+  _updateIdleBody(dt = 0) {
     const hips = this._bone("hips");
     const rest = this.restRotations.get("hips");
     if (!hips || !rest) return;
-    const t = this.time * CONFIG.swayRate * Math.PI * 2;
-    hips.rotation.z = rest.z + Math.sin(t) * CONFIG.swayAmp;
-    hips.rotation.y = rest.y + Math.sin(t * 0.5) * CONFIG.swayAmp * 0.5;
+    this.swayPhase += dt * CONFIG.swayRate * Math.PI * 2;
+    const t = this.swayPhase;
+    const amp = CONFIG.swayAmp * this.idle.sway;
+    hips.rotation.z = rest.z + Math.sin(t) * amp;
+    hips.rotation.y = rest.y + Math.sin(t * 0.5) * amp * 0.5;
   }
 
   // Every few seconds the gaze drifts to a new point in the room, holds, and
@@ -652,10 +702,12 @@ class Avatar {
         this.lookAround = { yaw: 0, pitch: 0 };
         this._lookingAround = false;
         this.lookAroundT = 0;
-        this.lookAroundNextAt = randRange(CONFIG.lookAroundMinS, CONFIG.lookAroundMaxS);
+        // Less inclined to look around means longer between looks.
+        this.lookAroundNextAt =
+          randRange(CONFIG.lookAroundMinS, CONFIG.lookAroundMaxS) / Math.max(this.idle.look, 0.3);
       }
     } else if (this.lookAroundT >= this.lookAroundNextAt) {
-      const a = CONFIG.lookAroundAmp;
+      const a = CONFIG.lookAroundAmp * this.idle.look;
       this.lookAround = { yaw: randRange(-a, a), pitch: randRange(-a * 0.4, a * 0.4) };
       this._lookingAround = true;
       this.lookAroundT = 0;
@@ -667,12 +719,83 @@ class Avatar {
   // cursor; wins over the idle look-around for a couple of seconds, then drifts on
   // her own again. Pitch is negated because screen-y grows downward.
   lookToward(nx, ny) {
+    // In the wardrobe the pointer is turning her, not calling her gaze.
+    if (this.orbit.active) return;
     const clamp = (v) => Math.max(-1, Math.min(1, v));
     this.pointerGaze = {
       yaw: clamp(nx) * CONFIG.pointerGazeYaw,
       pitch: clamp(-ny) * CONFIG.pointerGazePitch,
       until: this.time + CONFIG.pointerGazeHoldS,
     };
+  }
+
+  // --- Turning her around in the wardrobe (item 11) -------------------------
+  //
+  // Drag across her to turn her, a full 360 and on round, about her own
+  // vertical axis - the camera stays put, so framing, the board beside her and
+  // the lights do not move. Only while the wardrobe panel is open (it is where
+  // you look at the back of a dress); closing it turns her back to face you.
+  // The turn is added to the model's own base rotation, which a VRM 0.x loader
+  // may already have set to face the camera.
+
+  setOrbit(active) {
+    const o = this.orbit;
+    if (o.active === active) return;
+    o.active = active;
+    o.dragging = false;
+    if (active) {
+      this.pointerGaze = null; // let the cursor's last glance go
+    } else {
+      o.target = 0;
+    }
+    const canvas = this.renderer.domElement;
+    canvas.style.cursor = active ? "grab" : "";
+    // Touch: without this a horizontal drag would scroll the page.
+    canvas.style.touchAction = active ? "none" : "";
+  }
+
+  _initOrbit() {
+    const canvas = this.renderer.domElement;
+    const o = this.orbit;
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!o.active) return;
+      o.dragging = true;
+      o.lastX = e.clientX;
+      canvas.setPointerCapture?.(e.pointerId);
+      canvas.style.cursor = "grabbing";
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!o.active || !o.dragging) return;
+      o.target += (e.clientX - o.lastX) * CONFIG.orbitSpeed;
+      o.lastX = e.clientX;
+    });
+    const release = (e) => {
+      if (!o.dragging) return;
+      o.dragging = false;
+      canvas.releasePointerCapture?.(e.pointerId);
+      canvas.style.cursor = o.active ? "grab" : "";
+    };
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
+    // Double-click: face me again, without closing the wardrobe.
+    canvas.addEventListener("dblclick", () => {
+      if (o.active) o.target = Math.round(o.yaw / (Math.PI * 2)) * Math.PI * 2;
+    });
+  }
+
+  _applyOrbit(dt) {
+    const o = this.orbit;
+    const root = this.vrm?.scene;
+    if (!root) return;
+    if (!o.active && o.target === 0 && o.yaw !== 0) {
+      // Home by the short way round: fold whole turns out first.
+      o.yaw = Math.atan2(Math.sin(o.yaw), Math.cos(o.yaw));
+    }
+    const response = o.active ? CONFIG.orbitResponse : CONFIG.orbitReturn;
+    o.yaw = lerpTowards(o.yaw, o.target, response, dt);
+    if (!o.active && Math.abs(o.yaw) < 1e-4) o.yaw = 0;
+    root.userData.orbitBase ??= root.rotation.y;
+    root.rotation.y = root.userData.orbitBase + o.yaw;
   }
 
   _applyGaze(dt) {
@@ -765,14 +888,16 @@ class Avatar {
     this.time += dt;
 
     if (this.vrm) {
-      this._updateBreathing();
-      this._updateIdleBody();
+      this._updateIdleMood(dt);
+      this._updateBreathing(dt);
+      this._updateIdleBody(dt);
       this._updatePose(dt);
       this._updateBlink(dt);
       this._updateSaccades(dt);
       this._updateLookAround(dt);
       this._applyGaze(dt);
       this._applyExpressions(dt);
+      this._applyOrbit(dt);
       this.vrm.update(dt); // MUST come after we set weights/bones
     }
     for (const hook of this.frameHooks) {
@@ -950,6 +1075,16 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
     },
   });
   createWardrobeHUD(window.KaiWardrobe, avatar.wardrobe, hudContainer ? { container: hudContainer } : {});
+
+  // Open wardrobe = turn her around by dragging (item 11). The panel says
+  // open or closed with its `collapsed` class, so watch that rather than
+  // teach the panel about the avatar.
+  const hud = (hudContainer ?? document.body).querySelector(".kai-hud");
+  if (hud) {
+    const sync = () => avatar.setOrbit(!hud.classList.contains("collapsed"));
+    new MutationObserver(sync).observe(hud, { attributes: true, attributeFilter: ["class"] });
+    sync();
+  }
 
   const params = new URLSearchParams(location.search);
   if (["head", "waist", "full"].includes(params.get("framing"))) CONFIG.framing = params.get("framing");
