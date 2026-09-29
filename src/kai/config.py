@@ -523,6 +523,12 @@ class VoiceConfig:
     sovits_temperature: float = float(DEFAULT_SOVITS_TEMPERATURE)
     sovits_top_p: float = float(DEFAULT_SOVITS_TOP_P)
     sovits_top_k: int = int(DEFAULT_SOVITS_TOP_K)
+    mood_clips_dir: Path | None = None
+    """Reference clips per mood, on this host (`kai/speech/moods.py`):
+    `<emotion>.wav` + `<emotion>.txt`. Missing or empty: one voice for all."""
+    sovits_mood_root: str = "/workspace/data/moods"
+    """The same directory as the GPT-SoVITS container sees it (`sovits_data`
+    is mounted at /workspace/data)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1129,6 +1135,10 @@ def load_config(
         high=600.0,
     )
     voice = VoiceConfig(
+        mood_clips_dir=Path(
+            get("KAI_VOICE_MOODS_DIR", "~/kai/sovits/sovits_data/moods")
+        ).expanduser(),
+        sovits_mood_root=get("KAI_SOVITS_MOODS_ROOT", "/workspace/data/moods"),
         model=voice_model,
         engine=voice_engine,
         sovits_url=get("KAI_SOVITS_URL", DEFAULT_SOVITS_URL).rstrip("/"),

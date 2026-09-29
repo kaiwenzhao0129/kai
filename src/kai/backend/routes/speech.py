@@ -10,10 +10,10 @@ running Piper itself. The Pi was cancelled and the speaker is a browser now, so
 
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
-from kai.backend.deps import SpeechDep, VoiceDep
+from kai.backend.deps import DeviceDep, SpeechDep, VoiceDep
 from kai.backend.schemas import SayRequest, TranscriptResponse
 from kai.errors import SpeechError
 from kai.speech import MAX_AUDIO_BYTES
@@ -60,10 +60,20 @@ async def transcribe(
         422: {"description": "Nothing speakable, or the text is too long"},
     },
 )
-def say(voice: VoiceDep, body: SayRequest) -> Response:
+def say(
+    voice: VoiceDep, body: SayRequest, device: DeviceDep, request: Request
+) -> Response:
     """A plain `def`, so FastAPI runs it on the threadpool: synthesis is CPU
     work, and on the event loop it would stall every other request - the
     token stream this is speaking, included - for its ~30 ms."""
+    # Her voice by mood (kai/speech/moods.py): Kai herself only - a persona
+    # package's own reference is the persona service's to set.
+    clips = getattr(request.app.state, "mood_clips", None)
+    state = device.state
+    if clips is not None and state.persona == "kai":
+        use = getattr(voice, "use_reference", None)
+        if use is not None:
+            use(clips.reference_for(state.emotion))
     audio = voice.say(body.text)
     # no-store: the same sentence said twice is rare, and a cached reply is the
     # last thing a conversation's audio should be.
