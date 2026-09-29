@@ -28,6 +28,7 @@ from kai.tools.builtin.infra import (
     infra_tools,
 )
 from kai.tools.builtin.plans import ProposePlan, plan_tools
+from kai.tools.builtin.sites import ReadSite
 from kai.tools.builtin.system import DiskUsage, SystemStatus
 
 __all__ = [
@@ -54,7 +55,17 @@ __all__ = [
     "ContainerStatus",
     "NodeStatus",
     "infra_tools",
+    "ReadSite",
+    "site_tools",
 ]
+
+
+def site_tools(config: ToolsConfig) -> tuple[Tool, ...]:
+    """`read_site`, only when the owner has named sites. With none it would be
+    a tool that can only refuse, taking one of the slots a prompt is offered."""
+    if not config.sites:
+        return ()
+    return (ReadSite(config.sites),)
 
 
 def vision_tools(config: ToolsConfig, vision) -> tuple[Tool, ...]:
