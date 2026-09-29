@@ -306,3 +306,28 @@ will run, so the test exercises the real pairing rather than a curated sample.
 - **The first request pays model load** (~0.2 s here, but more for larger
   models). The Pi should send a warm-up clip at boot.
 - **No wake word server-side** — that belongs on the Pi, and is not built.
+
+## Her voice by mood (2026-09-29)
+
+GPT-SoVITS copies the *manner* of its reference clip as well as the voice, so
+a sad reference gives a sad voice - there is no emotion parameter to turn. So
+her voice follows her mood by switching reference clips, **when someone has
+recorded them**:
+
+```
+~/kai/sovits/sovits_data/moods/sad.wav    3-10 s of her voice, sounding sad
+~/kai/sovits/sovits_data/moods/sad.txt    exactly what is said in it
+~/kai/sovits/sovits_data/moods/sad.lang   optional; default ja, like the default reference
+```
+
+Named for any emotion in `device.EMOTIONS`. On every `/speech/say`, while Kai
+herself is speaking (not a persona package, which brings its own reference),
+the clip for her current emotion is used if both files exist; any mood without
+one - all of them, until they are recorded - uses the default reference, so
+nothing changes until a clip appears, and a new one needs no restart.
+`KAI_VOICE_MOODS_DIR` moves the directory; the container sees it at
+`/workspace/data/moods` (`KAI_SOVITS_MOODS_ROOT`).
+
+Checked on a dev copy with the real container: a clip at `moods/sad.wav`
+answered `200` from `sovits` (a rejected reference falls back to Piper), and
+neutral went back to the default.

@@ -312,6 +312,11 @@ def build_context(app_state: Any) -> Context:
             # and which `test_no_new_unrouted_caller_appears` would otherwise
             # catch it doing.
             "interface",
+            # For `speak_up`: who is watching, what she feels, where the line
+            # goes, and the pinned knowledge.
+            "device",
+            "mood",
+            "said",
         )
     }
     if parts["brain"] and parts["tools"] and parts["planner"] and parts["runs"]:

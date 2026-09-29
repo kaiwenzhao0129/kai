@@ -839,6 +839,11 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
           if (typeof frame?.canvas === "number") {
             window.dispatchEvent(new CustomEvent("kai-canvas", { detail: frame.canvas }));
           }
+          // Something Kai said unprompted (backend/speakup.py). The page
+          // fetches it; the frame carries only its id.
+          if (typeof frame?.said === "number") {
+            window.dispatchEvent(new CustomEvent("kai-said", { detail: frame.said }));
+          }
         }
       } catch (e) {
         console.warn("[kai-avatar] bad frame", e);

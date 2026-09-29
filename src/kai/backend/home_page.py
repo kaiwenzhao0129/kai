@@ -438,6 +438,25 @@ window.onKaiPersona = (swap) => {
   }
 };
 
+// Kai speaking first (backend/speakup.py): the device stream's `said` moves,
+// and the line is shown, said aloud if her voice is on, and its conversation
+// adopted so a reply continues from it. The first frame only sets the mark -
+// a line from before this page opened is not replayed.
+let saidSeen = null;
+window.addEventListener("kai-said", async (e) => {
+  const id = e.detail;
+  if (saidSeen === null) { saidSeen = id; return; }
+  if (!id || id <= saidSeen) return;
+  saidSeen = id;
+  try {
+    const line = await (await fetch("/device/said")).json();
+    if (!line.text) return;
+    if (line.conversation_id) conversation = line.conversation_id;
+    bubble("kai", line.text);
+    voice.say(line.text);
+  } catch (_) { /* a missed line is not worth an error on the page */ }
+});
+
 function bubble(cls, text) {
   const empty = log.querySelector(".empty");
   if (empty) empty.remove();

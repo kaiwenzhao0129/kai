@@ -45,6 +45,10 @@ straight to a blendshape with no translation table, and a model downloaded from
 anywhere already speaks it. A richer set would have to be invented, agreed, and
 then implemented twice.
 
+`said` (2026-09-29) is the id of the newest line Kai said unprompted
+(`speak_up`, `backend/speakup.py`); a page that sees it move fetches
+`GET /device/said`. Its one writer is that action.
+
 `canvas` (Track B) is the revision of the board beside the avatar
 (`kai/canvas/`). Only the number is carried: a page that sees it move fetches
 `GET /canvas`, so three notes never ride a 30 fps gaze stream. Its one writer
