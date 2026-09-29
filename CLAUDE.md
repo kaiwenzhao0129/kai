@@ -766,8 +766,10 @@ has never been exercised.
 `RESNET-PROTECTED`, 100.112.71.94/18, gateway 100.112.64.1, public
 128.54.176.213, no IPv6; direct link `enp89s0` 10.10.10.1/24 at 2500 Mb/s;
 Tailscale `100.68.170.10`; `virbr0` 192.168.122.1/24; `docker0` 172.17.0.1/16;
-`br-f2472b3d71b8` 172.18.0.1/16. **ufw is `inactive`** — measured 2026-09-23;
-this line read *active*. `enp88s0` has no cable; both SFP+
+`br-f2472b3d71b8` 172.18.0.1/16. **ufw is active since 2026-09-29**, with
+*allow* defaults, so it changes nothing but its rules: Sunshine's ports are
+denied on `wlp90s0` and allowed on `tailscale0` and `enp89s0`. (It was
+`inactive` when measured 2026-09-23; this line had read *active* then.) `enp88s0` has no cable; both SFP+
 ports unused. Previously ethernet 192.168.0.63/24 at the house (2026-09-14) and
 Wi-Fi 10.168.168.239/24 before that.
 
@@ -801,7 +803,9 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   `tailscale-online.service` passes to `wait-tailscale-ipv4` (90 → 300), **and**
   its `TimeoutStartSec` (120 → 360) — raising one without the other does
   nothing — and add a guard that recreates Caddy when it lands with no network.
-  Detail in `docs/network.md`.
+  Detail in `docs/network.md`. **All three done 2026-09-29**: the first two
+  were already in place, and the guard is `kai-container-recover.timer`, a user
+  unit (`deploy/README.md`, *The container-recovery guard*).
 - **UCSD's `100.112.64.0/18` sits inside Tailscale's `100.64.0.0/10`.** No
   collision today, because every tailnet peer is outside it. Luck, not design:
   a peer assigned an address in that /18 would become unreachable from Venus.
@@ -821,8 +825,11 @@ also runs a GNOME wallpaper stack (`wallpaperengine@waylandwe` extension driving
   is still unprotected is everything outside `~/kai/data` — models, secrets,
   and the working tree — and both disks are in this one machine, so a backup on
   `/srv/ai` survives a lost NVMe and not a fire.
-- **Sunshine listens on all interfaces.** Given Tailscale is the access path,
-  scoping it to `tailscale0` via ufw is the obvious hardening step.
+- ~~**Sunshine listens on all interfaces.**~~ — **closed 2026-09-29.** It still
+  binds `0.0.0.0`, but ufw (enabled that day with *allow* defaults, so nothing
+  else changed) denies its ports on the dorm Wi-Fi `wlp90s0` and allows them on
+  `tailscale0` and the cable `enp89s0`. Moonlight now connects over Tailscale
+  or the cable only. Undo: `sudo ufw disable`.
 - ~~The gaming PC's network/API architecture remains uninspected.~~ —
   **resolved 2026-08-25**, written up in `docs/network.md` and acted on by
   Module 29. **Superseded 2026-09-14**: the machine is no longer at another
