@@ -462,7 +462,7 @@ class ContextBuilder:
         # this turn - is not known until they have all been tried.
         condition_at = len(blocks)
 
-        # Kaiwen, always - not only when a message happens to name him.
+        # Kaiwen, always - not only when a message happens to name Kaiwen.
         pinned = ""
         if grounding is not None and grounding.pinned and self._knowledge is not None:
             pinned = _best_effort(
