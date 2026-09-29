@@ -335,6 +335,18 @@ DIARY_CHARS = 700
 block is re-read every turn."""
 
 
+def part_of_day(hour: int) -> str:
+    """The word for the hour. A 14B model told only "13:57" greeted the owner
+    with "How'd your morning go?" (2026-09-29); the word is harder to misread."""
+    if 5 <= hour < 12:
+        return "morning"
+    if 12 <= hour < 17:
+        return "afternoon"
+    if 17 <= hour < 21:
+        return "evening"
+    return "night"
+
+
 @dataclass(frozen=True, slots=True)
 class Grounding:
     """Where and when Kai is, and what she always knows (2026-09-29).
@@ -356,7 +368,7 @@ class Grounding:
         where = f", in {self.location}" if self.location else ""
         return (
             f"{NOW_PREAMBLE}{local:%A} {local.day} {local:%B} {local.year}, "
-            f"{local:%H:%M}{where}."
+            f"{local:%H:%M} ({part_of_day(local.hour)}){where}."
         )
 
     def recent_diary(self) -> str:
