@@ -93,6 +93,7 @@ from kai.tools.builtin import (
     diary_tools,
     infra_tools,
     plan_tools,
+    site_tools,
     vision_tools,
 )
 from kai.tools.builtin.plans import DRAFT_PROMPT as PLAN_DRAFT_PROMPT
@@ -420,6 +421,8 @@ def create_app(
                         lambda: getattr(app.state, "nodes", None),
                         resolved_config.brain.model,
                     ),
+                    # The owner's own sites, GET only, named in KAI_SITES.
+                    *site_tools(resolved_config.tools),
                     # Track B: show a note, a timer or a shape, change the
                     # scene. Kai's own screen only, so READ.
                     *canvas_tools(app.state.canvas),

@@ -14,7 +14,9 @@ Precedence, highest first:
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import re
+import urllib.parse
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
@@ -730,6 +732,50 @@ class NodesConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SiteConfig:
+    """One of the owner's own sites that `read_site` may GET (2026-09-29).
+
+    `headers` carry its credentials, resolved here from
+    `KAI_SITE_<NAME>_TOKEN` / `_HEADER` - never shown to the model."""
+
+    name: str
+    base_url: str
+    headers: tuple[tuple[str, str], ...] = ()
+
+
+def parse_sites(raw: str, get: Callable[[str, str], str]) -> tuple[SiteConfig, ...]:
+    """`KAI_SITES`: `name=https://host[/base]` pairs, comma-separated.
+
+    Raises rather than dropping a bad entry: a site silently left out is a tool
+    that says "no such site" when the owner is sure they configured it.
+    """
+    sites = []
+    for part in (p.strip() for p in raw.split(",")):
+        if not part:
+            continue
+        name, _, url = part.partition("=")
+        name, url = name.strip().lower(), url.strip()
+        parsed = urllib.parse.urlsplit(url)
+        if not re.fullmatch(r"[a-z0-9_-]{1,32}", name):
+            raise ConfigError(f"KAI_SITES: bad site name {name!r}")
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ConfigError(f"KAI_SITES: {name} needs an http(s) URL, got {url!r}")
+        key = name.upper().replace("-", "_")
+        headers: list[tuple[str, str]] = []
+        token = get(f"KAI_SITE_{key}_TOKEN", "").strip()
+        if token:
+            headers.append(("Authorization", f"Bearer {token}"))
+        header = get(f"KAI_SITE_{key}_HEADER", "").strip()
+        if header:
+            field_name, _, value = header.partition(":")
+            if not field_name.strip() or not value.strip():
+                raise ConfigError(f"KAI_SITE_{key}_HEADER must be 'Name: value'")
+            headers.append((field_name.strip(), value.strip()))
+        sites.append(SiteConfig(name=name, base_url=url, headers=tuple(headers)))
+    return tuple(sites)
+
+
+@dataclass(frozen=True, slots=True)
 class ToolsConfig:
     """Settings for the tool system only."""
 
@@ -739,6 +785,9 @@ class ToolsConfig:
     allowed_paths: tuple[Path, ...]
     """Roots that file-reading tools may look inside. Everything else is
     refused, including via symlink or `..`."""
+
+    sites: tuple[SiteConfig, ...] = ()
+    """The owner's own sites `read_site` may GET. Empty: no such tool."""
 
     confirmation_ttl_seconds: float = DEFAULT_CONFIRMATION_TTL
     """How long a person has to answer a proposed write.
@@ -1188,6 +1237,7 @@ def load_config(
             # answer, which is the failure this setting exists to prevent.
             minimum=60.0,
         ),
+        sites=parse_sites(get("KAI_SITES", ""), get),
     )
 
     vision = VisionConfig(
