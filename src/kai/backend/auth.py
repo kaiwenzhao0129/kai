@@ -145,6 +145,11 @@ SAFE_METHODS = frozenset({"GET", "HEAD"})
 
 PERSONA_SWITCH = re.compile(r"^/personas/[a-z0-9][a-z0-9-]{0,31}/activate$")
 
+WARDROBE_PRESET = re.compile(r"^/wardrobe/presets(/[A-Za-z0-9_-]{1,64})?$")
+"""Saved looks per outfit set: which pieces, hair and accessories she wears. Pure
+presentation, the same class of thing as choosing a scene or a persona card, so
+the page's cookie may read, save and forget them."""
+
 CANVAS_TIDY = re.compile(r"^/canvas(/items/[a-z]{1,8})?$")
 """The page's own board controls: dismiss a card, clear the board (`DELETE`),
 and pick a scene (`PUT /canvas/scene`). Taking a note off a screen or changing
@@ -272,7 +277,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         tidying = (
             request.method == "DELETE" and bool(CANVAS_TIDY.match(request.url.path))
         ) or (request.method == "PUT" and request.url.path == "/canvas/scene")
-        return reading or talking or switching or tidying
+        dressing = request.method in ("GET", "PUT", "DELETE") and bool(
+            WARDROBE_PRESET.match(request.url.path)
+        )
+        return reading or talking or switching or tidying or dressing
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

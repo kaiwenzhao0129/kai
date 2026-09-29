@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -82,7 +83,13 @@ SETS = {
             "Casual2_Heel": "Heels",
             "Casual2_Accessories": "Accessories",
         },
-        "shrink": {**TORSO},
+        "shrink": {},
+        # Off the shoulder: only the waist is under cloth.
+        "covers": {
+            "Casual2_Tops": SPINE,
+            "Casual2_Tops_Breastbig": SPINE,
+            "Casual2_Bottoms": HIPS,
+        },
     },
     "kstyle": {
         "label": "K-Style uniform",
@@ -189,7 +196,7 @@ SETS = {
         "variant_glob": "**/for MANUKA/ItazuraDevil/*.prefab",
         "labels": {"TOP": "Top", "Tights.2": "Tights (2)", "Garter.2": "Garter (2)"},
         "shrink": {},
-        "covers": {"TOP": TORSO, "Skirt": HIPS},
+        "covers": {"TOP": SPINE, "Skirt": HIPS},
     },
     "swan": {
         "label": "SWAN",
@@ -261,6 +268,10 @@ SETS = {
         "labels": {"BootsCover": "Boot covers", "BackBag": "Backpack"},
         "shrink": {},
         "covers": {"Shirt": TORSO, "Coat": TORSO, "Skirt": HIPS},
+        # The coat's sleeves hang from ClothArm bones parented to the shoulder.
+        # Unity keeps the arms out in a T-pose, so that works there; Kai drops
+        # her arms, and the sleeves stayed up. Parent them to the upper arm.
+        "reparent": {"ClothArm.L": "UpperArm_L", "ClothArm.R": "UpperArm_R"},
     },
     "inuinubone": {
         "label": "Inuinubone",
@@ -477,17 +488,31 @@ def fbx_info(fbx: Path) -> dict:
     return json.loads(out.read_text(encoding="utf-8"))[str(fbx)]
 
 
+METAL = re.compile(r"silver|gold|metal|chain|steel|chrome|iron|ring|pearl", re.I)
+
+
 def order_slots(
-    unity_names: list[str], unity_keys: list[str], blender_slots: list
+    unity_names: list[str],
+    unity_keys: list[str],
+    blender_slots: list,
+    slot_faces: list[int] | None = None,
 ) -> list[str]:
     """Unity lists a renderer's materials in its submesh order; Blender's slots
-    may differ. Pair them by name where the names say, by position otherwise."""
-    if len(blender_slots) <= 1 or len(unity_keys) <= 1:
-        return unity_keys[: max(1, len(blender_slots))]
+    may differ. Pair them by name where the names say.
+
+    Where they do not ("Material.006"), a metal material goes to the smallest
+    slot left: trim is the buttons and buckles, never the shirt. Position
+    decides only what is left after that. The Punk corset's shirt got its
+    silver on 8104 vertices and its print on 48 buttons before this, and both
+    styles looked like the same plain shirt.
+    """
+    n = len(blender_slots)
+    if n <= 1 or len(unity_keys) <= 1:
+        return unity_keys[: max(1, n)]
+    result: list = [None] * n
     left = list(range(len(unity_keys)))
-    result = []
-    for slot in blender_slots:
-        s = (slot or "").lower()
+    for si, slot in enumerate(blender_slots):
+        s = re.sub(r"\.\d+$", "", (slot or "")).lower()
         pick = next(
             (
                 i
@@ -496,12 +521,24 @@ def order_slots(
             ),
             None,
         )
-        if pick is None:
-            pick = left[0]
-        left.remove(pick)
-        result.append(unity_keys[pick])
+        if pick is not None:
+            result[si] = unity_keys[pick]
+            left.remove(pick)
+    open_slots = [si for si in range(n) if result[si] is None]
+    if slot_faces and len(slot_faces) == n and left and open_slots:
+        metal = [i for i in left if METAL.search(unity_names[i])]
+        by_size = sorted(open_slots, key=lambda si: slot_faces[si])
+        for i in metal:
+            if len(by_size) <= len([j for j in left if j not in metal]):
+                break  # leave a slot for every cloth material
+            si = by_size.pop(0)
+            result[si] = unity_keys[i]
+            open_slots.remove(si)
+            left.remove(i)
+    for si in open_slots:
         if not left:
             left = list(range(len(unity_keys)))
+        result[si] = unity_keys[left.pop(0)]
     return result
 
 
@@ -568,7 +605,10 @@ def build_full(cfg, pack, meshes_info, bake):
                 bake[key] = entry
             names = [guids[g].stem if g in guids else "" for g in r.materials]
             keys = order_slots(
-                names, [k for k, _ in infos], meshes_info[r.name]["slots"]
+                names,
+                [k for k, _ in infos],
+                meshes_info[r.name]["slots"],
+                meshes_info[r.name].get("slot_faces"),
             )
             textures[r.name] = [f"tex/{k}.webp" for k in keys]
             parts[r.name] = r.active
@@ -721,6 +761,19 @@ def build(set_id: str, cfg: dict, out_root: Path = OUT) -> dict:
     }
     if cfg.get("offset"):
         spec["offset"] = cfg["offset"]
+    if cfg.get("reparent"):
+        spec["reparent"] = cfg["reparent"]
+    # Only the shape keys some variant sets are worth sending: the rest are
+    # the pack's fitting sliders for other bodies, and Alluring carried 2.4 MB
+    # of them that nothing ever moved.
+    keep: dict[str, set] = {}
+    for v in variants.values():
+        for mesh, shapes in v.get("shapes", {}).items():
+            keep.setdefault(mesh, set()).update(shapes)
+    spec["keep_shapes"] = {m: sorted(s) for m, s in keep.items()}
+    # KAI_WARDROBE_DRACO=0 builds uncompressed, for a page that predates the
+    # decoder (outfits.js) - the output directory is the live one.
+    spec["draco"] = os.environ.get("KAI_WARDROBE_DRACO", "1") != "0"
     if cfg.get("attach_to"):
         # An accessory with no body bones of its own: graft it onto Manuka's.
         spec["base_armature"] = str(

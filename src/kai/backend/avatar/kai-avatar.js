@@ -29,6 +29,7 @@ import { createWardrobeAPI } from "./wardrobe/bridge.js";
 import { createWardrobeHUD } from "./wardrobe/hud.js";
 import { OutfitSets } from "./wardrobe/outfits.js";
 import { createPersonas } from "./wardrobe/personas.js";
+import { createPresets } from "./wardrobe/presets.js";
 import { KAI_CATALOG } from "./kai-catalog.js";
 
 // ---------------------------------------------------------------------------
@@ -282,7 +283,9 @@ class Avatar {
     // A key directional light does the shaping; ambient lifts the shadows so
     // MToon does not go muddy. Kept deliberately below 1.5 combined so bright
     // anime textures do not blow out to white.
-    const key = new THREE.DirectionalLight(0xffffff, 1.15);
+    // Softer than the 1.15 / 0.65 it was: with tone mapping off, that lit light
+    // cloth past white, so a white dress and a pink one read the same (2026-09-28).
+    const key = new THREE.DirectionalLight(0xffffff, 0.9);
     key.position.set(1.0, 1.6, 1.4); // front-ish, slightly above and to one side
     this.scene.add(key);
 
@@ -290,7 +293,7 @@ class Avatar {
     rim.position.set(-1.2, 1.2, -1.0); // cool back-fill, separates from the bg
     this.scene.add(rim);
 
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.45));
 
     // A soft floor disc under the feet — grounds the avatar and makes the lit
     // scene obviously 3D before (and if) the VRM loads. Purely cosmetic.
@@ -374,9 +377,19 @@ class Avatar {
       return;
     }
     const y = hy + CONFIG.frameOffset;
-    this.camera.position.y = y;
-    this.cameraTarget.y = y;
+    this.camera.fov = 28;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(0, y, 1.35);
+    this.cameraTarget.set(0, y, 0);
     this.camera.lookAt(this.cameraTarget);
+  }
+
+  /** Switch the camera: "head", "waist" or "full" (her whole body). */
+  setFraming(mode) {
+    if (!["head", "waist", "full"].includes(mode)) return CONFIG.framing;
+    CONFIG.framing = mode;
+    if (this.vrm) this._frameHead();
+    return mode;
   }
 
   _captureRestPose() {
@@ -893,7 +906,8 @@ function rememberOutfit(outfits, forced) {
     .finally(listen);
 }
 
-export async function boot({ container, feed = true, onStatus, onError, hudContainer }) {
+export async function boot({ container, feed = true, onStatus, onError, hudContainer, framing }) {
+  if (framing) CONFIG.framing = framing;
   const avatar = new Avatar(container);
   if (onStatus) avatar.onStatus = onStatus;
   avatar.animate(); // render immediately (empty scene) so failures are visible
@@ -937,6 +951,12 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
     // Leave the lit empty scene up; the HUD shows the error.
   }
   if (avatar.outfits && avatar.vrm) rememberOutfit(avatar.outfits, params.get("set"));
+
+  // A saved look per outfit set (wardrobe/presets.js): "Save look" in the panel.
+  if (avatar.outfits) {
+    window.KaiPresets = createPresets({ api: window.KaiWardrobe, outfits: avatar.outfits });
+    window.KaiPresets.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
+  }
 
   // Persona packages: cards at the top of the wardrobe, and the body that
   // follows whoever is speaking. After the first load, so a restored persona's
