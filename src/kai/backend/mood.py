@@ -52,6 +52,11 @@ avatar cannot render.
 
 LONGEST_MARKER: Final[int] = max(len(marker) for marker in MARKERS)
 
+_HOLD: Final[int] = LONGEST_MARKER + 6
+"""How much the stream holds back while it cannot yet tell. Longer than the
+tidy marker, because the model's own spellings - `[concerned]:` or a bare
+`Concerned` and the spaces after it - are longer."""
+
 PREAMBLE: Final[str] = (
     "Start every reply with exactly one mood marker, then a space, then your "
     f"answer. The markers are: {' '.join(MARKERS)}\n"
@@ -68,7 +73,26 @@ conversation, and anything that varies there costs a full prompt evaluation
 every turn (`Brain.build_messages`).
 """
 
-_LEADING = re.compile(r"^\s*<(" + "|".join(sorted(EMOTIONS)) + r")>[ \t]*", re.I)
+_NAMES = "|".join(sorted(EMOTIONS))
+_LEADING = re.compile(
+    r"^\s*(?:"
+    rf"<\s*({_NAMES})\s*>"  # <relaxed>, the asked-for shape
+    rf"|[\[(*]+\s*({_NAMES})\s*[\])*]+:?"  # [relaxed], (relaxed), **relaxed**
+    rf"|({_NAMES})(?=[ \t]*:|[ \t]{{2,}}|[ \t]*\n)[ \t]*:?"  # bare word
+    r")\s*",
+    re.I,
+)
+"""The marker as asked for, and as the model sometimes writes it instead.
+
+Live on 2026-09-29 a reply came back as "Relaxed  Just chatting then." - the
+word without its brackets - and the next nine replies in that conversation
+copied it, because each leaked word sat in the history as her own previous
+turn. A bare word counts only with a colon, two spaces or a line break after
+it, so "Happy to help" and "Excited about it?" are left alone."""
+
+
+def _mood(match: re.Match[str]) -> str:
+    return next(g for g in match.groups() if g).lower()
 
 
 def split(text: str) -> tuple[str | None, str]:
@@ -81,7 +105,7 @@ def split(text: str) -> tuple[str | None, str]:
     match = _LEADING.match(text)
     if match is None:
         return None, text
-    return match.group(1).lower(), text[match.end() :]
+    return _mood(match), text[match.end() :]
 
 
 class Stripper:
@@ -113,8 +137,12 @@ class Stripper:
 
         match = _LEADING.match(self._buffer)
         if match is not None:
+            self.mood = _mood(match)
+            if match.end() == len(self._buffer):
+                # "[concerned]" may still be followed by ":" or more spaces;
+                # nothing of the answer has arrived yet, so wait for it.
+                return ""
             self._decided = True
-            self.mood = match.group(1).lower()
             rest = self._buffer[match.end() :]
             self._buffer = ""
             return rest
@@ -134,11 +162,29 @@ class Stripper:
         """
         self._decided = True
         held, self._buffer = self._buffer, ""
+        match = _LEADING.match(held)
+        if match is not None:
+            self.mood = _mood(match)
+            return held[match.end() :]
         return held
 
     def _could_still_be_a_marker(self) -> bool:
         candidate = self._buffer.lstrip()
-        if len(candidate) > LONGEST_MARKER:
+        if len(candidate) > _HOLD:
             return False
-        lowered = candidate.lower()
-        return any(marker.startswith(lowered) for marker in MARKERS)
+        opened = candidate.lstrip("<[(* \t")
+        word = opened.rstrip(">])*: \t").lower()
+        if not word:
+            return True
+        if any(name != word and name.startswith(word) for name in EMOTIONS):
+            # "relax" may still become "relaxed" - unless the text already
+            # ran past it ("relax, " is an answer, not a half-written marker).
+            return opened.lower() == word
+        if word not in EMOTIONS:
+            return False
+        # The whole word is here; what follows decides. One space after a bare
+        # word could still grow into two, a colon or a line break.
+        tail = opened[len(word) :]
+        return tail in ("", " ", "\t") or (
+            candidate[0] in "<[(*" and set(tail) <= set(">])*: \t")
+        )

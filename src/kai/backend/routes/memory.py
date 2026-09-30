@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from kai.backend.deps import InterfaceDep, MemoryDep
+from kai.backend.deps import InterfaceDep, KnowledgeDep, MemoryDep
 from kai.backend.schemas import (
     AddTurnRequest,
     Candidate,
@@ -140,9 +140,11 @@ def confirm(memory_id: int, memory: MemoryDep) -> MemoryRecord:
 
 
 @router.delete("/{memory_id}", status_code=204, summary="Forget permanently")
-def forget(memory_id: int, memory: MemoryDep) -> None:
-    """Anything that remembers must be able to be told to stop."""
+def forget(memory_id: int, memory: MemoryDep, knowledge: KnowledgeDep) -> None:
+    """Anything that remembers must be able to be told to stop - including
+    the relations the knowledge graph read out of it."""
     memory.forget(memory_id)
+    knowledge.forget_memory(memory_id)
 
 
 # -- conversations ------------------------------------------------------------
