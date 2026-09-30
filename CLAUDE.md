@@ -372,6 +372,48 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
   `qwen2.5vl:7b` on the satellite in 9 s while the 3080 held qwen3:14b at the
   same 10,533 MiB throughout.
 
+**Phase 6 - the owner's four tracks, 2026-09-30** (#199-#208). The brief is at
+`~/kai/briefs/phase-6-brief.md` on Venus.
+
+- **Uncensored mode** (#200-#203): `KAI_BRAIN_ADULT_MODEL`, a switch on the
+  home page. The hard limits are checked *before* the uncensored model runs -
+  rules (`adult.backstop`), then the model as a one-word judge - and a turn
+  over a limit gets a written line and no model call: told not to, the model
+  wrote it anyway. The mode's note sits in the context block next to the
+  message (in the system prompt it lost to recalled summaries), quotes her last
+  openings back as "already said", and the model is sampled with
+  `repeat_window=1024`. The router never picks that model by itself
+  (`Selector(reserved=)`). See `backend/adult.py`.
+- **Track 1** (#204): `/console` has a compute strip fed by `GET /nodes/compute`
+  (card memory, what each machine holds, loading/answering, routes;
+  `KAI_NODE_LABELS` names the machines). The wardrobe has a relationship
+  dropdown - `PUT /personality/relationships/{friend|assistant|partner}` swaps
+  one sentence of the profile and nothing else.
+- **Track 2** (#205): a new conversation distils the ones before it at once
+  (`KAI_MEMORY_DISTIL_ON_CLOSE`), idle is 30 s, and a conversation that carries
+  on after its summary is read again. Mood has a strength that halves per
+  feeling (`personality/mood.py` `HALF_LIFE`), survives restarts in
+  `data/mood.json`, and `<neutral>` lets go of half.
+- **Track 3** (#206): `avatar/body.js` - click her head for a pat
+  (`POST /device/touch`), motions walk/sit/stand/closer/back from a marker in
+  her reply (`KAI_BACKEND_MOTION`) or the wardrobe's Move row, four more scenes
+  and `auto`. Procedural unless a clip is listed in `~/kai/avatar/clips/index.json`;
+  **the clip loader is untested** (no Mixamo/VRMA file existed). Manuka is VRM
+  0.x, so leg axes are flipped (`s.fwd`). `docs/embodiment.md`.
+- **Track 4** (#207): `calendar_events` / `calendar_add_event` (WRITE) /
+  `calendar_delete_event` (DANGEROUS), `domain_status`, `dns_records`,
+  `dns_set_record` (DANGEROUS). `KAI_TOOLS_DANGEROUS` is now actually read.
+  Only `domain_status` is configured and verified live; **the Google and
+  Cloudflare tools have never met the real services** (no credentials).
+  `docs/outside-tools.md`.
+- **The model spells markers its own way, and differently each run**: bare
+  `Relaxed`, `Relaxed.`, `Relaxed You...`, `closer` on its own line, a marker
+  per generation in a tool turn. `backend/mood.py` strips all of those; when a
+  new one shows up in her text, add it there with a test.
+- **GitHub Actions has been blocked by billing since 2026-09-30**; #199-#208
+  were merged on the local gate (ruff, format, mypy, the full suite) and
+  `deploy.sh`'s own test run.
+
 **Open**
 
 - **D2 vision** — there is still no camera on Venus. Everything after the

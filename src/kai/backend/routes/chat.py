@@ -751,6 +751,7 @@ def _stream_events(
     # one that was picked first.
     chosen: list[Selection] = []
     moved = False
+    felt = False
     try:
         assembled = _assemble(
             request,
@@ -864,6 +865,16 @@ def _stream_events(
                             "arguments": value.get("arguments", {}),
                         },
                     )
+                    if stripper is not None:
+                        # The model opens *every* generation with a mood
+                        # marker, and a turn that uses a tool is two: one
+                        # before the call, one after. Only the first was being
+                        # stripped, so the answer began "<relaxed> ..." (seen
+                        # live, 2026-09-30). A fresh stripper per generation.
+                        if held := stripper.flush():
+                            collected.append(held)
+                            yield _sse("token", {"text": held})
+                        stripper = mood_marker.Stripper()
                     continue
                 fragment = value
                 if stripper is not None:
@@ -875,7 +886,11 @@ def _stream_events(
                     if stripper.mood is not None and was is None:
                         # As early as it can be known, which is the point: the
                         # face should change as Kai starts speaking, not after.
-                        mood.felt(stripper.mood)
+                        # Felt once a turn: a second generation's marker moves
+                        # the face, but is the same feeling, not a second one.
+                        if not felt:
+                            felt = True
+                            mood.felt(stripper.mood)
                         device.update(emotion=stripper.mood)
                     if not fragment:
                         continue
