@@ -374,7 +374,14 @@ def build_manager(
         from kai.tools.builtin import builtin_tools
 
         tools = builtin_tools(section)
-    return ToolManager(section, tuple(tools), governor=governor)
+    return ToolManager(
+        section,
+        tuple(tools),
+        # Read from configuration since Phase 6. The refusal has always said
+        # "add it to KAI_TOOLS_DANGEROUS"; until now nothing read that.
+        dangerous_allowlist=frozenset(getattr(section, "dangerous", ())),
+        governor=governor,
+    )
 
 
 _TRUE = frozenset({"true", "yes", "1"})
