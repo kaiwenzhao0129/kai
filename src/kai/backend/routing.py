@@ -292,9 +292,21 @@ class Selector:
     half nobody was watching.
     """
 
-    def __init__(self, router: Router | None, brains: BrainProvider) -> None:
+    def __init__(
+        self,
+        router: Router | None,
+        brains: BrainProvider,
+        *,
+        reserved: frozenset[str] = frozenset(),
+    ) -> None:
         self._router = router
         self._brains = brains
+        self._reserved = reserved
+        """Models that answer only when a caller names them - the uncensored
+        one. The router prefers whatever is already loaded, so without this,
+        after one uncensored turn every ordinary turn went to that model,
+        unchecked, until the usual one was loaded again (seen live,
+        2026-09-30: a turn whose check failed was answered by it anyway)."""
 
     @property
     def default_brain(self) -> Brain:
@@ -324,6 +336,8 @@ class Selector:
             # configured model is the honest reading of that, and it is recorded
             # rather than silent.
             return self._fallback(f"no route for {task.kind.value}")
+        if route.model.name in self._reserved:
+            return self._fallback(f"{route.model.name} answers only when asked for")
 
         try:
             brain = self._brains.for_route(route)

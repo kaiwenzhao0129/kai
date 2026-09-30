@@ -470,7 +470,13 @@ def create_app(
             # brain: a callable, never the recorder itself.
             observer_for=lambda node: app.state.recorder.for_node(node).observe,
         )
-        app.state.selector = Selector(app.state.router, app.state.brains)
+        app.state.selector = Selector(
+            app.state.router,
+            app.state.brains,
+            reserved=frozenset(
+                {resolved_config.brain.adult_model} - {"", resolved_config.brain.model}
+            ),
+        )
         app.state.adult = (
             adult.Mode(resolved_config.brain.adult_model, app.state.brains)
             if resolved_config.brain.adult_model
