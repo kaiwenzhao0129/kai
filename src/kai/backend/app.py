@@ -89,10 +89,12 @@ from kai.tasks import Tasks
 from kai.tools import ToolManager, build_manager
 from kai.tools.builtin import (
     builtin_tools,
+    calendar_tools,
     canvas_tools,
     condition_tools,
     conversation_tools,
     diary_tools,
+    domain_tools,
     infra_tools,
     plan_tools,
     site_tools,
@@ -431,6 +433,14 @@ def create_app(
                     ),
                     # The owner's own sites, GET only, named in KAI_SITES.
                     *site_tools(resolved_config.tools),
+                    # Phase 6: Google Calendar and the owner's domains. Reads
+                    # run; writes stop for confirmation; the destructive ones
+                    # need KAI_TOOLS_DANGEROUS as well.
+                    *calendar_tools(resolved_config.tools.calendar),
+                    *domain_tools(
+                        resolved_config.tools.domains,
+                        resolved_config.tools.cloudflare,
+                    ),
                     # Track B: show a note, a timer or a shape, change the
                     # scene. Kai's own screen only, so READ.
                     *canvas_tools(app.state.canvas),

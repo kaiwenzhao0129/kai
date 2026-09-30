@@ -19,7 +19,19 @@ from kai.tools.builtin.canvas import (
 from kai.tools.builtin.condition import ReadOwnCondition, condition_tools
 from kai.tools.builtin.conversations import RecallConversations, conversation_tools
 from kai.tools.builtin.diary import ReadDiary, diary_tools
+from kai.tools.builtin.domains import (
+    DnsRecords,
+    DnsSetRecord,
+    DomainStatus,
+    domain_tools,
+)
 from kai.tools.builtin.files import ListDirectory, ReadFile, WriteFile
+from kai.tools.builtin.gcal import (
+    CalendarAddEvent,
+    CalendarDeleteEvent,
+    CalendarEvents,
+    calendar_tools,
+)
 from kai.tools.builtin.images import DescribeImage
 from kai.tools.builtin.infra import (
     ContainerStatus,
@@ -57,6 +69,14 @@ __all__ = [
     "infra_tools",
     "ReadSite",
     "site_tools",
+    "CalendarEvents",
+    "CalendarAddEvent",
+    "CalendarDeleteEvent",
+    "calendar_tools",
+    "DomainStatus",
+    "DnsRecords",
+    "DnsSetRecord",
+    "domain_tools",
 ]
 
 

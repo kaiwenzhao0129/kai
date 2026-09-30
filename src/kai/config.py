@@ -258,6 +258,31 @@ def _minutes(name: str, raw: str) -> float:
     return value
 
 
+def _calendar(get: Callable[[str, str], str]) -> CalendarConfig | None:
+    found = CalendarConfig(
+        calendar_id=get("KAI_GCAL_CALENDAR_ID", "").strip() or "primary",
+        api_key=get("KAI_GCAL_API_KEY", "").strip(),
+        client_id=get("KAI_GCAL_CLIENT_ID", "").strip(),
+        client_secret=get("KAI_GCAL_CLIENT_SECRET", "").strip(),
+        refresh_token=get("KAI_GCAL_REFRESH_TOKEN", "").strip(),
+    )
+    return found if found.can_read else None
+
+
+def _cloudflare(get: Callable[[str, str], str]) -> CloudflareConfig | None:
+    token = get("KAI_CLOUDFLARE_TOKEN", "").strip()
+    zone_id = get("KAI_CLOUDFLARE_ZONE_ID", "").strip()
+    zone_name = get("KAI_CLOUDFLARE_ZONE", "").strip().lower().rstrip(".")
+    if not (token or zone_id or zone_name):
+        return None
+    if not (token and zone_id and zone_name):
+        raise ConfigError(
+            "the DNS tools need KAI_CLOUDFLARE_TOKEN, KAI_CLOUDFLARE_ZONE_ID and "
+            "KAI_CLOUDFLARE_ZONE (the zone's name) together"
+        )
+    return CloudflareConfig(token=token, zone_id=zone_id, zone_name=zone_name)
+
+
 def parse_env_file(path: Path | None = None) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
 
@@ -798,6 +823,38 @@ class SiteConfig:
     headers: tuple[tuple[str, str], ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class CalendarConfig:
+    """The owner's Google Calendar (Phase 6). See `tools/builtin/gcal.py`.
+
+    An API key reads a *public* calendar and nothing else. Reading a private
+    one, or writing, takes the three OAuth values together."""
+
+    calendar_id: str = "primary"
+    api_key: str = ""
+    client_id: str = ""
+    client_secret: str = ""
+    refresh_token: str = ""
+
+    @property
+    def can_write(self) -> bool:
+        return bool(self.client_id and self.client_secret and self.refresh_token)
+
+    @property
+    def can_read(self) -> bool:
+        return self.can_write or bool(self.api_key)
+
+
+@dataclass(frozen=True, slots=True)
+class CloudflareConfig:
+    """One Cloudflare zone the DNS tools may read, and - allow-listed and
+    confirmed - write. See `tools/builtin/domains.py`."""
+
+    token: str
+    zone_id: str
+    zone_name: str
+
+
 def parse_sites(raw: str, get: Callable[[str, str], str]) -> tuple[SiteConfig, ...]:
     """`KAI_SITES`: `name=https://host[/base]` pairs, comma-separated.
 
@@ -843,6 +900,20 @@ class ToolsConfig:
 
     sites: tuple[SiteConfig, ...] = ()
     """The owner's own sites `read_site` may GET. Empty: no such tool."""
+
+    calendar: CalendarConfig | None = None
+    """Google Calendar credentials, or None for no calendar tools."""
+
+    domains: tuple[str, ...] = ()
+    """The owner's domains `domain_status` may check - `KAI_DOMAINS`."""
+
+    cloudflare: CloudflareConfig | None = None
+    """The zone the DNS tools work in, or None for no DNS tools."""
+
+    dangerous: frozenset[str] = frozenset()
+    """Names of DANGEROUS tools the owner has allowed to run at all -
+    `KAI_TOOLS_DANGEROUS`. Each call still stops for confirmation. Empty by
+    default: a destructive tool exists without being usable."""
 
     confirmation_ttl_seconds: float = DEFAULT_CONFIRMATION_TTL
     """How long a person has to answer a proposed write.
@@ -1311,6 +1382,18 @@ def load_config(
             minimum=60.0,
         ),
         sites=parse_sites(get("KAI_SITES", ""), get),
+        calendar=_calendar(get),
+        domains=tuple(
+            name.strip().lower()
+            for name in get("KAI_DOMAINS", "").split(",")
+            if name.strip()
+        ),
+        cloudflare=_cloudflare(get),
+        dangerous=frozenset(
+            name.strip()
+            for name in get("KAI_TOOLS_DANGEROUS", "").split(",")
+            if name.strip()
+        ),
     )
 
     vision = VisionConfig(
