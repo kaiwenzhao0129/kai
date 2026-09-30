@@ -11,6 +11,16 @@ from kai.config import load_config
 from kai.errors import KaiError
 from kai.logging import configure_logging, get_logger
 
+GRACEFUL_SHUTDOWN_S = 5
+"""How long a stop waits for open connections before cancelling them.
+
+Every open page holds `/device/stream` - a stream that never ends by itself - so
+uvicorn's default, wait for them forever, meant a restart with the home page
+open hung until systemd's 90 s stop timeout and was SIGKILLed, skipping the
+lifespan shutdown that closes Kai's stores (measured 2026-09-29: 90 s, killed).
+Five seconds lets a reply that is finishing finish; the page's feed reconnects
+on its own when the backend is back."""
+
 
 def main(argv: list[str] | None = None) -> int:
     del argv
@@ -38,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         host=config.backend.host,
         port=config.backend.port,
         log_config=None,  # keep Kai's logging, do not let uvicorn reconfigure
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
     )
     return 0
 
