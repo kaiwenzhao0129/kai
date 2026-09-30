@@ -112,12 +112,15 @@ def consolidate_memory(arguments: Mapping[str, Any], context: Context) -> str:
     """
     from datetime import UTC, datetime
 
-    from kai.backend.nightly import chat_model_displaced, distil_settled
+    from kai.backend.nightly import distil_settled, distilling_brain
 
     memory = context.need("memory")
-    brain = context.need("brain")
-    if chat_model_displaced(context.need("config")):
-        return "not now: the uncensored model is loaded in place of the usual one"
+    brain, interface = distilling_brain(
+        context.need("config"),
+        context.need("brain"),
+        context.parts.get("interface"),
+        context.parts.get("brains"),
+    )
     config = context.need("config").memory
     quiet = float(arguments.get("quiet_minutes", config.consolidate_quiet_minutes))
     last = memory.last_activity()
@@ -129,7 +132,7 @@ def consolidate_memory(arguments: Mapping[str, Any], context: Context) -> str:
         config,
         memory=memory,
         brain=brain,
-        interface=context.parts.get("interface"),
+        interface=interface,
         knowledge=context.parts.get("knowledge"),
         limit=int(arguments.get("limit", CONSOLIDATE_PER_RUN)),
     )

@@ -120,7 +120,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     yaw: 0, // turned toward where she is walking
     thigh: 0.4, hipY: 0.85, baseY: 0,
     fwd: 1, // -1 on a VRM 0.x model, whose bones face the other way (see adopt)
-    camY: 0, framed: -1,
+    drop: 0, camLift: 0, camZ: 0,
     pat: 0,
     moved: null, // the device state's counter, once seen
     hearts: [],
@@ -269,6 +269,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     s.yaw = lerpTo(s.yaw, heading, 6, dt);
 
     const drop = s.thigh * 0.95 * s.sit;
+    s.drop = drop;
     root.position.x = s.x;
     root.position.z = s.z;
     root.position.y = s.baseY - drop + Math.abs(Math.sin(s.phase)) * 0.012 * s.walk;
@@ -322,17 +323,20 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       }
       seat.material.opacity = solid ? 1 : clamp(s.sit * 1.5, 0, 1);
     }
-    if (avatar._framed !== s.framed) {
-      s.framed = avatar._framed;
-      s.camY = 0;
-    }
-    const want = config.framing === "full" ? 0 : -drop;
-    const d = want - s.camY;
-    if (Math.abs(d) > 1e-5) {
-      avatar.camera.position.y += d;
-      avatar.cameraTarget.y += d;
+    // In the close-up views the camera follows her: down when she sits, and
+    // part of the way when she steps closer or back, so her head stays in the
+    // frame. Framing is measured as if she were standing (see _frameHead), and
+    // her motion is added here - measuring her mid-motion and then adding the
+    // motion again framed her belly (2026-09-30). The full-body view shows all
+    // of her already and stays put.
+    s.camLift = lerpTo(s.camLift, -s.drop, 5, dt);
+    s.camZ = lerpTo(s.camZ, s.z * 0.6, 5, dt);
+    const aim = avatar._frameAim;
+    if (aim && config.framing !== "full") {
+      avatar.camera.position.y = aim.y + s.camLift;
+      avatar.cameraTarget.y = aim.y + s.camLift;
+      avatar.camera.position.z = aim.z + s.camZ;
       avatar.camera.lookAt(avatar.cameraTarget);
-      s.camY = want;
     }
 
     // A pat: her head dips under the hand and wobbles, and hearts go up.
@@ -452,6 +456,11 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     pat,
     get yaw() {
       return s.yaw;
+    },
+    // How far her body is from where it stands: down while seated, and where
+    // she has walked to. The camera frames her as if standing (_frameHead).
+    get offset() {
+      return { y: -s.drop, z: s.z };
     },
     get state() {
       return { x: s.x, z: s.z, sit: s.sit, walking: s.walk > 0.05, clips: Object.keys(clips) };

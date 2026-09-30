@@ -410,30 +410,34 @@ class Avatar {
 
   // Keep the head-and-shoulders crop when characters differ in height.
   _frameHead() {
-    // Counted, so body.js knows the camera was placed afresh and drops the
-    // offset it had added for sitting.
-    this._framed = (this._framed || 0) + 1;
     const head = this._bone("head");
     if (!head) return;
     this.vrm.scene.updateMatrixWorld(true);
-    const hy = head.getWorldPosition(new THREE.Vector3()).y;
+    // Measured as if she were standing where she started: sitting lowers her
+    // head, and framing that lowered head - then lowering the camera again as
+    // she sits - put the view on her chest and belly (2026-09-30). body.js
+    // adds her motion back every frame.
+    const moved = this.body?.offset ?? { y: 0, z: 0 };
+    const hy = head.getWorldPosition(new THREE.Vector3()).y - moved.y;
+    let y, z;
     if (CONFIG.framing === "full" || CONFIG.framing === "waist") {
       // Measured on Manuka (head at 1.25 m) in both, and scaled by head height
       // so a taller or shorter persona body is framed the same way.
       const full = CONFIG.framing === "full";
-      const y = hy * (full ? 0.56 : 0.9);
+      y = hy * (full ? 0.56 : 0.9);
+      z = hy * (full ? 2.4 : 1.35);
       this.camera.fov = full ? 30 : 28;
-      this.camera.updateProjectionMatrix();
-      this.camera.position.set(0, y, hy * (full ? 2.4 : 1.35));
-      this.cameraTarget.set(0, y, 0);
-      this.camera.lookAt(this.cameraTarget);
-      return;
+    } else {
+      y = hy + CONFIG.frameOffset;
+      z = 1.35;
+      this.camera.fov = 28;
     }
-    const y = hy + CONFIG.frameOffset;
-    this.camera.fov = 28;
     this.camera.updateProjectionMatrix();
-    this.camera.position.set(0, y, 1.35);
-    this.cameraTarget.set(0, y, 0);
+    // Where she would be standing; body.js follows her from here.
+    this._frameAim = { y, z };
+    const follow = CONFIG.framing === "full" ? { y: 0, z: 0 } : { y: moved.y, z: moved.z * 0.6 };
+    this.camera.position.set(0, y + follow.y, z + follow.z);
+    this.cameraTarget.set(0, y + follow.y, 0);
     this.camera.lookAt(this.cameraTarget);
   }
 

@@ -244,6 +244,11 @@ body::after {
 .lets input:disabled + span { opacity: .5; }
 .lets-row { display: flex; flex-wrap: wrap; }
 .lets[hidden] { display: none; }
+/* Uncensored stays ticked across reloads; say so, so it is never on unnoticed. */
+#adult-row:has(input:checked) {
+  background: hsl(345 75% 55% / .14); border-radius: 6px; padding: 0 .4rem;
+}
+#adult-row:has(input:checked) span { color: hsl(345 65% 45%); font-weight: 600; }
 
 @media (max-width: 860px) {
   body { overflow: auto; }

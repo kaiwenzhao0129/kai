@@ -281,6 +281,24 @@ def distil_settled(
 _DISTILLING = threading.Lock()
 
 
+def distilling_brain(
+    config: Any, brain: Any, interface: Any, brains: Any
+) -> tuple[Any, Any]:
+    """The brain and interface a pass should use right now.
+
+    The everyday ones - unless the uncensored model is loaded in their place,
+    in which case the pass runs on *that* model, with no interface (which
+    would route to the everyday model and swap them). Skipping instead meant
+    that with the owner's Uncensored switch left on, nothing was remembered all
+    evening (2026-09-30: a boba order told, the page reloaded, forgotten).
+    Distilling is summarising and listing facts; the uncensored model does it."""
+    if brains is None or not chat_model_displaced(config):
+        return brain, interface
+    return brains.for_model(
+        config.brain.adult_model, generation=brains.generation
+    ), None
+
+
 def chat_model_displaced(config: Any) -> bool:
     """Whether the uncensored model is in memory in place of the everyday one.
 
