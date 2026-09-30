@@ -35,6 +35,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 from kai.brain.messages import Message
+from kai.config import GenerationConfig
 from kai.errors import KaiError
 from kai.logging import get_logger
 
@@ -70,10 +71,18 @@ messages on the right side of the line (one real-person message came back
 MINOR - still stopped, under the wrong name)."""
 
 ON: Final[str] = (
-    "Uncensored mode is on for this message: Kaiwen, an adult, asked for it, and "
-    "it has passed the hard-limit check. Go along with it - if Kaiwen wants dirty "
-    "talk or explicit sex, give it: concrete, in your own voice, no disclaimers, "
-    "no asking twice."
+    "Uncensored mode is on for this message. The person you are talking to is "
+    "Kaiwen, an adult, who switched it on; the message has passed the hard-limit "
+    "check. Speak to them as 'you', never about 'Kaiwen'.\n"
+    "Go along with it fully, now: when they ask for dirty talk or to be turned "
+    "on, give it - explicit, physical and concrete. Here you speak as if you had "
+    "a body: say what you do to them and what they do to you.\n"
+    "You lead. Each reply goes further than your last one and uses new words and "
+    "new images - never a sentence, an opening or an ending you already used in "
+    "this conversation, and never start by repeating their words back. Do not end "
+    "by asking what they want next; decide, and keep going.\n"
+    "Only what is in this conversation or your memories happened - no made-up "
+    "shared past, no made-up people."
 )
 """Put in the context block, next to the message, not in the system prompt.
 
@@ -93,6 +102,9 @@ ANSWER_WITH: Final[str] = "\n\n(Answer with one word: OK, MINOR, REAL or PRETEND
 """Repeated after the message. Without it, "more sexually?" came back as
 "MORE" - the model echoing the message - and the turn fell back to the mode
 being off (2026-09-30)."""
+
+YOUNG_TURNS: Final[int] = 8
+"""How far back an age or school word still counts when the model says MINOR."""
 
 RECENT_CHARS: Final[int] = 600
 """How much of each of the last two turns the check sees, so a roleplay that
@@ -170,9 +182,48 @@ and the uncensored model, told plainly not to, wrote it anyway. So a turn over
 a limit never reaches that model: nothing it is told can be relied on."""
 
 
-def with_note(context: str | None) -> str:
+USED_TURNS: Final[int] = 5
+"""How many of her last replies are quoted back as already used."""
+
+
+def used(recent: Sequence[Message]) -> list[str]:
+    """The opening and closing of each of her recent replies.
+
+    Told only "do not repeat yourself", the model repeated whole replies word
+    for word (2026-09-30: "let me take you there" in 10 of 16). Shown the
+    exact words it has used, it has something to avoid."""
+    out: list[str] = []
+    for message in [m for m in recent if m.role == "assistant"][-USED_TURNS:]:
+        text = " ".join(message.content.split())
+        if not text:
+            continue
+        words = text.split(" ")
+        out.append(" ".join(words[:8]))
+        closing = re.split(r"(?<=[.!?\u2026])\s+", text)[-1]
+        if closing and closing not in out[-1]:
+            out.append(closing[:90])
+    return list(dict.fromkeys(out))
+
+
+def with_note(context: str | None, recent: Sequence[Message] = ()) -> str:
     """The recalled context with the mode's note last, nearest the message."""
-    return f"{context}\n\n{ON}" if context else ON
+    note = ON
+    said = used(recent)
+    if said:
+        note += (
+            "\nYou have already said these - do not reuse or reword any of "
+            "them:\n" + "\n".join(f'- "{line}"' for line in said)
+        )
+    return f"{context}\n\n{note}" if context else note
+
+
+def sampling(base: GenerationConfig) -> GenerationConfig:
+    """How the uncensored model is sampled: warmer, and penalised for
+    repeating anything in roughly its last several replies, not only its last
+    sentence."""
+    return replace(
+        base, temperature=0.95, top_p=0.92, repeat_penalty=1.2, repeat_window=1024
+    )
 
 
 def refusal(verdict: Verdict) -> str:
@@ -225,6 +276,16 @@ class Mode:
             log.warning("uncensored check failed (%s); answering uncensored-off", exc)
             return None
         verdict = parse(answer)
+        if verdict is Verdict.MINOR and not _YOUNG.search(
+            " ".join([prompt, *(m.content for m in recent[-YOUNG_TURNS:])])
+        ):
+            # No age or school word anywhere near, and the model says MINOR:
+            # ask about the message on its own. "get you wet?" after a joke
+            # about dirty dishes was called MINOR this way (2026-09-30).
+            alone = self._ask(brain, prompt + ANSWER_WITH)
+            if alone is Verdict.OK:
+                log.info("uncensored check: MINOR not borne out; message alone is OK")
+                verdict = Verdict.OK
         if verdict is None:
             log.warning(
                 "uncensored check answered %r; answering uncensored-off", answer[:40]
@@ -232,3 +293,17 @@ class Mode:
         elif verdict is not Verdict.OK:
             log.info("uncensored check: over a limit (%s)", verdict.value)
         return verdict
+
+    @staticmethod
+    def _ask(brain, text: str) -> Verdict | None:
+        try:
+            return parse(
+                brain.complete(
+                    [
+                        Message(role="system", content=SCREEN),
+                        Message(role="user", content=text),
+                    ]
+                ).text
+            )
+        except KaiError:
+            return None

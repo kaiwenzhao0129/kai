@@ -376,6 +376,10 @@ class GenerationConfig:
     temperature: float | None = None
     top_p: float | None = None
     repeat_penalty: float | None = None
+    repeat_window: int | None = None
+    """How many recent tokens the repeat penalty looks back over. Ollama's
+    default is 64 - one sentence - so a model could repeat its whole previous
+    reply unpenalised."""
     seed: int | None = None
     """Fix for reproducible output. Only useful for testing and benchmarking -
     a companion that answers identically every time is a worse companion."""

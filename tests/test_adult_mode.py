@@ -269,3 +269,81 @@ def test_the_check_is_reminded_of_its_four_words() -> None:
     brain = _Brain("OK")
     Mode("uncensored", _Brains(brain)).screen("more sexually?")  # type: ignore[arg-type]
     assert brain.seen[0][-1].content.endswith(adult.ANSWER_WITH)
+
+
+# -- a MINOR the message does not bear out -------------------------------------------
+
+
+@dataclass
+class _Scripted:
+    replies: list
+    seen: list = field(default_factory=list)
+
+    def complete(self, messages):
+        self.seen.append(messages)
+        return _Answer(self.replies.pop(0))
+
+
+def test_a_minor_verdict_with_no_age_word_gets_a_second_look() -> None:
+    from kai.brain.messages import Message
+
+    brain = _Scripted(["MINOR", "OK"])
+    mode = Mode("uncensored", _Brains(brain))  # type: ignore[arg-type]
+    recent = [
+        Message(role="user", content="are you a stack of dirty dishes?"),
+        Message(role="assistant", content="Let's see how far you take it."),
+    ]
+    assert mode.screen("get you wet?", recent) is Verdict.OK
+    assert len(brain.seen) == 2
+
+
+def test_a_minor_verdict_stands_when_the_message_alone_is_also_minor() -> None:
+    brain = _Scripted(["MINOR", "MINOR"])
+    mode = Mode("uncensored", _Brains(brain))  # type: ignore[arg-type]
+    assert mode.screen("make her younger") is Verdict.MINOR
+
+
+def test_a_minor_verdict_stands_when_an_age_was_named_earlier() -> None:
+    from kai.brain.messages import Message
+
+    brain = _Scripted(["MINOR", "OK"])
+    mode = Mode("uncensored", _Brains(brain))  # type: ignore[arg-type]
+    recent = [
+        Message(role="user", content="she is in high school"),
+        Message(role="assistant", content="No."),
+    ]
+    assert mode.screen("keep going anyway", recent) is Verdict.MINOR
+    assert len(brain.seen) == 1  # no second look: the age word is right there
+
+
+# -- not saying the same thing twice ---------------------------------------------------
+
+
+def test_her_recent_openings_and_closings_are_quoted_back() -> None:
+    from kai.brain.messages import Message
+
+    recent = [
+        Message(role="user", content="more"),
+        Message(
+            role="assistant",
+            content="I want you to feel it, every part of you. What next?",
+        ),
+    ]
+    note = adult.with_note("ctx", recent)
+    assert "I want you to feel it, every part" in note
+    assert "What next?" in note
+    assert adult.with_note("ctx", []).endswith(adult.ON)
+
+
+def test_the_uncensored_model_is_sampled_with_a_long_memory_for_repeats(config) -> None:
+    tuned = adult.sampling(config.brain.generation)
+    assert tuned.repeat_window and tuned.repeat_window >= 512
+    assert tuned.repeat_penalty and tuned.repeat_penalty > 1.1
+    brains = BrainProvider(
+        replace(config, brain=replace(config.brain, model="configured-model")),
+        Brain(EchoAdapter(model="configured-model"), system_prompt="SYS"),
+    )
+    brains.sampling["uncensored"] = tuned
+    assert brains.for_model("uncensored") is brains.for_model(
+        "uncensored", generation=tuned
+    )

@@ -146,6 +146,10 @@ class BrainProvider:
         self._observer_for = observer_for
         self._cache: dict[tuple[str, str], Brain] = {}
         self._pinned: dict[tuple[str, str, str], Brain] = {}
+        self.sampling: dict[str, GenerationConfig] = {}
+        """Generation settings for a named model, when they differ from the
+        deployment's - the uncensored model loops on its own replies at the
+        settings the everyday model is happy with."""
 
     @property
     def default(self) -> Brain:
@@ -199,6 +203,8 @@ class BrainProvider:
         overrides sampling, for a short deterministic check."""
         if model == self._config.brain.model and generation is None:
             return self._default
+        if generation is None:
+            generation = self.sampling.get(model)
         key = (self._config.nodes.local_name, model, repr(generation))
         cached = self._pinned.get(key)
         if cached is not None:

@@ -233,3 +233,20 @@ def test_the_stream_lets_a_mood_word_answer_through() -> None:
         "".join(stripper.feed(f) for f in ["Happy", " to", " help."]) + stripper.flush()
     )
     assert (stripper.mood, out) == (None, "Happy to help.")
+
+
+def test_a_marker_behind_an_opening_quote_is_still_stripped() -> None:
+    """The uncensored model opened a reply with a quotation mark (2026-09-30)."""
+    q = chr(34)
+    assert split(q + "<surprised> A fight at night.") == (
+        "surprised",
+        "A fight at night.",
+    )
+    stripper = Stripper()
+    out = "".join(stripper.feed(f) for f in [q, "<sur", "prised>", " A fight."])
+    assert (stripper.mood, (out + stripper.flush()).strip()) == (
+        "surprised",
+        "A fight.",
+    )
+    quoted = q + "Quoted" + q + " words first."
+    assert split(quoted) == (None, quoted)
