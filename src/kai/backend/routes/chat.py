@@ -807,7 +807,9 @@ def _stream_events(
             history=assembled.history,
             model=pinned,
             context=(
-                adult_mode.with_note(assembled.context) if pinned else assembled.context
+                adult_mode.with_note(assembled.context, assembled.history)
+                if pinned
+                else assembled.context
             ),
             # The line that made the two features exclusive. It was absent, so
             # a streamed turn silently answered as though tools had never been

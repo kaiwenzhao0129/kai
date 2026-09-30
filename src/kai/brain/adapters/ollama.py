@@ -77,6 +77,7 @@ OPTION_NAMES: dict[str, str] = {
     "temperature": "temperature",
     "top_p": "top_p",
     "repeat_penalty": "repeat_penalty",
+    "repeat_window": "repeat_last_n",
     "seed": "seed",
 }
 

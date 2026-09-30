@@ -482,6 +482,10 @@ def create_app(
             if resolved_config.brain.adult_model
             else None
         )
+        if app.state.adult is not None:
+            app.state.brains.sampling[resolved_config.brain.adult_model] = (
+                adult.sampling(resolved_config.brain.generation)
+            )
         app.state.speech = runtime.own(
             "speech", speech, lambda: Speech.from_config(resolved_config), closer=None
         )

@@ -75,7 +75,7 @@ every turn (`Brain.build_messages`).
 
 _NAMES = "|".join(sorted(EMOTIONS))
 _LEADING = re.compile(
-    r"^\s*(?:"
+    r"^[\s\"'\u201c]*(?:"  # an opening quote may come first
     rf"<\s*({_NAMES})\s*>"  # <relaxed>, the asked-for shape
     rf"|[\[(*]+\s*({_NAMES})\s*[\])*]+:?"  # [relaxed], (relaxed), **relaxed**
     rf"|({_NAMES})(?=[ \t]*:|[ \t]{{2,}}|[ \t]*\n)[ \t]*:?"  # bare word
@@ -169,7 +169,7 @@ class Stripper:
         return held
 
     def _could_still_be_a_marker(self) -> bool:
-        candidate = self._buffer.lstrip()
+        candidate = self._buffer.lstrip().lstrip("\"'\u201c")
         if len(candidate) > _HOLD:
             return False
         opened = candidate.lstrip("<[(* \t")
