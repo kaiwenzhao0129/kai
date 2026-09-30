@@ -337,9 +337,46 @@ compose file takes `SOVITS_DEVICE=cuda SOVITS_HALF=true` for when there is room.
 On the CPU, `start-api.sh` must pass `-fp`: api.py switches to fp16 whenever it
 can *see* a card, and fp16 on the CPU took 45 s a line.
 
+**The owner's v1.1 brief — 2026-09-29** (15 items; #186-#197):
+
+- **Her voice rules are data, not code**: `~/kai/data/personality.toml`
+  (custom_instructions, 8000-char cap since #186). Tested against the owner's
+  transcript with `/tmp/voice_test2.py` on a dev copy before going live;
+  backups `personality.toml.bak-2026-09-29*`. qwen3:14b copies example lines
+  word for word - an example becomes the literal reply.
+- **Sampling** in `.env`: temperature 0.7, top_p 0.85, repeat_penalty 1.15.
+- **Uncensored model: tested and rejected.** `huihui_ai/qwen3-abliterated:14b-v2`
+  is still pulled (9 GB) but not used: same speed (76 tok/s), and it broke the
+  hard limits - sexual content about a real person, agreeing to "pretend" to be
+  the owner's ex. Abliteration removes refusal wholesale; prompts did not put
+  the necessary ones back.
+- **Every turn now carries** the clock with the part of day, `KAI_LOCATION`,
+  her last two days of diary, and pinned knowledge (`KAI_KNOWLEDGE_PINNED`,
+  the owner's entity #1) - #187, #196. `<annoyed>`/`<concerned>` (#188); idle
+  rhythm by mood and a 360° wardrobe turn (#192); `read_site` (#191) and the
+  signed `webhook` channel (#190), both inert until configured.
+- **`speak_up`** (#193): she speaks first, only from a task a person wrote,
+  only her own state in the prompt, only on her page. An `on_event` task on
+  `sat_down` is the presence greeting - verified with a simulated event; it
+  waits on a camera and something to post it. Mood voice clips (#194) wait on
+  recordings in `sovits_data/moods/`.
+- **Forgetting sticks** (#195): a forgotten memory's conversations are listed
+  in `forgotten_sources` and never re-distilled - before, deleted memories came
+  back within the hour.
+- **Restarts with a page open** took 90 s and ended in SIGKILL (the page's
+  `/device/stream` held uvicorn); `timeout_graceful_shutdown=5` (#197).
+- **Infrastructure**: ufw enabled with *allow* defaults, Sunshine denied on
+  `wlp90s0` (verified: rules 1-2 deny first); `kai-container-recover.timer`
+  (#189) installed as a user unit.
+- **Vision over the cable, verified**: `/chat/image` answered via
+  `qwen2.5vl:7b` on the satellite in 9 s while the 3080 held qwen3:14b at the
+  same 10,533 MiB throughout.
+
 **Open**
 
-- **D2 vision** — there is still no camera on Venus.
+- **D2 vision** — there is still no camera on Venus. Everything after the
+  camera is in place: vision on the satellite, and `speak_up` on a `sat_down`
+  event.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
