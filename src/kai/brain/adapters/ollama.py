@@ -10,11 +10,14 @@ The transport is injectable so tests exercise this adapter without a server.
 
 from __future__ import annotations
 
+import itertools
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Generator, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from kai.brain.messages import Completion, Message, ToolCall
@@ -66,6 +69,41 @@ def _http_json(url: str, payload: dict[str, Any] | None, timeout: float) -> dict
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+_IN_FLIGHT: dict[int, dict[str, Any]] = {}
+_IN_FLIGHT_LOCK = threading.Lock()
+_FLIGHT_IDS = itertools.count(1)
+
+
+@contextmanager
+def _in_flight(base_url: str, model: str) -> Iterator[dict[str, Any]]:
+    """Record that a request to this model is open, for as long as it is.
+
+    Ollama has no "loading" state to ask for: a request to a model that is not
+    resident simply takes ten seconds longer. The only place that knows a load
+    is happening is the caller that is waiting on it - here."""
+    key = next(_FLIGHT_IDS)
+    entry = {
+        "base_url": base_url,
+        "model": model,
+        "since": time.time(),
+        "answering": False,
+    }
+    with _IN_FLIGHT_LOCK:
+        _IN_FLIGHT[key] = entry
+    try:
+        yield entry
+    finally:
+        with _IN_FLIGHT_LOCK:
+            _IN_FLIGHT.pop(key, None)
+
+
+def in_flight() -> list[dict[str, Any]]:
+    """Requests open right now: which model, since when, and whether the first
+    token has arrived. For the console's compute strip."""
+    with _IN_FLIGHT_LOCK:
+        return [dict(entry) for entry in _IN_FLIGHT.values()]
 
 
 # Kai's provider-neutral names on the left, Ollama's on the right. This table
@@ -200,7 +238,8 @@ class OllamaAdapter:
         started = time.monotonic()
 
         try:
-            body = self._post_chat(payload)
+            with _in_flight(self.base_url, self.model):
+                body = self._post_chat(payload)
         except TimeoutError as exc:
             # socket.timeout is an alias of TimeoutError since 3.10, so one
             # clause covers both urllib and raw socket timeouts.
@@ -285,10 +324,13 @@ class OllamaAdapter:
         collected: list[str] = []
         final: dict[str, Any] = {}
 
+        flight = _in_flight(self.base_url, self.model)
+        waiting = flight.__enter__()
         try:
             for chunk in self._stream_transport(
                 f"{self.base_url}/api/chat", payload, self.timeout
             ):
+                waiting["answering"] = True
                 fragment = (chunk.get("message") or {}).get("content", "")
                 if fragment:
                     collected.append(fragment)
@@ -320,6 +362,8 @@ class OllamaAdapter:
             raise AdapterUnavailableError(
                 f"cannot reach Ollama at {self.base_url}: {exc.reason}"
             ) from exc
+        finally:
+            flight.__exit__(None, None, None)
 
         elapsed = time.monotonic() - started
         eval_ns = final.get("eval_duration")

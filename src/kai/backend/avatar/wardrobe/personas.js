@@ -26,6 +26,9 @@ const STYLES = `
 .kai-hud .personas .face{width:44px;height:44px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.1);
   display:grid;place-items:center;font-size:18px;font-weight:600}
 .kai-hud .personas span{font-size:10.5px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.kai-hud select.relationship{width:100%;padding:5px 6px;border-radius:8px;font:inherit;color:inherit;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
+.kai-hud select.relationship option{color:#111}
 `;
 
 const h = (tag, props = {}, ...kids) => {
@@ -153,6 +156,29 @@ export function createPersonas({ avatar, catalog, onSwap = () => {} }) {
       const body = hud?.querySelector(".body");
       if (!body) return;
       grid = h("div", { className: "personas", role: "group" });
+      // Who she is to you: one sentence of her prompt, swapped. Her voice,
+      // character and memories are other things and stay as they are.
+      const relationship = h("select", { className: "relationship", id: "kai-relationship" });
+      relationship.setAttribute("aria-label", "Relationship");
+      const showRelationship = (state) => {
+        const options = state.options.map((o) => h("option", { value: o.id, textContent: o.label }));
+        if (state.active === "custom") {
+          options.unshift(h("option", { value: "custom", textContent: "Custom", disabled: true }));
+        }
+        relationship.replaceChildren(...options);
+        relationship.value = state.active;
+      };
+      relationship.addEventListener("change", async () => {
+        const res = await fetch(`/personality/relationships/${encodeURIComponent(relationship.value)}`,
+          { method: "PUT" });
+        if (res.ok) showRelationship(await res.json());
+        else console.warn("[relationship] could not change", res.status);
+      });
+      fetch("/personality/relationships")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((state) => state && showRelationship(state))
+        .catch((e) => console.warn("[relationship] cannot list", e));
+      body.prepend(h("div", {}, h("label", { className: "t", textContent: "Relationship" }), relationship));
       body.prepend(h("div", {}, h("label", { className: "t", textContent: "Persona" }), grid));
       refresh().then(() => follow(active));
     },

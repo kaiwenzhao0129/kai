@@ -438,6 +438,12 @@ class BackendConfig:
     """Where Kai is ("San Diego, CA"), told to her with the time on every turn.
     Empty leaves the place out; the clock is always there."""
 
+    node_labels: tuple[tuple[str, str], ...] = ()
+    """What to call each machine on the console's compute strip -
+    `KAI_NODE_LABELS="local=Venus RTX 3080,gaming-pc=Gaming PC RX 9070 XT"`. A
+    node reports its models, never its graphics card, so the name is the
+    owner's. Unlabelled nodes show their registry name."""
+
     pinned: tuple[str, ...] = ()
     """Knowledge entities told to her on every turn, not only when named - the
     owner above all. `KAI_KNOWLEDGE_PINNED`, comma-separated names."""
@@ -1110,6 +1116,13 @@ def load_config(
         auth_token=auth_token,
         mood=_bool("KAI_BACKEND_MOOD", get("KAI_BACKEND_MOOD", DEFAULT_BACKEND_MOOD)),
         location=get("KAI_LOCATION", "").strip(),
+        node_labels=tuple(
+            (name.strip(), label.strip())
+            for name, _, label in (
+                pair.partition("=") for pair in get("KAI_NODE_LABELS", "").split(",")
+            )
+            if name.strip() and label.strip()
+        ),
         pinned=tuple(
             name.strip()
             for name in get("KAI_KNOWLEDGE_PINNED", "").split(",")
