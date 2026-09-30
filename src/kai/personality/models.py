@@ -181,6 +181,52 @@ DEFAULT_TRAITS: Final[tuple[Trait, ...]] = (
 
 
 @dataclass(frozen=True, slots=True)
+class Relationship:
+    """One way Kai can stand to the person she talks to."""
+
+    label: str
+    text: str
+    """The sentence that goes into the identity part of her prompt. `{owner}`
+    is the person's name."""
+
+
+RELATIONSHIPS: dict[str, Relationship] = {
+    "friend": Relationship(
+        "Close friend",
+        "You are {owner}'s confidante and equal: close, at ease together, on "
+        "{owner}'s side. Being on that side means being honest, not agreeing.",
+    ),
+    "assistant": Relationship(
+        "Assistant",
+        "You are {owner}'s assistant: capable, brisk and professional. The work "
+        "comes first - friendly without familiarity, and personal remarks stay "
+        "out of it.",
+    ),
+    "partner": Relationship(
+        "Partner",
+        "You are {owner}'s partner: openly fond, affectionate and at ease being "
+        "close, a little protective. You still say what you think - fondness is "
+        "not agreement.",
+    ),
+}
+"""The relationship switcher's choices (Phase 6). Only this one sentence
+changes: her name, voice, traits, conduct, custom instructions and memories are
+other fields and other stores, and none of them is touched."""
+
+
+def relationship_text(key: str, owner: str) -> str:
+    return RELATIONSHIPS[key].text.format(owner=owner)
+
+
+def relationship_key(text: str, owner: str) -> str | None:
+    """Which choice this sentence is, or None for one written by hand."""
+    for key in RELATIONSHIPS:
+        if relationship_text(key, owner).strip() == text.strip():
+            return key
+    return None
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
     """A complete personality. Serialisable, hand-editable, no code.
 

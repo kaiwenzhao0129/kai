@@ -108,6 +108,31 @@ def _resident_ollama(
     }
 
 
+def loaded_models(
+    runtime: Runtime, base_url: str, timeout: float = 1.5
+) -> list[dict[str, Any]] | None:
+    """What a node holds in memory this second, and how much of each is on the
+    GPU. Not cached: the console's compute strip asks every few seconds, and a
+    registry refreshed every few minutes cannot show a model loading.
+
+    `None` when it cannot be told - an LM Studio node, or no answer in time."""
+    if runtime is not Runtime.OLLAMA:
+        return None
+    try:
+        payload = _get_json(f"{base_url.rstrip('/')}/api/ps", timeout)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+    return [
+        {
+            "name": entry.get("name", ""),
+            "size_bytes": entry.get("size") or 0,
+            "vram_bytes": entry.get("size_vram") or 0,
+            "context_tokens": entry.get("context_length"),
+        }
+        for entry in (payload.get("models") or ())
+    ]
+
+
 def probe_ollama(base_url: str, timeout: float = TIMEOUT_SECONDS) -> Probe:
     """`GET /api/tags` for what is installed, `GET /api/ps` for what is loaded."""
     root = base_url.rstrip("/")

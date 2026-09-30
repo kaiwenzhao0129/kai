@@ -82,6 +82,9 @@ COOKIE_PATHS = frozenset(
         # What Kai said unprompted, for the page that shows it - the same line
         # the page would have heard her say. See `backend/speakup.py`.
         "/device/said",
+        # The console's compute strip: which model is loaded where and how
+        # full the card is. Status, the same class as the rest of that page.
+        "/nodes/compute",
         # The wardrobe's persona cards. Names, descriptions and asset URLs -
         # presentation, the same class of thing as `/avatar/`.
         "/personas",
@@ -152,6 +155,12 @@ WARDROBE_PRESET = re.compile(r"^/wardrobe/presets(/[A-Za-z0-9_-]{1,64})?$")
 """Saved looks per outfit set: which pieces, hair and accessories she wears. Pure
 presentation, the same class of thing as choosing a scene or a persona card, so
 the page's cookie may read, save and forget them."""
+
+RELATIONSHIP = re.compile(r"^/personality/relationships(/[a-z]{1,16})?$")
+"""The wardrobe's relationship switcher: read the three choices, pick one. The
+same class as picking a persona card - a fixed menu, no free text - so the
+page's cookie may `GET` it and `PUT` a choice. `PUT /personality`, which takes
+any profile at all, stays token-only."""
 
 CANVAS_TIDY = re.compile(r"^/canvas(/items/[a-z]{1,8})?$")
 """The page's own board controls: dismiss a card, clear the board (`DELETE`),
@@ -283,7 +292,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         dressing = request.method in ("GET", "PUT", "DELETE") and bool(
             WARDROBE_PRESET.match(request.url.path)
         )
-        return reading or talking or switching or tidying or dressing
+        relating = request.method in ("GET", "PUT") and bool(
+            RELATIONSHIP.match(request.url.path)
+        )
+        return reading or talking or switching or tidying or dressing or relating
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

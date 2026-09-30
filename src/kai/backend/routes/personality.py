@@ -11,7 +11,7 @@ from dataclasses import replace
 
 from fastapi import APIRouter, HTTPException, Request
 
-from kai.backend.deps import MemoryDep, MoodDep, PersonalityDep
+from kai.backend.deps import ConfigDep, MemoryDep, MoodDep, PersonalityDep
 from kai.backend.schemas import (
     PersonalityProfile,
     PersonalityResponse,
@@ -21,7 +21,14 @@ from kai.errors import MemoryNotFoundError
 from kai.logging import get_logger
 from kai.memory import EVIDENCE_TO_PROMOTE, Kind
 from kai.personality import Personality
-from kai.personality.models import CHANGED_BY, Layer, Trait
+from kai.personality.models import (
+    CHANGED_BY,
+    RELATIONSHIPS,
+    Layer,
+    Trait,
+    relationship_key,
+    relationship_text,
+)
 from kai.personality.mood import Mood
 
 log = get_logger(__name__)
@@ -72,6 +79,52 @@ def put_personality(
     # Replace it on app.state so the next chat uses it without a restart.
     request.app.state.personality = updated
     return _response(updated, mood)
+
+
+def _owner(config) -> str:
+    """The person's name for the relationship sentence: the first pinned
+    knowledge entity, which is the owner's."""
+    return config.backend.pinned[0] if config.backend.pinned else "the owner"
+
+
+def _relationships(personality: Personality, owner: str) -> dict[str, object]:
+    current = personality.profile.relationship
+    return {
+        "active": relationship_key(current, owner) or "custom",
+        "text": current,
+        "options": [
+            {"id": key, "label": choice.label} for key, choice in RELATIONSHIPS.items()
+        ],
+    }
+
+
+@router.get("/relationships", summary="Who Kai is to you, and the choices")
+def relationships(personality: PersonalityDep, config: ConfigDep) -> dict[str, object]:
+    """`active` is `custom` when the sentence in the profile was written by
+    hand; choosing an option replaces it."""
+    return _relationships(personality, _owner(config))
+
+
+@router.put("/relationships/{key}", summary="Choose who Kai is to you")
+def choose_relationship(
+    key: str, personality: PersonalityDep, config: ConfigDep
+) -> dict[str, object]:
+    """Swap the one relationship sentence and keep everything else.
+
+    In place, not a new `Personality`: the active persona, and every holder of
+    this object, carry on. Her voice, traits, custom instructions and memories
+    are not read or written here - the next turn is the same Kai, standing
+    somewhere else."""
+    if key not in RELATIONSHIPS:
+        raise HTTPException(status_code=404, detail=f"no relationship {key!r}")
+    owner = _owner(config)
+    personality.profile = replace(
+        personality.profile, relationship=relationship_text(key, owner)
+    )
+    if personality.path is not None:
+        personality.save()
+    log.info("relationship set to %s", key)
+    return _relationships(personality, owner)
 
 
 @router.post(

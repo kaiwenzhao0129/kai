@@ -163,6 +163,31 @@ label.token input {
   border: 1px solid var(--rule); border-radius: 7px;
   background: var(--bg); color: var(--ink); font: inherit;
 }
+.compute {
+  position: sticky; top: 0; z-index: 5; margin: 0 0 1rem;
+  background: var(--card); border: 1px solid var(--rule); border-radius: 10px;
+  padding: .55rem .8rem; display: flex; flex-wrap: wrap; gap: .4rem 1.1rem;
+  align-items: center; font-size: .82rem;
+}
+.compute .grp { display: flex; flex-wrap: wrap; align-items: center;
+  gap: .3rem .4rem; min-width: 0; }
+.compute .k { color: var(--muted); text-transform: uppercase;
+  letter-spacing: .07em; font-size: .68rem; }
+.compute .chip { border: 1px solid var(--rule); border-radius: 999px;
+  padding: .08rem .55rem; white-space: nowrap; }
+.compute .chip.warn { border-color: var(--waiting); color: var(--waiting); }
+.compute .chip.bad { border-color: var(--bad); color: var(--bad); }
+.compute .chip.live { border-color: var(--accent); color: var(--accent); }
+.compute .bar { width: 7rem; height: .45rem; border-radius: 999px;
+  background: var(--rule); overflow: hidden; }
+.compute .bar i { display: block; height: 100%; background: var(--ok); }
+.compute .bar.warn i { background: var(--waiting); }
+.compute .bar.bad i { background: var(--bad); }
+.compute .spin { width: .7rem; height: .7rem; border-radius: 50%;
+  border: 2px solid var(--rule); border-top-color: var(--accent);
+  animation: spin .8s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .compute .spin { animation: none; } }
 """
 
 # Kept small and readable on purpose. The page is server-rendered and this is the
@@ -440,6 +465,83 @@ document.addEventListener('submit', async (event) => {
     said.textContent = 'could not reach Kai';
   }
 });
+// -- the compute strip ---------------------------------------------------------
+// Which model is in memory on which machine, how full the card is, and whether
+// something is loading - asked every few seconds, because a model swap is over
+// in ten and a page that renders once would never show it.
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function group(key) {
+  const g = el('span', 'grp');
+  g.append(el('span', 'k', key));
+  return g;
+}
+function gib(mib) { return (mib / 1024).toFixed(1); }
+function short(model) { return String(model).split('/').pop(); }
+function drawCompute(data) {
+  const strip = document.getElementById('compute');
+  strip.replaceChildren();
+  for (const gpu of data.gpus) {
+    const g = group(gpu.name.replace('NVIDIA GeForce ', ''));
+    const share = gpu.memory_used_mib / gpu.memory_total_mib;
+    const tone = share > 0.97 ? ' bad' : share > 0.9 ? ' warn' : '';
+    const bar = el('span', 'bar' + tone);
+    const fill = el('i');
+    fill.style.width = Math.round(share * 100) + '%';
+    bar.append(fill);
+    g.append(bar, el('span', '', gib(gpu.memory_used_mib) + ' / '
+      + gib(gpu.memory_total_mib) + ' GiB'),
+      el('span', 'k', gpu.utilization_percent + '% busy, ' + gpu.temperature_c + ' C'));
+    strip.append(g);
+  }
+  if (!data.gpus.length) {
+    const g = group('GPU');
+    g.append(el('span', 'chip warn', data.gpu_problem || 'not visible'));
+    strip.append(g);
+  }
+  for (const node of data.nodes) {
+    const g = group(node.label || node.name);
+    if (!node.known) g.append(el('span', 'chip warn', 'no answer'));
+    else if (!node.models.length) g.append(el('span', 'chip', 'nothing loaded'));
+    for (const m of node.models) {
+      const text = short(m.name) + ' ' + gib(m.vram_mib) + ' GiB'
+        + (m.spilled ? ' - ' + Math.round(m.on_gpu * 100) + '% on GPU' : '');
+      const chip = el('span', 'chip' + (m.spilled ? ' bad' : ''), text);
+      if (m.spilled) chip.title = 'Part of this model is in system memory, '
+        + 'which makes it several times slower.';
+      g.append(chip);
+    }
+    strip.append(g);
+  }
+  for (const call of data.busy) {
+    const g = group(call.state);
+    g.append(el('span', 'spin'));
+    g.append(el('span', 'chip live', short(call.model) + ' on '
+      + (call.label || call.node || '?') + ' - ' + Math.round(call.seconds) + ' s'));
+    strip.append(g);
+  }
+  const g = group('routes');
+  for (const [job, r] of Object.entries(data.routes)) {
+    const where = r.label || r.node;
+    g.append(el('span', 'chip', job + ': ' + where + ' - ' + short(r.model)));
+  }
+  strip.append(g);
+}
+async function pollCompute() {
+  try {
+    const response = await fetch('/nodes/compute', { credentials: 'same-origin' });
+    if (response.ok) drawCompute(await response.json());
+  } catch (_) { /* the next poll will say */ }
+}
+if (document.getElementById('compute')) {
+  pollCompute();
+  setInterval(pollCompute, 3000);
+}
+
 """
 
 
@@ -755,6 +857,8 @@ def render(
         f'<a href="/">Talk to Kai</a>. '
         f'<span class="asof">as of {_when(rendered_at)} &middot; '
         f'<a href="/console">refresh</a></span></p>'
+        '<div class="compute" id="compute" aria-live="off">'
+        '<span class="grp"><span class="k">compute</span> checking...</span></div>'
         f"{stopped}"
         "<h2>Waiting for you</h2>"
         f"{_waiting(awaiting, remaining)}"

@@ -63,6 +63,32 @@ def _run(argv: list[str]) -> tuple[bool, str]:
     return True, done.stdout
 
 
+def gpus() -> tuple[list[dict[str, Any]], str | None]:
+    """Each NVIDIA card's memory, load and temperature; or why there is none."""
+    ok, out = _run(
+        [
+            "nvidia-smi",
+            "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu",
+            "--format=csv,noheader,nounits",
+        ]
+    )
+    if not ok:
+        return [], out
+    cards: list[dict[str, Any]] = []
+    for row in out.strip().splitlines():
+        name, used, total, load, temp = (p.strip() for p in row.split(","))
+        cards.append(
+            {
+                "name": name,
+                "memory_used_mib": int(used),
+                "memory_total_mib": int(total),
+                "utilization_percent": int(load),
+                "temperature_c": int(temp),
+            }
+        )
+    return cards, None
+
+
 class GpuStatus:
     """The card, and where the models on it actually sit."""
 
@@ -84,31 +110,16 @@ class GpuStatus:
         lines: list[str] = []
         data: dict[str, Any] = {"gpus": [], "models": []}
 
-        ok, out = _run(
-            [
-                "nvidia-smi",
-                "--query-gpu=name,memory.used,memory.total,utilization.gpu,"
-                "temperature.gpu",
-                "--format=csv,noheader,nounits",
-            ]
-        )
-        if ok:
-            for row in out.strip().splitlines():
-                name, used, total, load, temp = (p.strip() for p in row.split(","))
-                gpu = {
-                    "name": name,
-                    "memory_used_mib": int(used),
-                    "memory_total_mib": int(total),
-                    "utilization_percent": int(load),
-                    "temperature_c": int(temp),
-                }
-                data["gpus"].append(gpu)
-                lines.append(
-                    f"{name}: {int(used) / 1024:.1f} of {int(total) / 1024:.1f} GiB "
-                    f"used, {load}% busy, {temp}°C"
-                )
-        else:
-            lines.append(f"No NVIDIA GPU is visible ({out}).")
+        cards, problem = gpus()
+        for gpu in cards:
+            data["gpus"].append(gpu)
+            lines.append(
+                f"{gpu['name']}: {gpu['memory_used_mib'] / 1024:.1f} of "
+                f"{gpu['memory_total_mib'] / 1024:.1f} GiB used, "
+                f"{gpu['utilization_percent']}% busy, {gpu['temperature_c']}°C"
+            )
+        if problem is not None:
+            lines.append(f"No NVIDIA GPU is visible ({problem}).")
 
         try:
             with urllib.request.urlopen(
