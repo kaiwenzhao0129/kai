@@ -319,6 +319,31 @@ class Store:
             )
         return cursor.rowcount > 0
 
+    def forget_memory(self, memory_id: int) -> int:
+        """Remove every relation extracted from one memory, and any entity the
+        extraction made up that is now about nothing. Returns relations gone."""
+        with self._write() as connection:
+            ends = connection.execute(
+                "SELECT subject_id, object_id FROM relations WHERE memory_id = ?",
+                (memory_id,),
+            ).fetchall()
+            removed = connection.execute(
+                "DELETE FROM relations WHERE memory_id = ?", (memory_id,)
+            ).rowcount
+            for entity_id in {e for row in ends for e in row}:
+                connection.execute(
+                    """
+                    DELETE FROM entities
+                    WHERE id = ? AND source = ? AND note = '' AND attributes = '{}'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM relations
+                        WHERE subject_id = ? OR object_id = ?
+                      )
+                    """,
+                    (entity_id, Source.MODEL.value, entity_id, entity_id),
+                )
+        return removed
+
     def forget_source(self, source: Source) -> int:
         """Remove every relation from one source. How a bad extraction run is
         undone without touching what a person stated."""

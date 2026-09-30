@@ -238,6 +238,20 @@ class Knowledge:
     def forget_relation(self, relation_id: int) -> bool:
         return self._store.delete_relation(relation_id)
 
+    def forget_memory(self, memory_id: int) -> int:
+        """What was read out of one memory, for when that memory is forgotten.
+
+        Without this a deleted memory lived on as an edge: the owner forgot
+        "moving to UCSD" (#56) and Kai still said "you're moving to UCSD next
+        month" that night, from `user -moving_to-> UCSD`, extracted from #56.
+        What a person stated, or a model entity that still means something
+        else, stays.
+        """
+        removed = self._store.forget_memory(memory_id)
+        if removed:
+            log.info("forgot %d relation(s) from memory #%s", removed, memory_id)
+        return removed
+
     def forget(self, source: Source) -> int:
         """Undo everything one source claimed. Returns how many edges went."""
         removed = self._store.forget_source(source)

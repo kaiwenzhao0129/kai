@@ -178,3 +178,58 @@ def test_the_stream_strips_the_marker_and_sets_the_mood_early(
         assert streamed == "A raccoon!"
         assert "<surprised>" not in streamed
         assert client.get("/device").json()["emotion"] == "surprised"
+
+
+# -- the model's own spellings (2026-09-29) --------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Relaxed  Just chatting then.",
+        "Relaxed\nJust chatting then.",
+        "Relaxed: Just chatting then.",
+        "[relaxed] Just chatting then.",
+        "(Relaxed) Just chatting then.",
+        "**Relaxed** Just chatting then.",
+        "<Relaxed>  \nJust chatting then.",
+    ],
+)
+def test_a_marker_spelled_the_models_way_is_still_a_marker(raw: str) -> None:
+    assert split(raw) == ("relaxed", "Just chatting then.")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Happy to help with that.",
+        "Excited about it?",
+        "Relaxed, mostly.",
+        "Surprised me too.",
+    ],
+)
+def test_an_answer_that_starts_with_a_mood_word_is_left_alone(answer: str) -> None:
+    assert split(answer) == (None, answer)
+
+
+@pytest.mark.parametrize(
+    "fragments",
+    [
+        ["Rel", "axed ", " Just", " chatting."],
+        ["Neutral", " ", " ", "Just chatting."],
+        ["[conc", "erned]", ": Just chatting."],
+    ],
+)
+def test_the_stream_strips_the_models_spellings_too(fragments: list[str]) -> None:
+    stripper = Stripper()
+    out = "".join(stripper.feed(f) for f in fragments) + stripper.flush()
+    assert stripper.mood in ("relaxed", "neutral", "concerned")
+    assert out.lstrip() == "Just chatting."
+
+
+def test_the_stream_lets_a_mood_word_answer_through() -> None:
+    stripper = Stripper()
+    out = (
+        "".join(stripper.feed(f) for f in ["Happy", " to", " help."]) + stripper.flush()
+    )
+    assert (stripper.mood, out) == (None, "Happy to help.")
