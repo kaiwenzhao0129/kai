@@ -34,7 +34,7 @@ const PLACES = {
 };
 
 const STYLES = `
-.kai-hud .scenes{display:flex;gap:6px}
+.kai-hud .scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .kai-hud .scenes button{flex:1;padding:5px 4px;cursor:pointer;font:inherit;font-size:11px;color:inherit;
   background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px}
 .kai-hud .scenes button:hover{background:rgba(255,255,255,.1)}

@@ -31,6 +31,7 @@ import { OutfitSets } from "./wardrobe/outfits.js";
 import { createPersonas } from "./wardrobe/personas.js";
 import { createPresets } from "./wardrobe/presets.js";
 import { KAI_CATALOG } from "./kai-catalog.js";
+import { createBody } from "./body.js";
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -409,6 +410,9 @@ class Avatar {
 
   // Keep the head-and-shoulders crop when characters differ in height.
   _frameHead() {
+    // Counted, so body.js knows the camera was placed afresh and drops the
+    // offset it had added for sitting.
+    this._framed = (this._framed || 0) + 1;
     const head = this._bone("head");
     if (!head) return;
     this.vrm.scene.updateMatrixWorld(true);
@@ -795,7 +799,7 @@ class Avatar {
     o.yaw = lerpTowards(o.yaw, o.target, response, dt);
     if (!o.active && Math.abs(o.yaw) < 1e-4) o.yaw = 0;
     root.userData.orbitBase ??= root.rotation.y;
-    root.rotation.y = root.userData.orbitBase + o.yaw;
+    root.rotation.y = root.userData.orbitBase + o.yaw + (this.body?.yaw ?? 0);
   }
 
   _applyGaze(dt) {
@@ -897,6 +901,9 @@ class Avatar {
       this._updateLookAround(dt);
       this._applyGaze(dt);
       this._applyExpressions(dt);
+      // Walking, sitting and being patted (body.js): added to the idle pose
+      // set above, and before the orbit so her walking turn rides with it.
+      this.body?.update(dt);
       this._applyOrbit(dt);
       this.vrm.update(dt); // MUST come after we set weights/bones
     }
@@ -968,6 +975,13 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
           // fetches it; the frame carries only its id.
           if (typeof frame?.said === "number") {
             window.dispatchEvent(new CustomEvent("kai-said", { detail: frame.said }));
+          }
+          // What her body was asked to do - a movement marker in a reply, or
+          // the Move row. `moved` counts, so the same motion twice is two.
+          if (typeof frame?.moved === "number") {
+            window.dispatchEvent(
+              new CustomEvent("kai-motion", { detail: { motion: frame.motion, moved: frame.moved } }),
+            );
           }
         }
       } catch (e) {
@@ -1118,6 +1132,11 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
     onSwap: (swap) => window.onKaiPersona && window.onKaiPersona(swap),
   });
   window.KaiPersonas.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
+
+  // Her body (Phase 6): a pat on the head, walking, sitting. See body.js.
+  avatar.body = createBody({ avatar, config: CONFIG });
+  window.KaiBody = avatar.body;
+  avatar.body.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
 
   // The canvas (Track B): notes, timers and shapes beside her, and a scene
   // behind. Imported lazily so a failure there costs the board, not the face;

@@ -21,7 +21,7 @@ from kai.backend import adult, nightly
 from kai.backend.actions import BUILTIN as BUILTIN_ACTIONS
 from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
-from kai.backend.device import Device
+from kai.backend.device import Device, Touches
 from kai.backend.errors import install_handlers
 from kai.backend.interface import Interface
 from kai.backend.personas import PersonaService
@@ -270,6 +270,11 @@ def _mount_avatar(app: FastAPI) -> None:
             _AvatarStaticFiles(directory=models, max_age=7 * 24 * 60 * 60),
             name="avatar-models",
         )
+    # Animation clips the owner drops in (`walk.fbx`, `sit.vrma`) with an
+    # `index.json` naming which motion each is for. See avatar/body.js.
+    clips = models.parent / "clips"
+    if clips.is_dir():
+        app.mount("/avatar/clips", StaticFiles(directory=clips), name="avatar-clips")
     package = Path(__file__).parent / "avatar"
     if package.is_dir():
         app.mount(
@@ -345,6 +350,7 @@ def create_app(
         # Ephemeral by design: after a restart the honest answer is `idle`,
         # because nothing is listening and nothing is being said.
         app.state.device = runtime.hold("device", Device())
+        app.state.touches = Touches()
         # Track B: what Kai is showing beside the avatar. Ephemeral for the
         # same reason, and only its revision rides the device bus - the page
         # fetches the board when that number moves. Before the tool manager,

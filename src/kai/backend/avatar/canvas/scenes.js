@@ -169,9 +169,196 @@ function night() {
   };
 }
 
-const BUILDERS = { room, night };
+// A horizon line of hills, shared by the outdoor scenes.
+function ridgeLine(color, z, base, wobble, seed = 0) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-4, 0);
+  for (let i = 0; i <= 16; i++) {
+    const hx = -4 + i * 0.5;
+    shape.lineTo(hx, base + Math.sin(i * 1.3 + seed) * wobble + Math.sin(i * 0.6 + seed * 2) * wobble * 0.7);
+  }
+  shape.lineTo(4, 0);
+  const ridge = new THREE.Mesh(new THREE.ShapeGeometry(shape), flat(color));
+  ridge.position.z = z;
+  return ridge;
+}
 
-export const SCENES = ["plain", "room", "night"];
+function skyPlane(stops, z = -3) {
+  const sky = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 6),
+    new THREE.MeshBasicMaterial({ map: gradientTexture(stops) }),
+  );
+  sky.position.set(0, 1.8, z);
+  return sky;
+}
+
+function glowSprite(color, size, x, y, z) {
+  const glow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glowTexture(color),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  glow.scale.set(size, size, 1);
+  glow.position.set(x, y, z);
+  return glow;
+}
+
+// Evening: a low sun going down behind two ranges of hills.
+function sunset() {
+  const g = new THREE.Group();
+  g.add(skyPlane(["#3d2f6b", "#a8527a", "#f08a5d", "#ffd59a"]));
+  const glow = glowSprite("rgba(255,214,150,0.7)", 1.5, -0.55, 1.22, -2.9);
+  g.add(glow);
+  const sun = new THREE.Mesh(new THREE.CircleGeometry(0.2, 48), flat("#fff1c9"));
+  sun.position.set(-0.55, 1.22, -2.85);
+  g.add(sun);
+  g.add(ridgeLine("#7a4a73", -2.75, 1.12, 0.07, 1.5));
+  g.add(ridgeLine("#3a2547", -2.65, 0.98, 0.09, 0.2));
+  return {
+    group: g,
+    tick(t) {
+      glow.material.opacity = (glow.material.userData.full ?? 1) * (0.85 + Math.sin(t * 0.6) * 0.1);
+    },
+  };
+}
+
+// Spring: a pale sky, a dark branch, and petals coming down past her.
+function sakura() {
+  const g = new THREE.Group();
+  g.add(skyPlane(["#bfe3ff", "#ffe4ee", "#ffd0e0"]));
+  g.add(ridgeLine("#e9a9c0", -2.7, 1.0, 0.06, 0.8));
+  // A branch in from the top corner, with blossom along it.
+  const branch = box(1.5, 0.035, 0.02, "#5a3a33", 0.62, 1.8, -2.4);
+  branch.rotation.z = -0.22;
+  g.add(branch);
+  for (let i = 0; i < 26; i++) {
+    const puff = new THREE.Mesh(
+      new THREE.CircleGeometry(0.05 + Math.random() * 0.06, 12),
+      flat(i % 3 ? "#ffc1d6" : "#ffe3ec"),
+    );
+    const along = Math.random() * 1.4 - 0.1;
+    puff.position.set(-0.05 + along, 1.95 - along * 0.22 + (Math.random() - 0.5) * 0.2, -2.38 + Math.random() * 0.02);
+    g.add(puff);
+  }
+  const count = 70;
+  const positions = new Float32Array(count * 3);
+  const speeds = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = (Math.random() - 0.5) * 3.2;
+    positions[i * 3 + 1] = 0.7 + Math.random() * 1.9;
+    positions[i * 3 + 2] = -2.3 + Math.random() * 1.0;
+    speeds[i] = 0.06 + Math.random() * 0.08;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const petals = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({ color: "#ffb7d0", size: 0.022, transparent: true, opacity: 0.95 }),
+  );
+  g.add(petals);
+  let last = 0;
+  return {
+    group: g,
+    tick(t) {
+      const dt = Math.min(0.05, Math.max(0, t - last));
+      last = t;
+      const p = geometry.attributes.position;
+      for (let i = 0; i < count; i++) {
+        let y = p.getY(i) - speeds[i] * dt;
+        let x = p.getX(i) + Math.sin(t * 0.8 + i) * 0.0009;
+        if (y < 0.7) {
+          y = 2.6;
+          x = (Math.random() - 0.5) * 3.2;
+        }
+        p.setXY(i, x, y);
+      }
+      p.needsUpdate = true;
+    },
+  };
+}
+
+// Afternoon by the water: sky, a band of sea with light on it, and sand.
+function seaside() {
+  const g = new THREE.Group();
+  g.add(skyPlane(["#4aa3e8", "#9ed3f7", "#e8f6ff"]));
+  g.add(glowSprite("rgba(255,255,235,0.6)", 1.1, 0.7, 2.0, -2.9));
+  for (const [x, y, s] of [[-0.75, 1.95, 0.5], [-0.45, 2.02, 0.36], [0.95, 1.7, 0.42]]) {
+    g.add(glowSprite("rgba(255,255,255,0.85)", s, x, y, -2.8));
+  }
+  const sea = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 0.55),
+    new THREE.MeshBasicMaterial({ map: gradientTexture(["#2f86c9", "#56b6d8"]) }),
+  );
+  sea.position.set(0, 1.12, -2.7);
+  g.add(sea);
+  const glints = [];
+  for (let i = 0; i < 14; i++) {
+    const glint = box(0.1 + Math.random() * 0.16, 0.008, 0.001, "#e9fbff",
+      (Math.random() - 0.5) * 3, 0.95 + Math.random() * 0.38, -2.68);
+    glint.material.transparent = true;
+    glints.push(glint);
+    g.add(glint);
+  }
+  const sand = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.0), flat("#f1dcb0"));
+  sand.position.set(0, 0.36, -2.66);
+  g.add(sand);
+  return {
+    group: g,
+    tick(t) {
+      glints.forEach((glint, i) => {
+        glint.material.opacity = 0.35 + 0.6 * Math.abs(Math.sin(t * 0.9 + i * 1.7));
+      });
+    },
+  };
+}
+
+// A wall of books, and a warm lamp.
+function library() {
+  const g = new THREE.Group();
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), flat("#4b3527"));
+  wall.position.set(0, 1.9, WALL_Z);
+  g.add(wall);
+  const spines = ["#a8433c", "#3f6aa8", "#4f8a58", "#c9a24d", "#7a4f8f", "#d8cbb5", "#2f4f5f", "#b86a3c"];
+  for (let row = 0; row < 5; row++) {
+    const y = 0.72 + row * 0.36;
+    g.add(box(8, 0.03, 0.2, "#2f2018", 0, y, WALL_Z + 0.08));
+    let x = -1.7;
+    let n = row * 7;
+    while (x < 1.7) {
+      const w = 0.035 + ((n * 37) % 5) * 0.009;
+      const h = 0.2 + ((n * 53) % 7) * 0.014;
+      if ((n * 11) % 13 !== 0) {
+        g.add(box(w, h, 0.14, spines[(n * 5 + row) % spines.length], x + w / 2, y + 0.015 + h / 2, WALL_Z + 0.1));
+      }
+      x += w + 0.006;
+      n++;
+    }
+  }
+  const lamp = glowSprite("rgba(255,205,130,0.55)", 1.3, 0.62, 1.95, WALL_Z + 0.3);
+  g.add(lamp);
+  return {
+    group: g,
+    tick(t) {
+      lamp.material.opacity = (lamp.material.userData.full ?? 1) * (0.9 + Math.sin(t * 2.3) * 0.04);
+    },
+  };
+}
+
+const BUILDERS = { room, night, sunset, sakura, seaside, library };
+
+export const SCENES = ["plain", "room", "night", "sunset", "sakura", "seaside", "library", "auto"];
+
+// `auto`: the scene for the hour where the page is open. Morning in her room,
+// the afternoon outside, the sun going down in the evening, the night sky after.
+export function sceneForHour(hour = new Date().getHours()) {
+  if (hour >= 5 && hour < 11) return "room";
+  if (hour >= 11 && hour < 17) return "seaside";
+  if (hour >= 17 && hour < 20) return "sunset";
+  return "night";
+}
 
 // One scene at a time, swapped with a short fade so a change reads as the lights
 // changing rather than a cut.
@@ -179,16 +366,21 @@ export class Backdrop {
   constructor(scene) {
     this.scene = scene;
     this.name = "plain";
+    this.actual = "plain"; // what `auto` resolved to
+    this.checked = 0;
     this.current = null;
     this.leaving = [];
   }
 
   set(name) {
-    if (name === this.name || !SCENES.includes(name)) return;
+    if (!SCENES.includes(name)) return;
+    const actual = name === "auto" ? sceneForHour() : name;
+    if (name === this.name && actual === this.actual) return;
     this.name = name;
+    this.actual = actual;
     if (this.current) this.leaving.push({ ...this.current, t: 0 });
     this.current = null;
-    const build = BUILDERS[name];
+    const build = BUILDERS[actual];
     if (!build) return;
     const built = build();
     built.group.traverse((o) => {
@@ -207,6 +399,12 @@ export class Backdrop {
 
   tick(dt, time) {
     const FADE = 0.45;
+    // `auto` follows the clock: looked at once a minute, changed when the hour
+    // moves it on.
+    if (this.name === "auto" && time - this.checked > 60) {
+      this.checked = time;
+      this.set("auto");
+    }
     if (this.current) {
       this.current.t = Math.min(FADE, this.current.t + dt);
       const k = this.current.t / FADE;

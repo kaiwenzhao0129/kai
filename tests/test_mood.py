@@ -250,3 +250,20 @@ def test_a_marker_behind_an_opening_quote_is_still_stripped() -> None:
     )
     quoted = q + "Quoted" + q + " words first."
     assert split(quoted) == (None, quoted)
+
+
+def test_a_bare_mood_word_before_a_capital_is_a_marker() -> None:
+    """ "Relaxed You know what's wild?" (2026-09-30). Happy is left out of this
+    one, because "Happy Birthday" is an answer."""
+    assert split("Relaxed You know what is wild?") == (
+        "relaxed",
+        "You know what is wild?",
+    )
+    assert split("Happy Birthday to you.") == (None, "Happy Birthday to you.")
+    assert split("Relaxed evening, mostly.") == (None, "Relaxed evening, mostly.")
+    stripper = Stripper()
+    out = (
+        "".join(stripper.feed(f) for f in ["Relaxed", " ", "You know."])
+        + stripper.flush()
+    )
+    assert (stripper.mood, out.strip()) == ("relaxed", "You know.")
