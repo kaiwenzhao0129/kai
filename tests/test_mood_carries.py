@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from kai.backend.context import ContextBuilder
-from kai.personality.mood import FRESH_FOR, Mood
+from kai.personality.mood import Mood
 
 
 class Clock:
@@ -40,31 +40,92 @@ def test_a_mood_is_current_after_it_is_felt() -> None:
     assert "happy" in mood.as_context()
 
 
-def test_a_mood_goes_stale() -> None:
-    """A mood from three hours ago is a stale flag, not a mood. Someone back
-    from lunch should not meet a Kai still annoyed about a tool failure."""
+def test_a_mood_fades_rather_than_switching_off() -> None:
+    """Anger halves every 45 minutes: still there after an hour, gone by the
+    afternoon. Someone back from lunch should not meet a Kai still annoyed
+    about a tool failure - but ten minutes later she has not forgotten it."""
     clock = Clock()
     mood = Mood(now=clock)
     mood.felt("angry")
+    start = mood.strength
 
-    clock.advance(FRESH_FOR - timedelta(minutes=1))
+    clock.advance(timedelta(minutes=45))
     assert mood.current == "angry"
+    assert abs(mood.strength - start / 2) < 0.01
 
-    clock.advance(timedelta(minutes=2))
+    clock.advance(timedelta(hours=2))
     assert mood.current is None
     assert mood.as_context() == ""
 
 
-def test_neutral_clears_rather_than_sets() -> None:
-    """It is the model saying it has no particular feeling. Carrying that
-    forward would put an emptiness in front of the model as though it were a
-    state, and cost tokens saying nothing."""
+def test_some_feelings_outlast_others() -> None:
+    clock = Clock()
+    startled, grieving = Mood(now=clock), Mood(now=clock)
+    startled.felt("surprised")
+    grieving.felt("sad")
+    clock.advance(timedelta(minutes=40))
+    assert startled.current is None
+    assert grieving.current == "sad"
+
+
+def test_the_same_feeling_again_adds_to_what_is_left() -> None:
+    clock = Clock()
+    mood = Mood(now=clock)
+    mood.felt("sad")
+    once = mood.strength
+    clock.advance(timedelta(minutes=5))
+    mood.felt("sad")
+    assert mood.strength > once
+
+
+def test_neutral_lets_go_of_half_not_all() -> None:
+    """One even-toned sentence in a sad evening is not the end of the sadness.
+    Two or three in a row are."""
     mood = Mood()
     mood.felt("sad")
     mood.felt("neutral")
+    assert mood.current == "sad"
 
+    mood.felt("neutral")
+    mood.felt("neutral")
     assert mood.current is None
     assert mood.as_context() == ""
+
+
+def test_neutral_alone_is_never_a_mood() -> None:
+    mood = Mood()
+    mood.felt("neutral")
+    assert mood.current is None
+
+
+def test_an_older_mood_is_worded_as_older() -> None:
+    clock = Clock()
+    mood = Mood(now=clock)
+    mood.felt("sad")
+    clock.advance(timedelta(minutes=40))
+    assert "minutes ago" in mood.as_context() and "sad" in mood.as_context()
+    clock.advance(timedelta(minutes=120))
+    assert mood.as_context().startswith("There is still a trace")
+
+
+def test_a_mood_survives_a_restart_and_keeps_fading(tmp_path) -> None:
+    clock = Clock()
+    path = tmp_path / "mood.json"
+    Mood(now=clock, path=path).felt("sad")
+
+    clock.advance(timedelta(minutes=30))
+    after = Mood(now=clock, path=path)
+    assert after.current == "sad"
+    assert after.strength < 0.6
+
+    clock.advance(timedelta(hours=6))
+    assert Mood(now=clock, path=path).current is None
+
+
+def test_a_broken_mood_file_is_no_mood(tmp_path) -> None:
+    path = tmp_path / "mood.json"
+    path.write_text("{not json")
+    assert Mood(path=path).current is None
 
 
 def test_the_newest_feeling_wins() -> None:

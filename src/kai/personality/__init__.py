@@ -42,11 +42,11 @@ from kai.personality.models import (
     Trait,
     Verbosity,
 )
-from kai.personality.mood import FRESH_FOR, Mood
+from kai.personality.mood import HALF_LIFE, Mood
 
 __all__ = [
     "Mood",
-    "FRESH_FOR",
+    "HALF_LIFE",
     "Personality",
     "Profile",
     "Trait",

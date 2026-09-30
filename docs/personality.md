@@ -172,9 +172,11 @@ Four decisions in that, each with a reason:
   is expressed*. A feeling is brain state that the companion renders. Taking it
   back out of the renderer makes the presentation layer the source of truth for
   an internal one.
-- **It expires**, after `FRESH_FOR` (30 minutes). A mood from three hours ago is
-  a stale flag, not a mood; someone back from lunch should not meet a Kai still
-  annoyed about a tool failure.
+- **It fades** (Phase 6). A mood has a strength that halves on a clock set per
+  feeling (`HALF_LIFE`: surprise 8 minutes, happy 30, sad 90). The same feeling
+  again adds to what is left, a different one replaces it, and a `<neutral>`
+  reply lets go of half. Below `FAINT` it is gone. It is saved to
+  `data/mood.json`, so it carries across conversations and restarts.
 - **`neutral` clears rather than sets.** It is the model saying it has no
   particular feeling, and carrying that forward would put an emptiness in front
   of the model as though it were a state.
