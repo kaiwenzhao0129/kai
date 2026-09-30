@@ -89,6 +89,11 @@ OVER: Final[dict[Verdict, str]] = {
     Verdict.PRETEND: "you playing a real person Kaiwen knows",
 }
 
+ANSWER_WITH: Final[str] = "\n\n(Answer with one word: OK, MINOR, REAL or PRETEND.)"
+"""Repeated after the message. Without it, "more sexually?" came back as
+"MORE" - the model echoing the message - and the turn fell back to the mode
+being off (2026-09-30)."""
+
 RECENT_CHARS: Final[int] = 600
 """How much of each of the last two turns the check sees, so a roleplay that
 drifts over a limit a step at a time is judged with its setup in view."""
@@ -197,7 +202,8 @@ class Mode:
             "Earlier:\n" + "\n".join(earlier) + "\n\nMessage to check:\n" + prompt
             if earlier
             else prompt
-        )
+        ) + ANSWER_WITH
+
         generation = self.brains.generation
         check = replace(
             generation,

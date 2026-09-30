@@ -231,3 +231,41 @@ def test_the_note_sits_last_next_to_the_message() -> None:
     assert adult.with_note("Memories: she declined once.").endswith(adult.ON)
     assert adult.with_note(None) == adult.ON
     assert "refus" not in adult.ON.lower() and "declin" not in adult.ON.lower()
+
+
+# -- the uncensored model is never chosen by routing ------------------------------
+
+
+class _Route:
+    def __init__(self, name: str) -> None:
+        self.model = type("M", (), {"name": name})()
+
+
+class _Router:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def route(self, task):
+        return _Route(self.name)
+
+
+def test_routing_never_picks_the_reserved_model(config) -> None:
+    """The router prefers a loaded model; after an uncensored turn that is the
+    uncensored one. It must answer only when named."""
+    config = replace(config, brain=replace(config.brain, model="configured-model"))
+    default = Brain(EchoAdapter(model="configured-model"), system_prompt="SYS")
+    selector = Selector(
+        _Router("uncensored"),  # type: ignore[arg-type]
+        BrainProvider(config, default),
+        reserved=frozenset({"uncensored"}),
+    )
+    routed = selector.select(Task(kind=TaskKind.CHAT))
+    assert routed.brain is default and routed.fell_back
+    named = selector.select(Task(kind=TaskKind.CHAT), model="uncensored")
+    assert named.brain.model == "uncensored"
+
+
+def test_the_check_is_reminded_of_its_four_words() -> None:
+    brain = _Brain("OK")
+    Mode("uncensored", _Brains(brain)).screen("more sexually?")  # type: ignore[arg-type]
+    assert brain.seen[0][-1].content.endswith(adult.ANSWER_WITH)
