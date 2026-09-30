@@ -17,7 +17,7 @@ from starlette.datastructures import Headers
 from starlette.responses import FileResponse, Response
 
 from kai import __version__
-from kai.backend import nightly
+from kai.backend import adult, nightly
 from kai.backend.actions import BUILTIN as BUILTIN_ACTIONS
 from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
@@ -471,6 +471,11 @@ def create_app(
             observer_for=lambda node: app.state.recorder.for_node(node).observe,
         )
         app.state.selector = Selector(app.state.router, app.state.brains)
+        app.state.adult = (
+            adult.Mode(resolved_config.brain.adult_model, app.state.brains)
+            if resolved_config.brain.adult_model
+            else None
+        )
         app.state.speech = runtime.own(
             "speech", speech, lambda: Speech.from_config(resolved_config), closer=None
         )

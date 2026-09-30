@@ -165,6 +165,7 @@ def status(
         speech_available=speech.available(),
         voice_backend=voice.backend,
         voice_available=voice.available(),
+        adult_available=bool(config.brain.adult_model),
         voice_health=_voice_health(voice),
         modules=modules,
     )

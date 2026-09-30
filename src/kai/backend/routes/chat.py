@@ -17,10 +17,12 @@ from datetime import datetime
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
 
+from kai.backend import adult as adult_mode
 from kai.backend import chat_page
 from kai.backend import context as context_builder
 from kai.backend import mood as mood_marker
 from kai.backend.deps import (
+    AdultDep,
     ConfigDep,
     DeviceDep,
     EventsDep,
@@ -707,6 +709,7 @@ def _stream_events(
     recorder=None,
     persona_service: PersonaService | None = None,
     grounding=None,
+    adult: adult_mode.Mode | None = None,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -758,10 +761,52 @@ def _stream_events(
             grounding=grounding,
         )
 
+        system = _system_for(request, assembled, personality, interface)
+        pinned: str | None = None
+        verdict: adult_mode.Verdict | None = None
+        if request.adult and adult is not None:
+            verdict = adult.screen(request.prompt, assembled.history)
+            if verdict is not None and verdict is not adult_mode.Verdict.OK:
+                # Over a limit: the uncensored model is not asked at all.
+                line = adult_mode.refusal(verdict)
+                yield _sse(
+                    "start",
+                    {
+                        "recalled": assembled.recalled,
+                        "degraded": list(assembled.degraded),
+                        "uncensored": verdict.value,
+                    },
+                )
+                yield _sse("token", {"text": line})
+                failures = _record(
+                    memory,
+                    request,
+                    line,
+                    persona_service.attributed if persona_service else None,
+                )
+                yield _sse(
+                    "done",
+                    {
+                        "model": None,
+                        "provider": "limit",
+                        "conversation_id": request.conversation_id,
+                        "route": None,
+                        "degraded": [*assembled.degraded, *failures],
+                        "pending_tool": None,
+                        "tools_used": [],
+                        "proposed_plan": None,
+                        "stopped": None,
+                    },
+                )
+                return
+            if verdict is not None:
+                pinned = adult.model
+                system = f"{system}\n\n{adult_mode.ON}"
         question = Question(
             prompt=request.prompt,
-            system=_system_for(request, assembled, personality, interface),
+            system=system,
             history=assembled.history,
+            model=pinned,
             context=assembled.context,
             # The line that made the two features exclusive. It was absent, so
             # a streamed turn silently answered as though tools had never been
@@ -779,7 +824,11 @@ def _stream_events(
         # indistinguishable from an answer by a system with nothing to remember.
         yield _sse(
             "start",
-            {"recalled": assembled.recalled, "degraded": list(assembled.degraded)},
+            {
+                "recalled": assembled.recalled,
+                "degraded": list(assembled.degraded),
+                "uncensored": verdict.value if verdict is not None else None,
+            },
         )
         # Held across the whole generation, and released even if the client
         # hangs up mid-stream: closing this generator raises GeneratorExit here,
@@ -903,6 +952,7 @@ def chat_stream(
     recorder: RecorderDep,
     persona: PersonaServiceDep,
     grounding: GroundingDep,
+    adult: AdultDep,
 ) -> StreamingResponse:
     """Streaming counterpart to `POST /chat`.
 
@@ -925,6 +975,7 @@ def chat_stream(
             recorder,
             persona,
             grounding=grounding,
+            adult=adult,
         ),
         media_type="text/event-stream",
         headers={

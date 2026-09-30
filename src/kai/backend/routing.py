@@ -44,7 +44,7 @@ from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
 from kai.brain import Brain
-from kai.config import Config
+from kai.config import Config, GenerationConfig
 from kai.errors import BrainError, KaiError
 from kai.logging import get_logger
 from kai.nodes import Runtime
@@ -145,6 +145,7 @@ class BrainProvider:
         self._default = default
         self._observer_for = observer_for
         self._cache: dict[tuple[str, str], Brain] = {}
+        self._pinned: dict[tuple[str, str, str], Brain] = {}
 
     @property
     def default(self) -> Brain:
@@ -183,6 +184,38 @@ class BrainProvider:
             ),
         )
         self._cache[address] = brain
+        return brain
+
+    @property
+    def generation(self) -> GenerationConfig:
+        """How this deployment asks models to generate."""
+        return self._config.brain.generation
+
+    def for_model(
+        self, model: str, *, generation: GenerationConfig | None = None
+    ) -> Brain:
+        """A brain for a model on this machine, named by the caller rather than
+        chosen by the router - the owner's uncensored mode. `generation`
+        overrides sampling, for a short deterministic check."""
+        if model == self._config.brain.model and generation is None:
+            return self._default
+        key = (self._config.nodes.local_name, model, repr(generation))
+        cached = self._pinned.get(key)
+        if cached is not None:
+            return cached
+        brain = Brain.from_config(
+            replace(
+                self._config.brain,
+                model=model,
+                generation=generation or self._config.brain.generation,
+            ),
+            observer=(
+                self._observer_for(self._config.nodes.local_name)  # type: ignore[arg-type]
+                if self._observer_for is not None
+                else None
+            ),
+        )
+        self._pinned[key] = brain
         return brain
 
     def _config_for(self, route: Route):
@@ -271,8 +304,17 @@ class Selector:
         that string is the same whichever model ends up answering."""
         return self._brains.default
 
-    def select(self, task: Task) -> Selection:
-        """Choose a brain for this task. Never raises; falls back instead."""
+    def select(self, task: Task, *, model: str | None = None) -> Selection:
+        """Choose a brain for this task. Never raises; falls back instead.
+
+        `model` pins the answer to one model on this machine, past the router:
+        a person chose it (the uncensored mode), so nothing is inferred."""
+        if model:
+            try:
+                brain = self._brains.for_model(model)
+            except (BrainError, KaiError) as exc:
+                return self._fallback(f"cannot build {model}: {exc}")
+            return Selection(brain=brain, route=None, reason=f"{model}, as asked")
         if self._router is None:
             return self._fallback("no router configured")
 
@@ -372,6 +414,7 @@ class Selector:
         work: Callable[[Brain], Generator[Any, None, Any]],
         *,
         on_select: Callable[[Selection], None] | None = None,
+        model: str | None = None,
     ) -> Generator[Any, None, Any]:
         """`stream`, for work that has something to say when it finishes.
 
@@ -385,7 +428,7 @@ class Selector:
         generation that calls a tool yields **no text at all**. The outcome
         would be lost exactly on the turn that had the most to report.
         """
-        selection = self.select(task)
+        selection = self.select(task, model=model)
         if on_select is not None:
             on_select(selection)
 

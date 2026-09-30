@@ -406,6 +406,11 @@ class BrainConfig:
     """Context window, residency and sampling. A frozen dataclass, so sharing
     one instance as the default is safe."""
 
+    adult_model: str = ""
+    """The uncensored model for the owner's opt-in mode (`KAI_BRAIN_ADULT_MODEL`),
+    or empty for no such mode. See `kai.backend.adult` for what keeps the hard
+    limits when this model answers."""
+
     embed_model: str | None = None
     """Model used to turn text into vectors, or None for no embeddings at all.
     A separate model from `model`: embedding and answering are different jobs
@@ -1074,6 +1079,7 @@ def load_config(
         think=think,
         generation=generation,
         embed_model=_embed_model(get("KAI_BRAIN_EMBED_MODEL", "")),
+        adult_model=get("KAI_BRAIN_ADULT_MODEL", "").strip(),
     )
 
     raw_port = get("KAI_BACKEND_PORT", str(DEFAULT_BACKEND_PORT))

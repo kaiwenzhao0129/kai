@@ -128,6 +128,10 @@ class Question:
     permission - see `agent.py` - and nothing about the gate changes by being
     reachable from here."""
 
+    model: str | None = None
+    """A model the caller named, past the router - the owner's uncensored mode.
+    Streamed turns only; `None` is routing as usual."""
+
     select_for: str | None = None
     """The text to choose tools against, when not the whole prompt. A run's step
     wants its own description rather than the goal, because a plan that reads
@@ -332,7 +336,9 @@ class Interface:
             )
 
         outcome = yield from _in_conversation(
-            self._selector.stream_events(question.task(), work, on_select=remember),
+            self._selector.stream_events(
+                question.task(), work, on_select=remember, model=question.model
+            ),
             question.conversation_id,
         )
 
