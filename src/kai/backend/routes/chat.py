@@ -801,13 +801,14 @@ def _stream_events(
                 return
             if verdict is not None:
                 pinned = adult.model
-                system = f"{system}\n\n{adult_mode.ON}"
         question = Question(
             prompt=request.prompt,
             system=system,
             history=assembled.history,
             model=pinned,
-            context=assembled.context,
+            context=(
+                adult_mode.with_note(assembled.context) if pinned else assembled.context
+            ),
             # The line that made the two features exclusive. It was absent, so
             # a streamed turn silently answered as though tools had never been
             # asked for - which is why the page had to pick one or the other.

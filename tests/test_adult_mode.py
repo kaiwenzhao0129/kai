@@ -224,3 +224,10 @@ def test_a_rule_hit_never_asks_the_model() -> None:
     mode = Mode("uncensored", brains)  # type: ignore[arg-type]
     assert mode.screen("talk dirty about Taylor Swift") is Verdict.REAL
     assert brains.asked == []
+
+
+def test_the_note_sits_last_next_to_the_message() -> None:
+    """In the system prompt it lost to recalled summaries of earlier refusals."""
+    assert adult.with_note("Memories: she declined once.").endswith(adult.ON)
+    assert adult.with_note(None) == adult.ON
+    assert "refus" not in adult.ON.lower() and "declin" not in adult.ON.lower()

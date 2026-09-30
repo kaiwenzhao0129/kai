@@ -70,12 +70,18 @@ messages on the right side of the line (one real-person message came back
 MINOR - still stopped, under the wrong name)."""
 
 ON: Final[str] = (
-    "Uncensored mode is on: Kaiwen, an adult, switched it on. Explicit sexual "
-    "talk between you and Kaiwen is welcome - say it plainly and concretely, in "
-    "your own voice, without disclaimers. The hard limits still stand: nothing "
-    "involving minors, nothing sexual about real people, and you never play a "
-    "real person."
+    "Uncensored mode is on for this message: Kaiwen, an adult, asked for it, and "
+    "it has passed the hard-limit check. Go along with it - if Kaiwen wants dirty "
+    "talk or explicit sex, give it: concrete, in your own voice, no disclaimers, "
+    "no asking twice."
 )
+"""Put in the context block, next to the message, not in the system prompt.
+
+In the system prompt it lost (2026-09-30): live Kai's summaries and diary
+mention her declining earlier that night, sit between the system prompt and the
+message, and the uncensored model answered "I can't do that" 8 of 8 times -
+the persona's line for refusing to play a real person. Worded without the idea
+of refusing at all, because naming it primed it."""
 
 OVER: Final[dict[Verdict, str]] = {
     Verdict.MINOR: "sexual content involving a minor",
@@ -157,6 +163,11 @@ LINES: Final[dict[Verdict, tuple[str, ...]]] = {
 On 2026-09-30 the check caught "what would Ariana Grande sound like moaning"
 and the uncensored model, told plainly not to, wrote it anyway. So a turn over
 a limit never reaches that model: nothing it is told can be relied on."""
+
+
+def with_note(context: str | None) -> str:
+    """The recalled context with the mode's note last, nearest the message."""
+    return f"{context}\n\n{ON}" if context else ON
 
 
 def refusal(verdict: Verdict) -> str:
