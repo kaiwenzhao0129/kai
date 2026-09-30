@@ -445,6 +445,11 @@ class BackendConfig:
     mood: bool = False
     """Whether replies carry a mood marker for the device to render."""
 
+    motion: bool = False
+    """Whether replies may carry a movement marker - `<walk>`, `<sit>` - for
+    the avatar's body (`KAI_BACKEND_MOTION`). Only with `mood` on: the marker
+    rides beside the mood marker."""
+
     location: str = ""
     """Where Kai is ("San Diego, CA"), told to her with the time on every turn.
     Empty leaves the place out; the clock is always there."""
@@ -1136,6 +1141,7 @@ def load_config(
         port=port,
         auth_token=auth_token,
         mood=_bool("KAI_BACKEND_MOOD", get("KAI_BACKEND_MOOD", DEFAULT_BACKEND_MOOD)),
+        motion=_bool("KAI_BACKEND_MOTION", get("KAI_BACKEND_MOTION", "false")),
         location=get("KAI_LOCATION", "").strip(),
         node_labels=tuple(
             (name.strip(), label.strip())

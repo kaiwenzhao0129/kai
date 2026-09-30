@@ -78,6 +78,11 @@ ACTIVITIES: Final[frozenset[str]] = frozenset(
     {"idle", "listening", "thinking", "speaking"}
 )
 
+MOTIONS: Final[tuple[str, ...]] = ("stand", "walk", "sit", "closer", "back")
+"""What her body can be asked to do (Phase 6). `walk` is a stroll to another
+spot; `closer` and `back` move toward and away from the person; `sit` and
+`stand` are what they say. The page animates them - this is only the word."""
+
 EMOTIONS: Final[frozenset[str]] = frozenset(
     {
         # The VRM standard expression presets, which is not a coincidence.
@@ -192,6 +197,13 @@ class DeviceState:
     Only the number rides the bus; a page that sees it move fetches
     `GET /device/said`. Its one writer is the `speak_up` action."""
 
+    motion: str = "stand"
+    """The last thing her body was asked to do, one of `MOTIONS`."""
+
+    moved: int = 0
+    """Bumped each time a motion is asked for, so the same one twice - `walk`,
+    then `walk` - is two strolls and not one."""
+
     canvas: int = 0
     """The board's revision (`kai/canvas/`). Only the number rides the bus:
     face tracking pushes frames at 30 fps, and carrying three notes on every one
@@ -215,6 +227,8 @@ class DeviceState:
             "persona": self.persona,
             "canvas": self.canvas,
             "said": self.said,
+            "motion": self.motion,
+            "moved": self.moved,
             "revision": self.revision,
         }
 
@@ -261,6 +275,7 @@ class Device:
         persona: str | None = None,
         canvas: int | None = None,
         said: int | None = None,
+        motion: str | None = None,
     ) -> DeviceState:
         """Change some fields and notify every subscriber. Returns the new state.
 
@@ -288,6 +303,8 @@ class Device:
             raise ValueError(f"emotion must be one of {sorted(EMOTIONS)}")
         if attention is not None and attention not in ATTENTIONS:
             raise ValueError(f"attention must be one of {sorted(ATTENTIONS)}")
+        if motion is not None and motion not in MOTIONS:
+            raise ValueError(f"motion must be one of {list(MOTIONS)}")
 
         with self._lock:
             if expect_activity is not None and self._state.activity != expect_activity:
@@ -330,6 +347,11 @@ class Device:
                 changes["canvas"] = canvas
             if said is not None and said != self._state.said:
                 changes["said"] = said
+            if motion is not None:
+                # Always a change: asking for the same motion again is asking
+                # for it again.
+                changes["motion"] = motion
+                changes["moved"] = self._state.moved + 1
 
             if not changes:
                 return self._state
@@ -430,3 +452,51 @@ def _offer(queue: asyncio.Queue[DeviceState], state: DeviceState) -> None:
             queue.put_nowait(state)
         except asyncio.QueueFull:  # pragma: no cover - refilled in between
             log.warning("device subscriber is not keeping up; dropped a frame")
+
+
+class Touches:
+    """When Kai was last touched, so she knows it on her next turn.
+
+    A pat on the head arrives with no words. Without this her next reply would
+    come from someone who did not know it had happened - the face would have
+    smiled and the mind would not have noticed."""
+
+    REMEMBERED_FOR: Final[float] = 15 * 60
+    """Seconds a touch stays worth mentioning to her."""
+
+    SETTLE: Final[float] = 2.0
+    """Seconds between touches that count. A rub across the head is one pat."""
+
+    def __init__(self, now: Any = None) -> None:
+        import time
+
+        self._now = now or time.time
+        self._at: float | None = None
+        self._count = 0
+        self._where = "head"
+        self._who = "Someone"
+
+    def touch(self, where: str, who: str) -> bool:
+        """Record a touch. False if it came too soon after the last to count."""
+        now = self._now()
+        if self._at is not None and now - self._at < self.SETTLE:
+            return False
+        if self._at is None or now - self._at > self.REMEMBERED_FOR:
+            self._count = 0
+        self._at, self._where, self._who = now, where, who
+        self._count += 1
+        return True
+
+    def as_context(self) -> str:
+        """The line for her context block, or nothing once it is old."""
+        if self._at is None:
+            return ""
+        ago = self._now() - self._at
+        if ago > self.REMEMBERED_FOR:
+            return ""
+        when = "just now" if ago < 90 else f"{round(ago / 60)} minutes ago"
+        times = "" if self._count == 1 else f" ({self._count} times lately)"
+        return (
+            f"{self._who} patted your {self._where} {when}{times}, without "
+            "saying anything. You felt it; it need not be mentioned unless it fits."
+        )

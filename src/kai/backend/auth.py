@@ -184,7 +184,15 @@ def _cookie_readable(path: str) -> bool:
 
 
 COOKIE_POSTS = frozenset(
-    {"/chat/stream", "/chat/voice", "/memory/conversations", "/speech/say"}
+    {
+        "/chat/stream",
+        "/chat/voice",
+        "/memory/conversations",
+        "/speech/say",
+        # A pat on the head from the page (Phase 6). It makes her happy and
+        # nothing else - less than the cookie can do by typing "good girl".
+        "/device/touch",
+    }
 )
 """The POSTs the cookie may make, added 2026-09-17, 2026-09-24 and 2026-09-27.
 
@@ -288,7 +296,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
         )
         tidying = (
             request.method == "DELETE" and bool(CANVAS_TIDY.match(request.url.path))
-        ) or (request.method == "PUT" and request.url.path == "/canvas/scene")
+        ) or (
+            request.method == "PUT"
+            # The scene behind her and what her body does: both presentation.
+            and request.url.path in ("/canvas/scene", "/device/motion")
+        )
         dressing = request.method in ("GET", "PUT", "DELETE") and bool(
             WARDROBE_PRESET.match(request.url.path)
         )

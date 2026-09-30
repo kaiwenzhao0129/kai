@@ -196,6 +196,7 @@ def _system_for(
     assembled: _Assembled,
     personality: Personality | None,
     interface: Interface,
+    motion: bool = False,
 ) -> str:
     """The system prompt for this turn, decided before a model is chosen.
 
@@ -215,6 +216,8 @@ def _system_for(
         # of the conversation, so anything that varies here costs a full prompt
         # evaluation every turn. See Brain.build_messages.
         system = f"{system}\n\n{mood_marker.PREAMBLE}"
+        if motion:
+            system = f"{system}\n\n{mood_marker.MOTION_PREAMBLE}"
     # The one thing here that does vary, and the granularity is why it may.
     # See `today_line`: a date changes once a day, not once a turn.
     return f"{system}\n\n{today_line()}"
@@ -710,6 +713,7 @@ def _stream_events(
     persona_service: PersonaService | None = None,
     grounding=None,
     adult: adult_mode.Mode | None = None,
+    want_motion: bool = False,
 ) -> Iterator[str]:
     """Translate brain fragments into SSE frames.
 
@@ -746,6 +750,7 @@ def _stream_events(
     # the `done` frame can name the model that actually answered rather than the
     # one that was picked first.
     chosen: list[Selection] = []
+    moved = False
     try:
         assembled = _assemble(
             request,
@@ -761,7 +766,9 @@ def _stream_events(
             grounding=grounding,
         )
 
-        system = _system_for(request, assembled, personality, interface)
+        system = _system_for(
+            request, assembled, personality, interface, motion=want_motion
+        )
         pinned: str | None = None
         verdict: adult_mode.Verdict | None = None
         if request.adult and adult is not None:
@@ -862,6 +869,9 @@ def _stream_events(
                 if stripper is not None:
                     was = stripper.mood
                     fragment = stripper.feed(fragment)
+                    if stripper.motion is not None and not moved:
+                        moved = True
+                        device.update(motion=stripper.motion)
                     if stripper.mood is not None and was is None:
                         # As early as it can be known, which is the point: the
                         # face should change as Kai starts speaking, not after.
@@ -874,6 +884,8 @@ def _stream_events(
             if stripper is not None and (tail := stripper.flush()):
                 collected.append(tail)
                 yield _sse("token", {"text": tail})
+            if stripper is not None and stripper.motion is not None and not moved:
+                device.update(motion=stripper.motion)
     except KaiError as exc:
         status, hint = status_for(exc)
         log.error("stream failed: %s: %s", type(exc).__name__, exc)
@@ -979,6 +991,7 @@ def chat_stream(
             persona,
             grounding=grounding,
             adult=adult,
+            want_motion=config.backend.mood and config.backend.motion,
         ),
         media_type="text/event-stream",
         headers={

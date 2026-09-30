@@ -604,6 +604,10 @@ class DeviceStateResponse(BaseModel):
     """The board's revision. A change means `GET /canvas` has something new."""
 
     said: int = 0
+    motion: str = "stand"
+    """What her body was last asked to do: stand, walk, sit, closer, back."""
+    moved: int = 0
+    """Bumped on every motion asked for, so the page can tell a repeat."""
     """The newest unprompted line's id. A change means `GET /device/said`
     has something new."""
 
@@ -653,7 +657,9 @@ class CanvasShow(BaseModel):
 
 
 class CanvasScene(BaseModel):
-    scene: str = Field(description="plain, room or night")
+    scene: str = Field(
+        description="plain, room, night, sunset, sakura, seaside, library or auto"
+    )
 
 
 class DeviceUpdate(BaseModel):

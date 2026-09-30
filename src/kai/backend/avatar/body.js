@@ -1,0 +1,489 @@
+// body.js - what her body does besides stand there (Phase 6, track 3).
+//
+//   touch   a raycast from the pointer against a sphere around her head. A
+//           click that lands is a pat: she smiles at once, hearts rise, and
+//           POST /device/touch tells Kai it happened - no words involved.
+//   motion  walk, sit, stand, come closer, step back. Asked for by a movement
+//           marker in a reply (<walk>, <sit>), which reaches the page as the
+//           device state's `motion` + `moved`, or by the Move row in the
+//           wardrobe panel (PUT /device/motion).
+//   clips   an animation file per motion, if the owner has put any in
+//           ~/kai/avatar/clips with an index.json: Mixamo .fbx (retargeted) or
+//           .vrma. Without one the motion is procedural - legs and arms swung
+//           from a phase, hips lowered onto a stool - so it works with no
+//           assets at all.
+//
+// Everything here runs from Avatar.animate() just before vrm.update(), so it
+// adds to the idle pose the avatar has already set this frame.
+
+import * as THREE from "three";
+
+const SPEED = 0.42; // metres a second, a stroll
+const STRIDES = 1.85; // strides a second while walking
+const SWING = 0.42; // how far a thigh swings, radians
+const SIT_BEND = 1.45; // thigh forward and shin back when seated, radians
+const PAT_SECONDS = 1.3;
+const HEAD_RADIUS = 0.13;
+const CLIPS_URL = "/avatar/clips/";
+const ACTIONS = ["walk", "sit", "stand", "closer", "back"];
+
+const STYLES = `
+.kai-hud .moves{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.kai-hud .moves button{padding:5px 2px;cursor:pointer;font:inherit;font-size:11px;color:inherit;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px}
+.kai-hud .moves button:hover{background:rgba(255,255,255,.1)}
+`;
+
+// Mixamo's skeleton, bone for bone, in VRM's names.
+const MIXAMO = {
+  mixamorigHips: "hips", mixamorigSpine: "spine", mixamorigSpine1: "chest", mixamorigSpine2: "upperChest",
+  mixamorigNeck: "neck", mixamorigHead: "head",
+  mixamorigLeftShoulder: "leftShoulder", mixamorigLeftArm: "leftUpperArm", mixamorigLeftForeArm: "leftLowerArm",
+  mixamorigLeftHand: "leftHand", mixamorigRightShoulder: "rightShoulder", mixamorigRightArm: "rightUpperArm",
+  mixamorigRightForeArm: "rightLowerArm", mixamorigRightHand: "rightHand",
+  mixamorigLeftUpLeg: "leftUpperLeg", mixamorigLeftLeg: "leftLowerLeg", mixamorigLeftFoot: "leftFoot",
+  mixamorigLeftToeBase: "leftToes", mixamorigRightUpLeg: "rightUpperLeg", mixamorigRightLeg: "rightLowerLeg",
+  mixamorigRightFoot: "rightFoot", mixamorigRightToeBase: "rightToes",
+};
+
+const lerpTo = (current, target, response, dt) => current + (target - current) * (1 - Math.exp(-response * dt));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function heartTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ff7aa8";
+  ctx.beginPath();
+  ctx.moveTo(32, 54);
+  ctx.bezierCurveTo(4, 34, 10, 10, 32, 24);
+  ctx.bezierCurveTo(54, 10, 60, 34, 32, 54);
+  ctx.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// A Mixamo clip, rewritten onto this VRM's normalized bones. After the
+// three-vrm example (loadMixamoAnimation); the hips' travel is dropped, because
+// where she goes is decided here, not by the clip.
+async function loadMixamo(url, vrm) {
+  const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
+  const asset = await new FBXLoader().loadAsync(url);
+  const clip = THREE.AnimationClip.findByName(asset.animations, "mixamo.com") || asset.animations[0];
+  if (!clip) throw new Error("no animation in " + url);
+  const restInverse = new THREE.Quaternion();
+  const parentRest = new THREE.Quaternion();
+  const q = new THREE.Quaternion();
+  const old = vrm.meta?.metaVersion === "0";
+  const tracks = [];
+  for (const track of clip.tracks) {
+    const [rigName, property] = track.name.split(".");
+    const node = vrm.humanoid?.getNormalizedBoneNode(MIXAMO[rigName]);
+    const rigNode = asset.getObjectByName(rigName);
+    if (!node || !rigNode || !(track instanceof THREE.QuaternionKeyframeTrack)) continue;
+    rigNode.getWorldQuaternion(restInverse).invert();
+    rigNode.parent.getWorldQuaternion(parentRest);
+    const values = track.values.slice();
+    for (let i = 0; i < values.length; i += 4) {
+      q.fromArray(values, i).premultiply(parentRest).multiply(restInverse).toArray(values, i);
+    }
+    tracks.push(new THREE.QuaternionKeyframeTrack(
+      `${node.name}.${property}`,
+      track.times,
+      old ? values.map((v, i) => (i % 2 === 0 ? -v : v)) : values,
+    ));
+  }
+  return new THREE.AnimationClip(url, clip.duration, tracks);
+}
+
+async function loadVrma(url, vrm) {
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const { VRMAnimationLoaderPlugin, createVRMAnimationClip } = await import("@pixiv/three-vrm-animation");
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
+  const gltf = await loader.loadAsync(url);
+  const animation = gltf.userData.vrmAnimations?.[0];
+  if (!animation) throw new Error("no VRM animation in " + url);
+  const clip = createVRMAnimationClip(animation, vrm);
+  // Keep the pose, drop the travel: see loadMixamo.
+  clip.tracks = clip.tracks.filter((track) => !track.name.endsWith(".position"));
+  return clip;
+}
+
+export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }) {
+  const s = {
+    root: null,
+    x: 0, z: 0, tx: 0, tz: 0, // where she is and where she is going, metres
+    walk: 0, phase: 0, // walking blend 0..1 and stride phase
+    sit: 0, sitTarget: 0,
+    yaw: 0, // turned toward where she is walking
+    thigh: 0.4, hipY: 0.85, baseY: 0,
+    fwd: 1, // -1 on a VRM 0.x model, whose bones face the other way (see adopt)
+    camY: 0, framed: -1,
+    pat: 0,
+    moved: null, // the device state's counter, once seen
+    hearts: [],
+  };
+  const canvas = avatar.renderer.domElement;
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const sphere = new THREE.Sphere(new THREE.Vector3(), HEAD_RADIUS);
+  const v = new THREE.Vector3();
+  let heartMap = null;
+  let stool = null;
+  let mixer = null;
+  const clips = {}; // action -> THREE.AnimationAction, for the current model
+  let clipIndex = null; // action -> file name, from index.json
+
+  // -- measuring a newly loaded body ----------------------------------------
+  function adopt(root) {
+    s.root = root;
+    s.baseY = root.position.y;
+    s.x = s.tx = 0;
+    s.z = s.tz = 0;
+    s.sit = s.sitTarget;
+    // three-vrm turns a VRM 0.x model half round to face the camera, so on
+    // those "forward" for a bone is the other way about X. Measured on Manuka
+    // (0.x): with the 1.0 sign her knees went behind her.
+    s.fwd = avatar.vrm?.meta?.metaVersion === "0" ? -1 : 1;
+    root.updateMatrixWorld(true);
+    const hips = avatar._bone("hips");
+    const thigh = avatar._bone("leftUpperLeg");
+    const shin = avatar._bone("leftLowerLeg");
+    if (hips) s.hipY = hips.getWorldPosition(v).y;
+    if (thigh && shin) {
+      const a = thigh.getWorldPosition(new THREE.Vector3());
+      s.thigh = a.distanceTo(shin.getWorldPosition(v)) || 0.4;
+    }
+    mixer = null;
+    for (const key of Object.keys(clips)) delete clips[key];
+    loadClips();
+  }
+
+  async function loadClips() {
+    const vrm = avatar.vrm;
+    try {
+      if (clipIndex === null) {
+        const res = await fetchImpl(CLIPS_URL + "index.json", { credentials: "same-origin" });
+        clipIndex = res.ok ? await res.json() : {};
+      }
+    } catch (_) {
+      clipIndex = {};
+    }
+    for (const [action, file] of Object.entries(clipIndex)) {
+      if (!ACTIONS.includes(action) || typeof file !== "string") continue;
+      try {
+        const url = CLIPS_URL + encodeURIComponent(file);
+        const clip = file.toLowerCase().endsWith(".vrma") ? await loadVrma(url, vrm) : await loadMixamo(url, vrm);
+        if (avatar.vrm !== vrm) return; // the model changed while this loaded
+        mixer ??= new THREE.AnimationMixer(vrm.scene);
+        const act = mixer.clipAction(clip);
+        act.setEffectiveWeight(0);
+        if (action === "sit") {
+          act.setLoop(THREE.LoopOnce, 1);
+          act.clampWhenFinished = true;
+        }
+        act.play();
+        clips[action] = act;
+        console.info("[kai-body] clip for", action, "from", file);
+      } catch (e) {
+        console.warn("[kai-body] could not load the clip for", action, e);
+      }
+    }
+  }
+
+  // -- motion -----------------------------------------------------------------
+  function range() {
+    // How far to either side she can go and still have her head in the frame.
+    const cam = avatar.camera;
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * (cam.position.z - s.z) * cam.aspect;
+    return clamp(halfWidth - 0.2, 0.06, 0.6);
+  }
+
+  function act(action) {
+    if (!ACTIONS.includes(action)) return false;
+    if (action === "sit") {
+      s.sitTarget = 1;
+      s.tx = s.x;
+      s.tz = s.z;
+      clips.sit?.reset();
+    } else {
+      s.sitTarget = 0;
+      if (action === "walk") {
+        const r = range();
+        s.tx = Math.abs(s.x) < r * 0.5 ? (Math.random() < 0.5 ? -r : r) : s.x > 0 ? -r * 0.6 : r * 0.6;
+      } else if (action === "closer") {
+        s.tz = clamp(s.z + 0.28, -0.5, 0.3);
+      } else if (action === "back") {
+        s.tz = clamp(s.z - 0.28, -0.5, 0.3);
+      }
+    }
+    return true;
+  }
+
+  function ensureStool() {
+    if (stool) return stool;
+    stool = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.12, 1, 28),
+      new THREE.MeshStandardMaterial({ color: "#e9d8bf", roughness: 0.8, opacity: 0 }),
+    );
+    stool.visible = false;
+    avatar.scene.add(stool);
+    return stool;
+  }
+
+  function setX(name, x) {
+    const bone = avatar._bone(name);
+    if (bone) bone.rotation.x = x;
+  }
+
+  function update(dt) {
+    const vrm = avatar.vrm;
+    if (!vrm) return;
+    if (vrm.scene !== s.root) adopt(vrm.scene);
+    const root = s.root;
+
+    // Sitting down and standing up; she only walks once she is up.
+    s.sit = lerpTo(s.sit, s.sitTarget, 4.5, dt);
+    if (Math.abs(s.sit - s.sitTarget) < 0.002) s.sit = s.sitTarget;
+
+    // If the view got narrower (full body -> head and shoulders), where she
+    // was standing may now be out of frame: she walks back into it.
+    const reach = range();
+    if (Math.abs(s.tx) > reach) s.tx = clamp(s.tx, -reach, reach);
+
+    const dx = s.tx - s.x;
+    const dz = s.tz - s.z;
+    const far = Math.hypot(dx, dz);
+    const moving = far > 0.004 && s.sit < 0.06;
+    if (moving) {
+      const step = Math.min(far, SPEED * dt);
+      s.x += (dx / far) * step;
+      s.z += (dz / far) * step;
+      s.phase += dt * STRIDES * Math.PI * 2;
+    }
+    s.walk = lerpTo(s.walk, moving ? 1 : 0, 9, dt);
+    // Turn toward where she is going - most of the way, never her back to you.
+    const heading = moving ? clamp(Math.atan2(dx, Math.abs(dz) + 0.15), -1.1, 1.1) : 0;
+    s.yaw = lerpTo(s.yaw, heading, 6, dt);
+
+    const drop = s.thigh * 0.95 * s.sit;
+    root.position.x = s.x;
+    root.position.z = s.z;
+    root.position.y = s.baseY - drop + Math.abs(Math.sin(s.phase)) * 0.012 * s.walk;
+
+    // Legs and arms: a clip if there is one for what she is doing, else this.
+    const walkClip = clips.walk;
+    const sitClip = clips.sit;
+    if (walkClip) walkClip.setEffectiveWeight(s.walk);
+    if (sitClip) sitClip.setEffectiveWeight(s.sit);
+    const swing = walkClip ? 0 : Math.sin(s.phase) * SWING * s.walk;
+    const bend = sitClip ? 0 : SIT_BEND * s.sit;
+    const f = s.fwd;
+    setX("leftUpperLeg", f * (-swing - bend));
+    setX("rightUpperLeg", f * (swing - bend));
+    const knee = walkClip ? 0 : 0.65 * s.walk;
+    // The knee bends as that leg swings back, and both bend to sit.
+    setX("leftLowerLeg", f * (Math.max(0, Math.sin(s.phase)) * knee + bend));
+    setX("rightLowerLeg", f * (Math.max(0, -Math.sin(s.phase)) * knee + bend));
+    setX("leftUpperArm", swing * 0.55);
+    setX("rightUpperArm", -swing * 0.55);
+    if (mixer) mixer.update(dt);
+
+    // Something to sit on, and the camera goes down with her so her face
+    // stays where it was (a full-body view already shows all of it).
+    if (s.sit > 0.01 || stool?.visible) {
+      const seat = ensureStool();
+      const top = s.baseY + s.hipY - s.thigh * 0.95 - 0.1;
+      // Under her hips wherever they really are: the hip bone is not over the
+      // model's origin, and she may have been turned in the wardrobe.
+      // Under her thighs, wherever they really are: between the hips and the
+      // knees, which also follows her if she has been turned in the wardrobe.
+      const hips = avatar._bone("hips");
+      const kneeL = avatar._bone("leftLowerLeg");
+      const kneeR = avatar._bone("rightLowerLeg");
+      if (hips && kneeL && kneeR) {
+        hips.getWorldPosition(v);
+        const knees = kneeL.getWorldPosition(new THREE.Vector3()).add(kneeR.getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
+        v.lerp(knees, 0.3);
+      } else {
+        v.set(s.x, 0, s.z);
+      }
+      seat.visible = s.sit > 0.01;
+      seat.scale.y = Math.max(0.05, top);
+      seat.position.set(v.x, top / 2, v.z);
+      // Solid once she is down, so it sorts with her body like any object;
+      // see-through only while it fades in.
+      const solid = s.sit > 0.98;
+      if (seat.material.transparent === solid) {
+        seat.material.transparent = !solid;
+        seat.material.needsUpdate = true;
+      }
+      seat.material.opacity = solid ? 1 : clamp(s.sit * 1.5, 0, 1);
+    }
+    if (avatar._framed !== s.framed) {
+      s.framed = avatar._framed;
+      s.camY = 0;
+    }
+    const want = config.framing === "full" ? 0 : -drop;
+    const d = want - s.camY;
+    if (Math.abs(d) > 1e-5) {
+      avatar.camera.position.y += d;
+      avatar.cameraTarget.y += d;
+      avatar.camera.lookAt(avatar.cameraTarget);
+      s.camY = want;
+    }
+
+    // A pat: her head dips under the hand and wobbles, and hearts go up.
+    if (s.pat > 0) {
+      s.pat = Math.max(0, s.pat - dt);
+      const k = Math.sin(Math.PI * (1 - s.pat / PAT_SECONDS));
+      const head = avatar._bone("head");
+      const neck = avatar._bone("neck");
+      if (head) {
+        head.rotation.x += 0.13 * k * s.fwd;
+        head.rotation.z += Math.sin(avatar.time * 11) * 0.05 * k;
+      }
+      if (neck) neck.rotation.x += 0.06 * k * s.fwd;
+    }
+    s.hearts = s.hearts.filter((heart) => {
+      heart.age += dt;
+      const k = heart.age / 1.2;
+      heart.sprite.position.y += dt * 0.09;
+      heart.sprite.position.x += Math.sin(heart.age * 5 + heart.seed) * dt * 0.05;
+      heart.sprite.material.opacity = clamp(1.4 - k * 1.4, 0, 1);
+      if (k < 1) return true;
+      avatar.scene.remove(heart.sprite);
+      heart.sprite.material.dispose();
+      return false;
+    });
+  }
+
+  // -- touch ----------------------------------------------------------------------
+  function overHead(event) {
+    const head = avatar._bone("head");
+    if (!head) return false;
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, avatar.camera);
+    head.getWorldPosition(sphere.center);
+    sphere.center.y += 0.07; // the skull sits above the head bone, which is at its base
+    return raycaster.ray.intersectsSphere(sphere);
+  }
+
+  function pat() {
+    s.pat = PAT_SECONDS;
+    avatar.setKaiState("happy"); // at once; the feed confirms it a moment later
+    heartMap ??= heartTexture();
+    for (let i = 0; i < 4; i++) {
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: heartMap, transparent: true, depthWrite: false, depthTest: false }),
+      );
+      sprite.scale.setScalar(0.045 + Math.random() * 0.02);
+      // Either side of her head, not above it: the head-and-shoulders view
+      // ends just over her hair, and hearts up there were out of frame.
+      sprite.position.copy(sphere.center);
+      sprite.position.x += (i % 2 ? 1 : -1) * (0.1 + Math.random() * 0.06);
+      sprite.position.y += -0.05 + Math.random() * 0.07;
+      sprite.position.z += 0.12;
+      sprite.renderOrder = 20;
+      avatar.scene.add(sprite);
+      s.hearts.push({ sprite, age: -i * 0.12, seed: Math.random() * 6 });
+    }
+    fetchImpl("/device/touch", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ where: "head" }),
+    }).catch(() => {});
+    window.dispatchEvent(new CustomEvent("kai-pat"));
+  }
+
+  let down = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    down = { x: e.clientX, y: e.clientY, at: performance.now() };
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    const from = down;
+    down = null;
+    if (!from || avatar.orbit?.active) return; // the wardrobe is open: a drag turns her
+    const still = Math.hypot(e.clientX - from.x, e.clientY - from.y) < 8;
+    if (still && performance.now() - from.at < 600 && overHead(e)) pat();
+  });
+  let lastHover = 0;
+  canvas.addEventListener("pointermove", (e) => {
+    const now = performance.now();
+    if (avatar.orbit?.active || now - lastHover < 80) return;
+    lastHover = now;
+    canvas.style.cursor = overHead(e) ? "pointer" : "";
+  });
+
+  // -- what the backend asks for ----------------------------------------------------
+  window.addEventListener("kai-motion", (e) => {
+    const { motion, moved } = e.detail || {};
+    if (s.moved === null) {
+      // The first frame after the page opened: be where she already was.
+      s.moved = moved;
+      if (motion === "sit") s.sit = s.sitTarget = 1;
+      return;
+    }
+    if (moved !== s.moved) {
+      s.moved = moved;
+      act(motion);
+    }
+  });
+
+  async function ask(action) {
+    const res = await fetchImpl("/device/motion", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ motion: action }),
+    }).catch(() => null);
+    // No backend on this origin (the standalone viewer): just do it here.
+    if (!res?.ok) act(action);
+  }
+
+  return {
+    update,
+    act,
+    ask,
+    pat,
+    get yaw() {
+      return s.yaw;
+    },
+    get state() {
+      return { x: s.x, z: s.z, sit: s.sit, walking: s.walk > 0.05, clips: Object.keys(clips) };
+    },
+    // A "Move" row in the wardrobe panel, under the persona cards.
+    mount(hud) {
+      const body = hud?.querySelector(".body");
+      if (!body) return;
+      if (!document.getElementById("kai-body-css")) {
+        const style = document.createElement("style");
+        style.id = "kai-body-css";
+        style.textContent = STYLES;
+        document.head.append(style);
+      }
+      const row = document.createElement("div");
+      row.className = "moves";
+      row.setAttribute("role", "group");
+      for (const action of ACTIONS) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = action[0].toUpperCase() + action.slice(1);
+        b.addEventListener("click", () => ask(action));
+        row.append(b);
+      }
+      const label = document.createElement("label");
+      label.className = "t";
+      label.textContent = "Move";
+      const wrap = document.createElement("div");
+      wrap.append(label, row);
+      const first = body.children[0];
+      if (first) first.after(wrap);
+      else body.append(wrap);
+    },
+  };
+}

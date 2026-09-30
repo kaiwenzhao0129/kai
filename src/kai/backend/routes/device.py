@@ -12,15 +12,22 @@ one costs, live in `kai/backend/device.py`.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import AsyncIterator
+from typing import Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
+from pydantic import BaseModel
 
 from kai.backend.deps import DeviceDep
 from kai.backend.device import HEARTBEAT_SECONDS, Device
 from kai.backend.device_page import render
 from kai.backend.schemas import DeviceStateResponse, DeviceUpdate
+from kai.logging import get_logger
+from kai.memory import Kind
+
+log = get_logger(__name__)
 
 router = APIRouter(prefix="/device", tags=["device"])
 
@@ -96,6 +103,57 @@ def post_device(update: DeviceUpdate, device: DeviceDep) -> DeviceStateResponse:
         pitch=update.pitch,
     )
     return DeviceStateResponse(**state.as_dict())
+
+
+class Touch(BaseModel):
+    where: Literal["head"] = "head"
+
+
+class Motion(BaseModel):
+    motion: Literal["stand", "walk", "sit", "closer", "back"]
+
+
+PAT_MEMORY_EVERY = 60.0
+"""Seconds between writes of the pat memory. The memory is one line that is
+bumped, not one per pat, and writing it embeds it - not worth doing per click."""
+
+
+@router.post("/touch", summary="She was touched - a pat on the head")
+def touch(body: Touch, request: Request, device: DeviceDep) -> dict:
+    """The page's raycast hit her head (Phase 6). No words are involved: she
+    feels happy, her face shows it, her next turn knows it happened, and it is
+    remembered as one line that each pat refreshes."""
+    state = request.app.state
+    config = state.config
+    who = config.backend.pinned[0] if config.backend.pinned else "Someone"
+    touches = state.touches
+    if not touches.touch(body.where, who):
+        return {"felt": False, "emotion": device.state.emotion}
+    mood = getattr(state, "mood", None)
+    if mood is not None:
+        mood.felt("happy")
+    device.update(emotion="happy")
+    now = time.time()
+    if now - getattr(state, "pat_written", 0.0) >= PAT_MEMORY_EVERY:
+        state.pat_written = now
+        try:
+            state.memory.store(
+                f"{who} pats my {body.where} sometimes, without saying anything. "
+                "I like it.",
+                kind=Kind.FACT,
+                source="touch",
+            )
+        except Exception:
+            # Never worth failing a pat for: the feeling already happened.
+            log.warning("could not remember the pat", exc_info=True)
+    return {"felt": True, "emotion": "happy"}
+
+
+@router.put("/motion", response_model=DeviceStateResponse, summary="Move her")
+def move(body: Motion, device: DeviceDep) -> DeviceStateResponse:
+    """Ask her body to do something: the wardrobe panel's Move buttons. The
+    same thing a movement marker in one of her replies does."""
+    return DeviceStateResponse(**device.update(motion=body.motion).as_dict())
 
 
 @router.get(

@@ -362,6 +362,8 @@ class Grounding:
     """`kai.diary.Diary`, for her most recent entry."""
     now: Callable[[], datetime] | None = None
     """For tests. The server's local time otherwise."""
+    touches: Any = None
+    """`kai.backend.device.Touches`: whether she was patted a moment ago."""
 
     def clock(self) -> str:
         local = (self.now() if self.now else datetime.now(UTC)).astimezone()
@@ -458,6 +460,12 @@ class ContextBuilder:
         # carries a clock (the system prompt has the date only, on purpose).
         if grounding is not None:
             blocks.append(grounding.clock())
+            if grounding.touches is not None:
+                patted = _best_effort(
+                    "touch", grounding.touches.as_context, degraded, ""
+                )
+                if patted:
+                    blocks.append(patted)
 
         # First in the block, and short. It colours how the rest is read, and a
         # feeling stated after a page of retrieved facts reads as an

@@ -1065,13 +1065,19 @@ say.focus();
 _THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
 _ADDONS_URL = "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
 _VRM_URL = "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.4.0/lib/three-vrm.module.js"
+# Only fetched if the owner has put a `.vrma` clip in ~/kai/avatar/clips.
+_VRMA_URL = (
+    "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.4.0"
+    "/lib/three-vrm-animation.module.js"
+)
 _IMPORTMAP: Final[str] = f"""
 <script type="importmap">
 {{
   "imports": {{
     "three": "{_THREE_URL}",
     "three/addons/": "{_ADDONS_URL}",
-    "@pixiv/three-vrm": "{_VRM_URL}"
+    "@pixiv/three-vrm": "{_VRM_URL}",
+    "@pixiv/three-vrm-animation": "{_VRMA_URL}"
   }}
 }}
 </script>

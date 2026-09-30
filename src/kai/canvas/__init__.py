@@ -60,8 +60,19 @@ log = get_logger(__name__)
 
 KINDS: Final[tuple[str, ...]] = ("note", "timer", "shape")
 SLOTS: Final[tuple[str, ...]] = ("left", "right", "top")
-SCENES: Final[tuple[str, ...]] = ("plain", "room", "night")
-"""`plain` is the page as it always was: the avatar over a gradient."""
+SCENES: Final[tuple[str, ...]] = (
+    "plain",
+    "room",
+    "night",
+    "sunset",
+    "sakura",
+    "seaside",
+    "library",
+    "auto",
+)
+"""`plain` is the page as it always was: the avatar over a gradient. `auto` is
+whichever of the others fits the hour where the page is open (Phase 6) - the
+page decides, because the page knows what time it is for the person looking."""
 
 SHAPES: Final[tuple[str, ...]] = (
     "cube",

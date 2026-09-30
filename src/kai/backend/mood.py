@@ -40,7 +40,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from kai.backend.device import EMOTIONS
+from kai.backend.device import EMOTIONS, MOTIONS
 
 MARKERS: Final[tuple[str, ...]] = tuple(f"<{name}>" for name in sorted(EMOTIONS))
 """Taken from the device's vocabulary rather than restated.
@@ -74,11 +74,15 @@ every turn (`Brain.build_messages`).
 """
 
 _NAMES = "|".join(sorted(EMOTIONS))
+_NAMES_NOT_HAPPY = "|".join(sorted(EMOTIONS - {"happy"}))
 _LEADING = re.compile(
     r"^[\s\"'\u201c]*(?:"  # an opening quote may come first
     rf"<\s*({_NAMES})\s*>"  # <relaxed>, the asked-for shape
     rf"|[\[(*]+\s*({_NAMES})\s*[\])*]+:?"  # [relaxed], (relaxed), **relaxed**
-    rf"|({_NAMES})(?=[ \t]*:|[ \t]{{2,}}|[ \t]*\n)[ \t]*:?"  # bare word
+    rf"|({_NAMES})(?=[ \t]*:|[ \t]{{2,}}|[ \t]*\n|\.\s)[ \t]*[:.]?"  # bare word
+    # "Relaxed You know what is wild?" - the word, one space, a capital. Not
+    # for happy: "Happy Birthday" is an answer.
+    rf"|({_NAMES_NOT_HAPPY})(?=[ \t](?-i:[A-Z]))"
     r")\s*",
     re.I,
 )
@@ -108,7 +112,135 @@ def split(text: str) -> tuple[str | None, str]:
     return _mood(match), text[match.end() :]
 
 
+MOTION_PREAMBLE: Final[str] = (
+    "Your avatar has a body on Kaiwen's screen that really moves. When Kaiwen "
+    "asks you to move, or you would naturally move, add one movement marker "
+    "right after the mood marker: <sit> to sit down, <stand> to get up, <walk> "
+    "to stroll to another spot, <closer> to come nearer, <back> to step away. "
+    "Asked to sit, use <sit>. Most replies have none. Never mention the marker, "
+    "and do not say you cannot move."
+)
+"""Appended after `PREAMBLE` when the host turns movement on. Separate, so a
+host without a body to move does not pay the tokens or invite the markers."""
+
+_MOTION_NAMES = "|".join(MOTIONS)
+_LONGEST_MOTION: Final[int] = max(len(name) for name in MOTIONS) + 2
+_MOTION = re.compile(
+    r"^\s*(?:"
+    rf"<\s*({_MOTION_NAMES})\s*>"  # <sit>, the asked-for shape
+    # And the model's own spellings, which change from one run to the next:
+    # "Sit. Alright", "sit:" and a bare "closer" with two spaces or a line
+    # break after it (all seen 2026-09-30).
+    rf"|({_MOTION_NAMES})(?=[ \t]*:|[ \t]{{2,}}|[ \t]*\n|\.\s)[ \t]*[:.]?"
+    r")\s*",
+    re.I,
+)
+
+
+def _motion(match: re.Match[str]) -> str:
+    return (match.group(1) or match.group(2)).lower()
+
+
+def _take_motions(text: str) -> tuple[str | None, str]:
+    """Every movement marker at the start of `text`, and what follows. The last
+    one wins: "stand, walk" is a walk."""
+    motion: str | None = None
+    match = _MOTION.match(text)
+    while match is not None:
+        motion, text = _motion(match), text[match.end() :]
+        match = _MOTION.match(text)
+    return motion, text
+
+
+def _could_be_motion(candidate: str) -> bool:
+    """Whether what has arrived so far may still turn into a movement marker."""
+    lowered = candidate.lower()
+    if len(lowered) > _LONGEST_MOTION + 2:
+        return False
+    if any(f"<{name}>".startswith(lowered) for name in MOTIONS):
+        return True
+    for name in MOTIONS:
+        if name.startswith(lowered):
+            return True
+        # The whole word is here; one space, a colon or a full stop may yet
+        # become two spaces, a line break, or a stop with a space after it.
+        if lowered.startswith(name) and lowered[len(name) :] in (" ", ".", ":", "\t"):
+            return True
+    return False
+
+
+def split_all(text: str) -> tuple[str | None, str | None, str]:
+    """A leading mood marker and leading movement markers, in either order."""
+    before, text = _take_motions(text)
+    mood, text = split(text)
+    after, text = _take_motions(text)
+    return mood, after or before, text
+
+
+class _MotionStage:
+    """Removes the leading movement markers from a stream, if there are any."""
+
+    __slots__ = ("_buffer", "_decided", "motion")
+
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._decided = False
+        self.motion: str | None = None
+
+    def feed(self, fragment: str) -> str:
+        if self._decided or not fragment:
+            return fragment
+        found, rest = _take_motions(self._buffer + fragment)
+        if found is not None:
+            self.motion = found
+        self._buffer = rest
+        if not rest.strip() or _could_be_motion(rest.lstrip()):
+            return ""  # nothing of the answer yet, or another marker on its way
+        return self._release()
+
+    def flush(self) -> str:
+        found, self._buffer = _take_motions(self._buffer)
+        if found is not None:
+            self.motion = found
+        return self._release()
+
+    def _release(self) -> str:
+        self._decided = True
+        text, self._buffer = self._buffer, ""
+        return text
+
+
 class Stripper:
+    """Removes the leading markers from a stream of fragments: the mood, and a
+    movement marker before or after it. `mood` and `motion` say what was found."""
+
+    __slots__ = ("_after", "_before", "_mood")
+
+    def __init__(self) -> None:
+        self._before = _MotionStage()
+        self._mood = _MoodStage()
+        self._after = _MotionStage()
+
+    @property
+    def mood(self) -> str | None:
+        return self._mood.mood
+
+    @property
+    def motion(self) -> str | None:
+        return self._before.motion or self._after.motion
+
+    def feed(self, fragment: str) -> str:
+        """Take a fragment, return what should be sent on. May return ``""``."""
+        return self._after.feed(self._mood.feed(self._before.feed(fragment)))
+
+    def flush(self) -> str:
+        """Whatever is still held back, at the end of the stream."""
+        out = self._after.feed(self._mood.feed(self._before.flush()))
+        out += self._after.feed(self._mood.flush())
+        return out + self._after.flush()
+
+
+class _MoodStage:
     """Removes a leading mood marker from a stream of fragments.
 
     A marker is short and arrives first, so this holds fragments back only
@@ -185,6 +317,6 @@ class Stripper:
         # The whole word is here; what follows decides. One space after a bare
         # word could still grow into two, a colon or a line break.
         tail = opened[len(word) :]
-        return tail in ("", " ", "\t") or (
+        return tail in ("", " ", "\t", ".") or (
             candidate[0] in "<[(*" and set(tail) <= set(">])*: \t")
         )

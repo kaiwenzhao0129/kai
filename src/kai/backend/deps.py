@@ -64,6 +64,7 @@ def get_grounding(request: Request) -> Grounding:
         location=config.backend.location,
         pinned=config.backend.pinned,
         diary=getattr(request.app.state, "diary", None),
+        touches=getattr(request.app.state, "touches", None),
     )
 
 
