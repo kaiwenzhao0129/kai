@@ -300,6 +300,10 @@ _BODY: Final[str] = """
         <input type="checkbox" id="tools" disabled>
         <span id="tools-note">Let Kai use tools</span>
       </label>
+      <label class="lets" id="adult-row" hidden>
+        <input type="checkbox" id="adult">
+        <span>Uncensored</span>
+      </label>
       <label class="lets" id="speak-row" hidden>
         <input type="checkbox" id="speak" checked>
         <span>Kai speaks aloud</span>
@@ -372,6 +376,9 @@ async function refreshStatus() {
     // never promises speech that would come back 501.
     voiceReady = !!status.voice_available;
     document.getElementById("speak-row").hidden = !voiceReady;
+    // The owner's uncensored mode: offered only where the host names a model
+    // for it. The first reply after switching waits while the model loads.
+    document.getElementById("adult-row").hidden = !status.adult_available;
   } catch (err) {
     tile("t-model", "unreachable", "bad");
   }
@@ -721,6 +728,12 @@ mic.addEventListener("click", () => {
 // shares instead of one stuck vowel. It cannot drift out of sync - it *is* the
 // sound - and a pause in the speech is a closed mouth.
 const speakBox = document.getElementById("speak");
+const adultBox = document.getElementById("adult");
+try { adultBox.checked = localStorage.getItem("kai-adult") === "on"; } catch (_) {}
+adultBox.addEventListener("change", () => {
+  const on = adultBox.checked ? "on" : "off";
+  try { localStorage.setItem("kai-adult", on); } catch (_) {}
+});
 try { speakBox.checked = localStorage.getItem("kai-speak") !== "off"; } catch (_) {}
 function speaking() { return voiceReady && speakBox.checked; }
 
@@ -997,6 +1010,8 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
         // tools, `read_own_condition` included. Unticked by default: tool
         // schemas cost tokens on every turn of the loop.
         use_tools: document.getElementById("tools").checked,
+        adult: !document.getElementById("adult-row").hidden
+          && document.getElementById("adult").checked,
       }),
     });
     if (!response.ok) throw new Error("HTTP " + response.status);

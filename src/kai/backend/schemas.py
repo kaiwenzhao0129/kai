@@ -42,6 +42,10 @@ class ChatRequest(BaseModel):
     """Whether to put relevant long-term memories in front of the model."""
 
     use_tools: bool = False
+    adult: bool = False
+    """The owner's uncensored mode, for this turn (`POST /chat/stream` only).
+    Ignored unless the host sets `KAI_BRAIN_ADULT_MODEL`; the hard limits are
+    checked before the uncensored model sees the message."""
     """Let the model request read-only tools before answering. Opt-in, and
     ignored entirely when the tool system is disabled."""
 
@@ -201,6 +205,9 @@ class StatusResponse(BaseModel):
     speech_available: bool
     voice_backend: str = "unavailable"
     voice_available: bool = False
+    adult_available: bool = False
+    """Whether this host offers the uncensored mode. The home page shows its
+    switch only when it does."""
     voice_health: VoiceHealth | None = None
     """None for a synthesizer this schema has no name for."""
     """Whether Kai can speak. The home page reads this to decide whether to

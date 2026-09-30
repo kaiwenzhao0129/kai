@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Request
 
+from kai.backend.adult import Mode
 from kai.backend.context import Grounding
 from kai.backend.device import Device
 from kai.backend.interface import Interface
@@ -135,6 +136,10 @@ def get_interface(request: Request) -> Interface:
     return request.app.state.interface
 
 
+def get_adult(request: Request) -> Mode | None:
+    return getattr(request.app.state, "adult", None)
+
+
 def get_selector(request: Request) -> Selector:
     return request.app.state.selector
 
@@ -202,4 +207,5 @@ VoiceDep = Annotated[Voice, Depends(get_voice)]
 PersonaServiceDep = Annotated[PersonaService, Depends(get_persona_service)]
 CanvasDep = Annotated[Canvas, Depends(get_canvas)]
 SelectorDep = Annotated[Selector, Depends(get_selector)]
+AdultDep = Annotated[Mode | None, Depends(get_adult)]
 InterfaceDep = Annotated[Interface, Depends(get_interface)]
