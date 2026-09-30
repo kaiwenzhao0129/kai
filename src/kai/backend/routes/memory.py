@@ -8,7 +8,7 @@ because neither module is allowed to import the other.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 
 from kai.backend.deps import InterfaceDep, KnowledgeDep, MemoryDep
 from kai.backend.schemas import (
@@ -21,8 +21,11 @@ from kai.backend.schemas import (
     SummariseRequest,
     TurnResponse,
 )
+from kai.logging import get_logger
 from kai.memory import Kind, Record
 from kai.router import TaskKind
+
+log = get_logger(__name__)
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -168,13 +171,43 @@ def list_conversations(memory: MemoryDep, limit: int = 20):
     ]
 
 
+def _distil_closed(app) -> None:
+    from kai.backend.nightly import chat_model_displaced, distil_settled
+
+    config = app.state.config
+    try:
+        if chat_model_displaced(config):
+            return
+        distil_settled(
+            config.memory,
+            memory=app.state.memory,
+            brain=app.state.brain,
+            interface=getattr(app.state, "interface", None),
+            knowledge=getattr(app.state, "knowledge", None),
+            limit=3,
+            idle_seconds=0,
+        )
+    except Exception:
+        log.exception("could not distil the conversations that just closed")
+
+
 @router.post(
     "/conversations",
     response_model=ConversationResponse,
     summary="Start a conversation",
 )
-def start_conversation(memory: MemoryDep, title: str | None = None):
+def start_conversation(
+    memory: MemoryDep,
+    request: Request,
+    background: BackgroundTasks,
+    title: str | None = None,
+):
     conversation = memory.start_conversation(title)
+    if request.app.state.config.memory.distil_on_close:
+        # Nothing ever says a conversation is over - but starting the next one
+        # comes close. Distil what came before now, after this response has
+        # gone, so Kai already remembers it when the first message arrives.
+        background.add_task(_distil_closed, request.app)
     return ConversationResponse(
         id=conversation.id,
         title=conversation.title,

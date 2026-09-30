@@ -236,8 +236,13 @@ def distil_settled(
     interface: Interface | None = None,
     knowledge: Any | None = None,
     limit: int = 20,
+    idle_seconds: float | None = None,
 ) -> int:
     """Keep what was worth keeping out of every finished conversation.
+
+    `idle_seconds` overrides how long a conversation must have been quiet - zero
+    when a new conversation has just been started, which is the one moment the
+    earlier ones are known to be over.
 
     Returns how many conversations were distilled. Each one gets two writes:
     the memories the model proposed, and then a summary - in that order,
@@ -267,12 +272,34 @@ def distil_settled(
             interface=interface,
             knowledge=knowledge,
             limit=limit,
+            idle_seconds=idle_seconds,
         )
     finally:
         _DISTILLING.release()
 
 
 _DISTILLING = threading.Lock()
+
+
+def chat_model_displaced(config: Any) -> bool:
+    """Whether the uncensored model is in memory in place of the everyday one.
+
+    Distilling runs on the everyday model. While the owner is in an uncensored
+    conversation that model is not loaded, and a pass every half minute would
+    swap the two back and forth - ten seconds each way, in the middle of the
+    conversation. So the pass waits; the night, or the next quiet minute after
+    the everyday model is back, takes it."""
+    adult = getattr(config.brain, "adult_model", "")
+    if not adult or config.brain.provider != "ollama":
+        return False
+    from kai.nodes import Runtime
+    from kai.nodes.probes import loaded_models
+
+    held = loaded_models(Runtime.OLLAMA, config.brain.base_url, timeout=1.0)
+    if held is None:
+        return False
+    names = {entry["name"] for entry in held}
+    return adult in names and config.brain.model not in names
 
 
 def _distil_settled(
@@ -284,9 +311,16 @@ def _distil_settled(
     interface: Interface | None,
     knowledge: Any | None,
     limit: int,
+    idle_seconds: float | None = None,
 ) -> int:
     now = now or datetime.now().astimezone()
-    cutoff = now - timedelta(minutes=config.distil_idle_minutes)
+    if idle_seconds is None:
+        idle_seconds = (
+            config.distil_idle_seconds
+            if config.distil_idle_seconds is not None
+            else config.distil_idle_minutes * 60
+        )
+    cutoff = now - timedelta(seconds=idle_seconds)
     settled = memory.settled(cutoff, limit=limit)
     if not settled:
         return 0

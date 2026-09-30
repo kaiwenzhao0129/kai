@@ -437,7 +437,12 @@ def create_app(
         # Kai's current feeling. Brain state that the device renders, and
         # deliberately not persisted: a restart is a fresh start, and a mood
         # that survived one would be stranger than one that did not.
-        app.state.mood = Mood()
+        # Written to the data directory since Phase 6: the owner asked for a
+        # mood that fades on its own clock across sessions and restarts.
+        app.state.mood = Mood(path=resolved_config.data_dir / "mood.json")
+        if app.state.mood.current is not None:
+            # The face she had when the service stopped, if it has not faded.
+            app.state.device.update(emotion=app.state.mood.current)
         # Lines Kai started (`speak_up`), newest served at GET /device/said.
         app.state.said = Said()
         # Her voice by mood, from clips someone recorded (kai/speech/moods.py).

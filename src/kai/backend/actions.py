@@ -112,17 +112,19 @@ def consolidate_memory(arguments: Mapping[str, Any], context: Context) -> str:
     """
     from datetime import UTC, datetime
 
-    from kai.backend.nightly import distil_settled
+    from kai.backend.nightly import chat_model_displaced, distil_settled
 
     memory = context.need("memory")
     brain = context.need("brain")
+    if chat_model_displaced(context.need("config")):
+        return "not now: the uncensored model is loaded in place of the usual one"
     config = context.need("config").memory
     quiet = float(arguments.get("quiet_minutes", config.consolidate_quiet_minutes))
     last = memory.last_activity()
     if last is not None:
         idle = (datetime.now(UTC) - last).total_seconds() / 60
         if idle < quiet:
-            return f"not now: the last turn was {idle:.0f} min ago (quiet is {quiet:g})"
+            return f"not now: the last turn was {idle:.1f} min ago (quiet is {quiet:g})"
     done = distil_settled(
         config,
         memory=memory,

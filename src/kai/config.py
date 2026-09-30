@@ -247,6 +247,17 @@ MIN_TOKEN_LENGTH: Final[int] = 16
 """Short enough to type, long enough that guessing is not a strategy."""
 
 
+def _minutes(name: str, raw: str) -> float:
+    """A non-negative length of time, fractions allowed: `0.5` is half a minute."""
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a number, got {raw!r}") from exc
+    if value < 0:
+        raise ConfigError(f"{name} must not be negative, got {raw!r}")
+    return value
+
+
 def parse_env_file(path: Path | None = None) -> dict[str, str]:
     """Parse a minimal `KEY=value` file. Missing file yields an empty mapping.
 
@@ -504,6 +515,16 @@ class MemoryConfig:
     distil_max: int
     """Ceiling on memories kept per conversation, applied after sorting by the
     importance the model claimed. The point of memory is that it is small."""
+
+    distil_idle_seconds: float | None = None
+    """The same threshold in seconds, when set - `KAI_MEMORY_DISTIL_IDLE_SECONDS`.
+    Phase 6 wants Kai up to date within the minute, and a whole number of
+    minutes cannot say thirty seconds."""
+
+    distil_on_close: bool = False
+    """Whether starting a new conversation distils the ones before it at once -
+    the nearest thing there is to a conversation being closed. Off by default:
+    it spends the GPU the moment a page is opened."""
 
     consolidate_every_minutes: float = 15.0
     """How often the scheduler looks for finished conversations to distil, as
@@ -1150,19 +1171,24 @@ def load_config(
             ),
             minimum=1,
         ),
-        consolidate_every_minutes=float(
-            _int(
-                "KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES",
-                get("KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES", "15"),
-                minimum=0,
-            )
+        consolidate_every_minutes=_minutes(
+            "KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES",
+            get("KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES", "15"),
         ),
-        consolidate_quiet_minutes=float(
-            _int(
-                "KAI_MEMORY_CONSOLIDATE_QUIET_MINUTES",
-                get("KAI_MEMORY_CONSOLIDATE_QUIET_MINUTES", "10"),
-                minimum=0,
+        consolidate_quiet_minutes=_minutes(
+            "KAI_MEMORY_CONSOLIDATE_QUIET_MINUTES",
+            get("KAI_MEMORY_CONSOLIDATE_QUIET_MINUTES", "10"),
+        ),
+        distil_idle_seconds=(
+            _minutes(
+                "KAI_MEMORY_DISTIL_IDLE_SECONDS",
+                get("KAI_MEMORY_DISTIL_IDLE_SECONDS", ""),
             )
+            if get("KAI_MEMORY_DISTIL_IDLE_SECONDS", "").strip()
+            else None
+        ),
+        distil_on_close=_bool(
+            "KAI_MEMORY_DISTIL_ON_CLOSE", get("KAI_MEMORY_DISTIL_ON_CLOSE", "false")
         ),
         distil_max=_int(
             "KAI_MEMORY_DISTIL_MAX",

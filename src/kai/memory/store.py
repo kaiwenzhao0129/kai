@@ -558,6 +558,35 @@ class Store:
             )
         ]
 
+    def summary_of(self, source: str) -> Record | None:
+        """The summary already written for a conversation, if there is one."""
+        rows = self._query(
+            "SELECT * FROM memories WHERE kind = ? AND source = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (Kind.SUMMARY.value, source),
+        )
+        return _record(rows[0]) if rows else None
+
+    def rewrite_memory(self, memory_id: int, content: str) -> None:
+        """Replace a memory's text and mark it as just written.
+
+        For a conversation summarised again after it carried on: one summary
+        per conversation, the latest. If the new text is word for word another
+        memory's, only the timestamp moves - the unique index on
+        `(kind, content)` would refuse the rest, and the point here is the
+        date, which is what says the conversation is up to date."""
+        with self._write() as connection:
+            try:
+                connection.execute(
+                    "UPDATE memories SET content = ?, updated_at = ? WHERE id = ?",
+                    (content, _now(), memory_id),
+                )
+            except sqlite3.IntegrityError:
+                connection.execute(
+                    "UPDATE memories SET updated_at = ? WHERE id = ?",
+                    (_now(), memory_id),
+                )
+
     def touch_memory(self, memory_id: int, importance: int) -> None:
         """Bump a memory that was just remembered again, differently worded.
 
@@ -969,6 +998,11 @@ class Store:
         stayed owed forever and was re-read on every pass. With
         `ORDER BY c.id LIMIT 3` in the daytime consolidation, three self-check
         probes ("Say the single word: ready.") would have taken every run.
+
+        **A summary older than the last turn does not count** (Phase 6). With
+        conversations distilled seconds after they go quiet, one that carries
+        on afterwards has to be read again - before this, whatever was said
+        after the first summary was never remembered at all.
         """
         return [
             Conversation(
@@ -985,11 +1019,19 @@ class Store:
                 WHERE NOT EXISTS (
                     SELECT 1 FROM memories m
                     WHERE m.kind = ? AND m.source = 'conversation:' || c.id
+                      AND m.updated_at >= (
+                        SELECT MAX(t2.created_at) FROM turns t2
+                        WHERE t2.conversation_id = c.id
+                      )
                 )
                 AND NOT EXISTS (
                     SELECT 1 FROM memory_evidence e
                     JOIN memories m ON m.id = e.memory_id
                     WHERE m.kind = ? AND e.source = 'conversation:' || c.id
+                      AND e.first_at >= (
+                        SELECT MAX(t2.created_at) FROM turns t2
+                        WHERE t2.conversation_id = c.id
+                      )
                 )
                 -- Something distilled from it was forgotten: leave it be.
                 AND NOT EXISTS (

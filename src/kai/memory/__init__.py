@@ -874,12 +874,19 @@ class Memory:
         if not summary:
             raise ValueError("summariser returned nothing")
 
+        source = f"conversation:{conversation_id}"
+        earlier = self._store.summary_of(source)
+        if earlier is not None:
+            # Summarised before and carried on since: one summary per
+            # conversation, the latest, rather than a stack of them.
+            self._store.rewrite_memory(earlier.id, summary)
+            return self.get(earlier.id)
         return self.store(
             summary,
             kind=Kind.SUMMARY,
             subject=subject,
             importance=2,
-            source=f"conversation:{conversation_id}",
+            source=source,
         )
 
     def settled(self, before: datetime, *, limit: int = 20) -> list[Conversation]:
