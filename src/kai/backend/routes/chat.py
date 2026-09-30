@@ -692,6 +692,27 @@ async def chat_image(
     )
 
 
+NO_TOOLS = (
+    "You have no tools in this reply: you cannot open, check or see a calendar, "
+    "a website (not even Kaiwen's own), a music library, a file or anything else "
+    "outside this conversation. If asked to, say plainly that you can't check it "
+    "right now - the 'Let Kai use tools' box turns that on. Never describe what "
+    "you would have found."
+)
+"""In every streamed turn without tools. With the box unticked she answered
+"what's on my calendar tomorrow?" with a day of meetings that did not exist,
+and "how many songs are in Navidrome?" with a count (2026-09-30)."""
+
+WITH_TOOLS = (
+    "Only say you checked something if a tool result in this reply shows it. "
+    "If no tool can answer, say so - never make up what a tool would return."
+)
+
+
+def _with_line(context: str | None, line: str) -> str:
+    return f"{context}\n\n{line}" if context else line
+
+
 def _sse(event: str, data: dict) -> str:
     """One Server-Sent Events frame."""
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
@@ -814,10 +835,13 @@ def _stream_events(
             system=system,
             history=assembled.history,
             model=pinned,
-            context=(
+            # Last in the block, nearest the message: placed before the
+            # uncensored note it lost, and she reviewed a site she could not see.
+            context=_with_line(
                 adult_mode.with_note(assembled.context, assembled.history)
                 if pinned
-                else assembled.context
+                else assembled.context,
+                WITH_TOOLS if request.use_tools else NO_TOOLS,
             ),
             # The line that made the two features exclusive. It was absent, so
             # a streamed turn silently answered as though tools had never been

@@ -317,6 +317,9 @@ def build_context(app_state: Any) -> Context:
             "device",
             "mood",
             "said",
+            # For `consolidate_memory` while the uncensored model is loaded:
+            # it distils with that model rather than waiting (nightly.py).
+            "brains",
         )
     }
     if parts["brain"] and parts["tools"] and parts["planner"] and parts["runs"]:

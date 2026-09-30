@@ -214,12 +214,13 @@ class Stripper:
     """Removes the leading markers from a stream of fragments: the mood, and a
     movement marker before or after it. `mood` and `motion` say what was found."""
 
-    __slots__ = ("_after", "_before", "_mood")
+    __slots__ = ("_after", "_before", "_mood", "_started")
 
     def __init__(self) -> None:
         self._before = _MotionStage()
         self._mood = _MoodStage()
         self._after = _MotionStage()
+        self._started = False
 
     @property
     def mood(self) -> str | None:
@@ -231,13 +232,24 @@ class Stripper:
 
     def feed(self, fragment: str) -> str:
         """Take a fragment, return what should be sent on. May return ``""``."""
-        return self._after.feed(self._mood.feed(self._before.feed(fragment)))
+        return self._start(
+            self._after.feed(self._mood.feed(self._before.feed(fragment)))
+        )
 
     def flush(self) -> str:
         """Whatever is still held back, at the end of the stream."""
         out = self._after.feed(self._mood.feed(self._before.flush()))
         out += self._after.feed(self._mood.flush())
-        return out + self._after.flush()
+        return self._start(out + self._after.flush())
+
+    def _start(self, text: str) -> str:
+        # What was left after the markers often began with their spaces and a
+        # line break, and the page showed an empty first line (2026-09-30).
+        if self._started:
+            return text
+        text = text.lstrip()
+        self._started = bool(text)
+        return text
 
 
 class _MoodStage:

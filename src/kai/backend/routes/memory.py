@@ -172,17 +172,21 @@ def list_conversations(memory: MemoryDep, limit: int = 20):
 
 
 def _distil_closed(app) -> None:
-    from kai.backend.nightly import chat_model_displaced, distil_settled
+    from kai.backend.nightly import distil_settled, distilling_brain
 
     config = app.state.config
     try:
-        if chat_model_displaced(config):
-            return
+        brain, interface = distilling_brain(
+            config,
+            app.state.brain,
+            getattr(app.state, "interface", None),
+            getattr(app.state, "brains", None),
+        )
         distil_settled(
             config.memory,
             memory=app.state.memory,
-            brain=app.state.brain,
-            interface=getattr(app.state, "interface", None),
+            brain=brain,
+            interface=interface,
             knowledge=getattr(app.state, "knowledge", None),
             limit=3,
             idle_seconds=0,
