@@ -47,11 +47,17 @@ KAI_GCAL_CALENDAR_ID=your-calendar-id@group.calendar.google.com
 
 Your own private calendar, and any writing, needs **OAuth**:
 
-1. In Google Cloud Console: create a project, enable the Google Calendar API,
-   and create an OAuth client of type "Desktop app".
-2. Get a refresh token for the scope `https://www.googleapis.com/auth/calendar`
-   (the OAuth 2.0 Playground with "Use your own OAuth credentials" works).
-3. Put all three in `~/kai/app/.env`:
+1. In Google Cloud Console: create a project and enable the Google Calendar API.
+2. Google Auth Platform: fill in Branding, set Audience to External, and press
+   **Publish app**. Left in "Testing", the refresh token expires after 7 days.
+3. Clients: create an OAuth client of type **Web application** with the
+   authorised redirect URI `https://developers.google.com/oauthplayground`
+   (the Playground refuses a "Desktop app" client).
+4. In the OAuth 2.0 Playground, tick "Use your own OAuth credentials", authorise
+   the scope `https://www.googleapis.com/auth/calendar` (Google warns the app is
+   unverified - it is your own; Advanced, then continue), and exchange the code
+   for tokens.
+5. Put all three in `~/kai/app/.env`:
 
 ```
 KAI_GCAL_CLIENT_ID=...
