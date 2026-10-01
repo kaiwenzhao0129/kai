@@ -269,6 +269,33 @@ def _calendar(get: Callable[[str, str], str]) -> CalendarConfig | None:
     return found if found.can_read else None
 
 
+def _gmail(get: Callable[[str, str], str]) -> GmailConfig | None:
+    accounts = []
+    for part in (p.strip() for p in get("KAI_GMAIL_ACCOUNTS", "").split(",")):
+        if not part:
+            continue
+        name, _, token = part.partition("=")
+        name, token = name.strip(), token.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", name) or not token:
+            # Nothing from the entry is echoed: without its "=" the whole
+            # entry is the token, and this message can end up in a log.
+            raise ConfigError(
+                "KAI_GMAIL_ACCOUNTS entries look like name=refresh_token, "
+                "with a short name of letters, digits, - or _"
+            )
+        accounts.append((name, token))
+    client_id = get("KAI_GCAL_CLIENT_ID", "").strip()
+    client_secret = get("KAI_GCAL_CLIENT_SECRET", "").strip()
+    if not accounts:
+        return None
+    if not (client_id and client_secret):
+        raise ConfigError(
+            "KAI_GMAIL_ACCOUNTS needs the OAuth client too: "
+            "KAI_GCAL_CLIENT_ID and KAI_GCAL_CLIENT_SECRET"
+        )
+    return GmailConfig(client_id, client_secret, tuple(accounts))
+
+
 def _cloudflare(get: Callable[[str, str], str]) -> CloudflareConfig | None:
     token = get("KAI_CLOUDFLARE_TOKEN", "").strip()
     zone_id = get("KAI_CLOUDFLARE_ZONE_ID", "").strip()
@@ -861,6 +888,19 @@ class CalendarConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class GmailConfig:
+    """The owner's Gmail accounts, read-only. See `tools/builtin/gmail.py`.
+
+    The OAuth client is the calendar's (`KAI_GCAL_CLIENT_ID`/`_SECRET`); each
+    account brings its own refresh token, granted `gmail.readonly`."""
+
+    client_id: str
+    client_secret: str
+    accounts: tuple[tuple[str, str], ...]
+    """(name, refresh token) - `KAI_GMAIL_ACCOUNTS="personal=1//...,school=..."`."""
+
+
+@dataclass(frozen=True, slots=True)
 class CloudflareConfig:
     """One Cloudflare zone the DNS tools may read, and - allow-listed and
     confirmed - write. See `tools/builtin/domains.py`."""
@@ -924,6 +964,9 @@ class ToolsConfig:
 
     cloudflare: CloudflareConfig | None = None
     """The zone the DNS tools work in, or None for no DNS tools."""
+
+    gmail: GmailConfig | None = None
+    """The owner's Gmail accounts, read-only, or None for no Gmail tools."""
 
     dangerous: frozenset[str] = frozenset()
     """Names of DANGEROUS tools the owner has allowed to run at all -
@@ -1420,6 +1463,7 @@ def load_config(
             if name.strip()
         ),
         cloudflare=_cloudflare(get),
+        gmail=_gmail(get),
         dangerous=frozenset(
             name.strip()
             for name in get("KAI_TOOLS_DANGEROUS", "").split(",")

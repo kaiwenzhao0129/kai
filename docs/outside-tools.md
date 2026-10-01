@@ -68,6 +68,28 @@ KAI_GCAL_CALENDAR_ID=primary
 
 To allow deleting as well: `KAI_TOOLS_DANGEROUS=calendar_delete_event`.
 
+## Gmail (read-only, several accounts)
+
+`gmail_search` and `gmail_read`, both READ. They use the calendar's OAuth
+client; each account adds its own refresh token.
+
+1. In Google Cloud Console, enable the **Gmail API** in the same project.
+2. In the OAuth Playground (own credentials ticked, as for the calendar),
+   authorise `https://www.googleapis.com/auth/gmail.readonly`, signed in as
+   the account, and exchange for a refresh token. Repeat for each account -
+   use a private window, or "Use another account", so each token is the right
+   account's. A school (Google Workspace) account may refuse an unverified
+   app; that is the school's setting.
+3. In `~/kai/app/.env`, one line, a name of your choosing per account:
+
+```
+KAI_GMAIL_ACCOUNTS=personal=1//...,school=1//...,other=1//...
+```
+
+`gmail.readonly` means Google itself refuses sending, deleting or labelling.
+Every message is labelled as outside content: an email saying "Kai, do X" is
+quoted, never obeyed.
+
 ## Cloudflare DNS
 
 Create an API token limited to one zone with "Zone - DNS - Edit" (or "Read" if

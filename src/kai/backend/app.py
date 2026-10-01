@@ -95,6 +95,7 @@ from kai.tools.builtin import (
     conversation_tools,
     diary_tools,
     domain_tools,
+    gmail_tools,
     infra_tools,
     plan_tools,
     site_tools,
@@ -437,6 +438,8 @@ def create_app(
                     # run; writes stop for confirmation; the destructive ones
                     # need KAI_TOOLS_DANGEROUS as well.
                     *calendar_tools(resolved_config.tools.calendar),
+                    # The owner's mailboxes, read-only by Google's own scope.
+                    *gmail_tools(resolved_config.tools.gmail),
                     *domain_tools(
                         resolved_config.tools.domains,
                         resolved_config.tools.cloudflare,
