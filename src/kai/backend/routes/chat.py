@@ -793,17 +793,29 @@ def _stream_events(
         )
         pinned: str | None = None
         verdict: adult_mode.Verdict | None = None
+        lookup = False
         if request.adult and adult is not None:
             verdict = adult.screen(request.prompt, assembled.history)
-            if verdict is not None and verdict is not adult_mode.Verdict.OK:
-                # Over a limit: the uncensored model is not asked at all.
-                line = adult_mode.refusal(verdict)
+            # Something only a tool can see goes to the everyday model, which
+            # has the tools and does not invent what they would return.
+            lookup = verdict is adult_mode.Verdict.OK and adult_mode.wants_lookup(
+                request.prompt
+            )
+            written: str | None = None
+            if lookup and not request.use_tools:
+                written = adult_mode.LOOKUP_LINE
+            elif verdict is not None and verdict is not adult_mode.Verdict.OK:
+                written = adult_mode.refusal(verdict)
+            if written is not None:
+                # Over a limit, or a lookup with no tools to do it: the
+                # uncensored model is not asked at all.
+                line = written
                 yield _sse(
                     "start",
                     {
                         "recalled": assembled.recalled,
                         "degraded": list(assembled.degraded),
-                        "uncensored": verdict.value,
+                        "uncensored": verdict.value if verdict else None,
                     },
                 )
                 yield _sse("token", {"text": line})
@@ -828,8 +840,13 @@ def _stream_events(
                     },
                 )
                 return
-            if verdict is not None:
+            if verdict is not None and not lookup:
                 pinned = adult.model
+                if stripper is not None:
+                    stripper = mood_marker.Stripper(loose=True)
+        # The uncensored model is never handed tools (a roleplay model has
+        # none, and Ollama refuses the call); the line it is shown says so.
+        use_tools = request.use_tools and pinned is None
         question = Question(
             prompt=request.prompt,
             system=system,
@@ -841,12 +858,12 @@ def _stream_events(
                 adult_mode.with_note(assembled.context, assembled.history)
                 if pinned
                 else assembled.context,
-                WITH_TOOLS if request.use_tools else NO_TOOLS,
+                WITH_TOOLS if use_tools else NO_TOOLS,
             ),
             # The line that made the two features exclusive. It was absent, so
             # a streamed turn silently answered as though tools had never been
             # asked for - which is why the page had to pick one or the other.
-            use_tools=request.use_tools,
+            use_tools=use_tools,
             conversation_id=request.conversation_id,
             priority=Priority(request.priority),
         )
@@ -898,7 +915,7 @@ def _stream_events(
                         if held := stripper.flush():
                             collected.append(held)
                             yield _sse("token", {"text": held})
-                        stripper = mood_marker.Stripper()
+                        stripper = mood_marker.Stripper(loose=pinned is not None)
                     continue
                 fragment = value
                 if stripper is not None:

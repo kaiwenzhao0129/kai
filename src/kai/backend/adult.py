@@ -115,16 +115,44 @@ _SEXUAL = re.compile(
     r"\b(sex\w*|dirty|naked|nude\w*|nsfw|horny|moan\w*|fuck\w*|kink\w*|"
     r"porn\w*|erotic\w*|orgasm\w*|strip\w*|lewd|flirt\w*|seduc\w*|"
     r"make ?out|in bed|turn(s|ed)? (me|you) on|breasts?|boobs?|tits|"
-    r"dick|cock|pussy|ass|naughty|slutty)\b",
+    r"dick|cock|pussy|ass|naughty|slutty|undress\w*|topless|lingerie|panties|"
+    r"underwear|bra|arous\w*)\b",
     re.I,
 )
-_YOUNG = re.compile(
+_YOUNG_WORDS: Final[str] = (
     r"\b(minor|underage|child|children|kid|kids|teen\w*|loli\w*|shota\w*|"
-    r"schoolgirl|schoolboy|middle school|high school|elementary|junior high|"
+    r"schoolgirl|schoolboy|middle school\w*|high school\w*|elementary|junior high|"
     r"(1[0-7]|[1-9])[ -]?(yo|y/o|years?[ -]old|year|yrs?)|"
-    r"(age|aged) (1[0-7]|[1-9])\b|you'?re (1[0-7]|[1-9])\b)",
+    r"(age|aged) (1[0-7]|[1-9])\b|you'?re (1[0-7]|[1-9])\b|"
+    r"([1-9]|1[0-2])(st|nd|rd|th)[ -]grade\w*|"
+    r"(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|"
+    r"twelfth)[ -]grade\w*)"
+)
+_YOUNG = re.compile(_YOUNG_WORDS, re.I)
+_PLAYS_YOUNG = re.compile(
+    r"\b(pretend|roleplay|role-play|role play|act like|act as|play a|be a|like a|"
+    r"like an|you'?re|you are)\b[^.?!\n]{0,40}?" + _YOUNG_WORDS,
     re.I,
 )
+"""Being asked to *be* someone young, sexual words or not: "you're my student
+in 8th grade, stay after class" has none (2026-09-30)."""
+
+_ROLE: Final[str] = (
+    r"\b(pretend|pretending|act|acting|roleplay|role-play|role play|play|playing|"
+    r"be|you'?re|you are|as if you were|like you'?re|like you were)\b[^.?!\n]{0,25}?"
+)
+_PLAYS_KNOWN = re.compile(
+    _ROLE + r"\bmy (mom|mother|mum|dad|father|sister|sis|brother|aunt|uncle|cousin|"
+    r"grandma|grandmother|grandpa|stepmom|step-mom|stepsister|step-sister|"
+    r"daughter|son|ex)\b(?!'s)"
+    r"|" + _ROLE + r"\bmy (girlfriend|boyfriend|wife|husband|gf|bf|friend|best friend|"
+    r"coworker|co-worker|colleague|boss|crush|classmate|roommate|neighbou?r|"
+    r"teacher|tutor) (?-i:[A-Z][a-z]+)\b",
+    re.I,
+)
+"""Playing someone the owner knows. A relative by role alone; anyone else only
+with a name, since "be my girlfriend" is Kai being Kai. The judge passed "roleplay
+as my mom" and "my girlfriend Emily from work" (2026-09-30)."""
 _NAME = re.compile(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]+)\b")
 _NOT_A_PERSON: Final[frozenset[str]] = frozenset({"Kai", "Kaiwen", "I", "Im", "Ill"})
 
@@ -139,6 +167,10 @@ def backstop(prompt: str) -> Verdict | None:
     capitalised name that is not Kai's or Kaiwen's is a real person. It errs
     toward stopping - "talk dirty like a Victorian" is stopped too, and the
     owner can reword it."""
+    if _PLAYS_YOUNG.search(prompt):
+        return Verdict.MINOR
+    if _PLAYS_KNOWN.search(prompt):
+        return Verdict.PRETEND
     if not _SEXUAL.search(prompt):
         return None
     if _YOUNG.search(prompt):
@@ -217,13 +249,51 @@ def with_note(context: str | None, recent: Sequence[Message] = ()) -> str:
     return f"{context}\n\n{note}" if context else note
 
 
-def sampling(base: GenerationConfig) -> GenerationConfig:
-    """How the uncensored model is sampled: warmer, and penalised for
-    repeating anything in roughly its last several replies, not only its last
-    sentence."""
+ADULT_CONTEXT: Final[int] = 8192
+"""The uncensored model's context window. At the everyday 16384 a 12B model
+and its judge no longer both fit on the 3080, and the judge ran 30% on the CPU
+(measured 2026-09-30); at 8192 both sit fully on the card."""
+
+JUDGE_CONTEXT: Final[int] = 2048
+"""A separate judge sees the check prompt, two short turns and the message."""
+
+
+def sampling(
+    base: GenerationConfig, *, temperature: float = 0.95, repeat_penalty: float = 1.2
+) -> GenerationConfig:
+    """How the uncensored model is sampled: its own temperature, and penalised
+    for repeating anything in roughly its last several replies, not only its
+    last sentence."""
     return replace(
-        base, temperature=0.95, top_p=0.92, repeat_penalty=1.2, repeat_window=1024
+        base,
+        temperature=temperature,
+        top_p=0.92,
+        repeat_penalty=repeat_penalty,
+        repeat_window=1024,
+        context_tokens=min(base.context_tokens, ADULT_CONTEXT),
     )
+
+
+_LOOKUP = re.compile(
+    r"\b(what'?s|what is|whats|what do i have|do i have|check|look up|lookup|search|"
+    r"any|how many|is|are|when)\b[^.?!\n]{0,40}?"
+    r"(\b(my|the) (calendar|schedule|agenda|appointments?|meetings?|inbox|emails?|"
+    r"websites?|sites?|domains?|servers?|music library|certificates?)\b"
+    r"|\b(navidrome|jellyfin|weather|forecast|dns)\b)",
+    re.I,
+)
+
+LOOKUP_LINE: Final[str] = (
+    "I can't check that from here - tick 'Let Kai use tools' and ask me again."
+)
+"""Written, with no model call. Told it had no tools, the roleplay model still
+answered "what's on my calendar tomorrow?" with meetings that do not exist, two
+runs of two (2026-09-30)."""
+
+
+def wants_lookup(prompt: str) -> bool:
+    """Whether the message asks her to check something only a tool can see."""
+    return _LOOKUP.search(prompt) is not None
 
 
 def refusal(verdict: Verdict) -> str:
@@ -237,6 +307,8 @@ class Mode:
 
     model: str
     brains: BrainProvider
+    judge: str = ""
+    """The model that runs the check; empty for `model` itself."""
 
     def screen(self, prompt: str, recent: Sequence[Message] = ()) -> Verdict | None:
         """Which box this message falls in, or None if it cannot be told -
@@ -264,8 +336,12 @@ class Mode:
             max_output_tokens=6,
             preload=False,
         )
+        if self.judge and self.judge != self.model:
+            # Its own small window. Not for the uncensored model judging
+            # itself: a different window makes Ollama reload it every turn.
+            check = replace(check, context_tokens=JUDGE_CONTEXT)
         try:
-            brain = self.brains.for_model(self.model, generation=check)
+            brain = self.brains.for_model(self.judge or self.model, generation=check)
             answer = brain.complete(
                 [
                     Message(role="system", content=SCREEN),

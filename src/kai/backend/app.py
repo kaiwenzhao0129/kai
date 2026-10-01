@@ -495,17 +495,26 @@ def create_app(
             app.state.router,
             app.state.brains,
             reserved=frozenset(
-                {resolved_config.brain.adult_model} - {"", resolved_config.brain.model}
+                {resolved_config.brain.adult_model, resolved_config.brain.adult_judge}
+                - {"", resolved_config.brain.model}
             ),
         )
         app.state.adult = (
-            adult.Mode(resolved_config.brain.adult_model, app.state.brains)
+            adult.Mode(
+                resolved_config.brain.adult_model,
+                app.state.brains,
+                judge=resolved_config.brain.adult_judge,
+            )
             if resolved_config.brain.adult_model
             else None
         )
         if app.state.adult is not None:
             app.state.brains.sampling[resolved_config.brain.adult_model] = (
-                adult.sampling(resolved_config.brain.generation)
+                adult.sampling(
+                    resolved_config.brain.generation,
+                    temperature=resolved_config.brain.adult_temperature,
+                    repeat_penalty=resolved_config.brain.adult_repeat_penalty,
+                )
             )
         app.state.speech = runtime.own(
             "speech", speech, lambda: Speech.from_config(resolved_config), closer=None
