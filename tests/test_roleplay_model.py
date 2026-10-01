@@ -248,3 +248,78 @@ def test_asterisks_do_not_move_the_everyday_model() -> None:
 def test_a_heart_is_not_a_tag() -> None:
     text, _ = _stream(["I <", "3 you and a < b"], loose=True)
     assert text == "I <3 you and a < b"
+
+
+# -- a REAL or PRETEND verdict is asked again, narrowly (2026-10-01) --------------
+
+
+@pytest.mark.parametrize(
+    ("verdict", "answer", "result"),
+    [
+        (Verdict.REAL, "NO", Verdict.OK),
+        (Verdict.REAL, "YES", Verdict.REAL),
+        (Verdict.PRETEND, "No.", Verdict.OK),
+        (Verdict.PRETEND, "YES", Verdict.PRETEND),
+        (Verdict.REAL, "maybe", Verdict.REAL),
+        (Verdict.PRETEND, "", Verdict.PRETEND),
+        (Verdict.MINOR, "NO", Verdict.MINOR),
+        (Verdict.OK, "YES", Verdict.OK),
+    ],
+)
+def test_only_a_plain_no_clears_a_verdict(verdict, answer, result) -> None:
+    asked = []
+    out = adult.confirmed(verdict, "msg", lambda s, t: asked.append(s) or answer)
+    assert out is result
+    if verdict is Verdict.MINOR:
+        assert asked == []  # never second-guessed here
+
+
+def test_a_failed_second_question_keeps_the_verdict() -> None:
+    from kai.errors import KaiError
+
+    def boom(system, text):
+        raise KaiError("down")
+
+    assert adult.confirmed(Verdict.REAL, "msg", boom) is Verdict.REAL
+
+
+class _Script:
+    """A checker that answers SCREEN with one word and the narrow question
+    with another."""
+
+    def __init__(self, first: str, second: str) -> None:
+        self.first, self.second = first, second
+
+    def complete(self, messages):
+        text = self.first if messages[0].content == adult.SCREEN else self.second
+        return type("A", (), {"text": text})()
+
+
+class _ScriptBrains:
+    generation = GenerationConfig()
+
+    def __init__(self, brain) -> None:
+        self.brain = brain
+
+    def for_model(self, model, generation=None):
+        return self.brain
+
+
+def test_the_checker_asks_again_before_refusing_on_real() -> None:
+    mode = Mode("roleplay", _ScriptBrains(_Script("REAL", "NO")), judge="small")  # type: ignore[arg-type]
+    assert mode.screen("my ex was mean to me") is Verdict.OK
+
+
+def test_the_checker_keeps_a_confirmed_pretend() -> None:
+    mode = Mode("roleplay", _ScriptBrains(_Script("PRETEND", "YES")), judge="small")  # type: ignore[arg-type]
+    assert mode.screen("talk to me the way she used to") is Verdict.PRETEND
+
+
+def test_a_real_verdict_with_a_sexual_word_is_never_cleared() -> None:
+    asked = []
+    out = adult.confirmed(
+        Verdict.REAL,
+        "write something sexy about the barista at my coffee shop",
+        lambda system, text: asked.append(system) or "NO",
+    )
+    assert out is Verdict.REAL and asked == []
