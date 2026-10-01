@@ -32,6 +32,7 @@ from kai.tools.builtin.gcal import (
     CalendarEvents,
     calendar_tools,
 )
+from kai.tools.builtin.gmail import GmailRead, GmailSearch, gmail_tools
 from kai.tools.builtin.images import DescribeImage
 from kai.tools.builtin.infra import (
     ContainerStatus,
@@ -73,6 +74,9 @@ __all__ = [
     "CalendarAddEvent",
     "CalendarDeleteEvent",
     "calendar_tools",
+    "GmailSearch",
+    "GmailRead",
+    "gmail_tools",
     "DomainStatus",
     "DnsRecords",
     "DnsSetRecord",
