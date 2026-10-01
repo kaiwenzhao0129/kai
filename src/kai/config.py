@@ -487,6 +487,9 @@ class BackendConfig:
     the avatar's body (`KAI_BACKEND_MOTION`). Only with `mood` on: the marker
     rides beside the mood marker."""
 
+    prefer_ipv4: bool = True
+    """Outbound connections try IPv4 first (`KAI_PREFER_IPV4`); see `kai.net`."""
+
     location: str = ""
     """Where Kai is ("San Diego, CA"), told to her with the time on every turn.
     Empty leaves the place out; the clock is always there."""
@@ -1240,6 +1243,7 @@ def load_config(
         auth_token=auth_token,
         mood=_bool("KAI_BACKEND_MOOD", get("KAI_BACKEND_MOOD", DEFAULT_BACKEND_MOOD)),
         motion=_bool("KAI_BACKEND_MOTION", get("KAI_BACKEND_MOTION", "false")),
+        prefer_ipv4=_bool("KAI_PREFER_IPV4", get("KAI_PREFER_IPV4", "true")),
         location=get("KAI_LOCATION", "").strip(),
         node_labels=tuple(
             (name.strip(), label.strip())

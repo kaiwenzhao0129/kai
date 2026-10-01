@@ -10,6 +10,7 @@ from kai.backend.app import create_app
 from kai.config import load_config
 from kai.errors import KaiError
 from kai.logging import configure_logging, get_logger
+from kai.net import prefer_ipv4
 
 GRACEFUL_SHUTDOWN_S = 5
 """How long a stop waits for open connections before cancelling them.
@@ -33,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
 
     configure_logging(config)
     log = get_logger(__name__)
+    if config.backend.prefer_ipv4:
+        prefer_ipv4()
 
     # A routable bind without a token is refused in load_config(), so by the
     # time we get here the dangerous combination cannot exist. What remains
