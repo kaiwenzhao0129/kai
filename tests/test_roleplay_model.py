@@ -240,9 +240,11 @@ def test_an_action_between_asterisks_moves_her() -> None:
     assert stripper.motion == "sit"
 
 
-def test_asterisks_do_not_move_the_everyday_model() -> None:
-    _, stripper = _stream(["*sits down*"], loose=False)
-    assert stripper.motion is None
+def test_asterisks_move_the_everyday_model_too() -> None:
+    """It wrote *Picks up the cup* and *clap* when asked (2026-10-01)."""
+    out, stripper = _stream(["Sure. *picks up ", "the cup* Here."], loose=False)
+    assert stripper.motion == "pickup"
+    assert out == "Sure. *picks up the cup* Here."  # its text is left as written
 
 
 def test_a_heart_is_not_a_tag() -> None:

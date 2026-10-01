@@ -3,6 +3,8 @@
 //   touch   a raycast from the pointer against a sphere around her head. A
 //           click that lands is a pat: she smiles at once, hearts rise, and
 //           POST /device/touch tells Kai it happened - no words involved.
+//   hands   wave, point, thumbs up, clap, heart, shrug, stretch, pick up, put
+//           down, drink - gestures.js, asked for the same way as a motion.
 //   motion  walk, sit, stand, come closer, step back. Asked for by a movement
 //           marker in a reply (<walk>, <sit>), which reaches the page as the
 //           device state's `motion` + `moved`, or by the Move row in the
@@ -17,6 +19,7 @@
 // adds to the idle pose the avatar has already set this frame.
 
 import * as THREE from "three";
+import { createGestures, GESTURES, LABELS } from "./gestures.js";
 
 const SPEED = 0.42; // metres a second, a stroll
 const STRIDES = 1.85; // strides a second while walking
@@ -135,6 +138,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   let mixer = null;
   const clips = {}; // action -> THREE.AnimationAction, for the current model
   let clipIndex = null; // action -> file name, from index.json
+  const hands = createGestures({ avatar, flip: () => s.fwd });
 
   // -- measuring a newly loaded body ----------------------------------------
   function adopt(root) {
@@ -202,6 +206,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   }
 
   function act(action) {
+    if (GESTURES.includes(action)) return hands.play(action);
     if (!ACTIONS.includes(action)) return false;
     if (action === "sit") {
       s.sitTarget = 1;
@@ -291,6 +296,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     setX("leftUpperArm", swing * 0.55);
     setX("rightUpperArm", -swing * 0.55);
     if (mixer) mixer.update(dt);
+    // Hands over all of that: a gesture, or holding something.
+    hands.update(dt, s.walk > 0.05);
 
     // Something to sit on, and the camera goes down with her so her face
     // stays where it was (a full-body view already shows all of it).
@@ -430,6 +437,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       // The first frame after the page opened: be where she already was.
       s.moved = moved;
       if (motion === "sit") s.sit = s.sitTarget = 1;
+      // She was holding something when the page was last open.
+      if (motion === "pickup" || motion === "drink") hands.holdNow();
       return;
     }
     if (moved !== s.moved) {
@@ -463,7 +472,10 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       return { y: -s.drop, z: s.z };
     },
     get state() {
-      return { x: s.x, z: s.z, sit: s.sit, walking: s.walk > 0.05, clips: Object.keys(clips) };
+      return {
+        x: s.x, z: s.z, sit: s.sit, walking: s.walk > 0.05, clips: Object.keys(clips),
+        gesture: hands.playing, holding: hands.holding,
+      };
     },
     // A "Move" row in the wardrobe panel, under the persona cards.
     mount(hud) {
@@ -475,21 +487,27 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
         style.textContent = STYLES;
         document.head.append(style);
       }
-      const row = document.createElement("div");
-      row.className = "moves";
-      row.setAttribute("role", "group");
-      for (const action of ACTIONS) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.textContent = action[0].toUpperCase() + action.slice(1);
-        b.addEventListener("click", () => ask(action));
-        row.append(b);
-      }
-      const label = document.createElement("label");
-      label.className = "t";
-      label.textContent = "Move";
       const wrap = document.createElement("div");
-      wrap.append(label, row);
+      for (const [title, actions, name] of [
+        ["Move", ACTIONS, (a) => a[0].toUpperCase() + a.slice(1)],
+        ["Hands", GESTURES, (a) => LABELS[a]],
+      ]) {
+        const row = document.createElement("div");
+        row.className = "moves";
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", title);
+        for (const action of actions) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = name(action);
+          b.addEventListener("click", () => ask(action));
+          row.append(b);
+        }
+        const label = document.createElement("label");
+        label.className = "t";
+        label.textContent = title;
+        wrap.append(label, row);
+      }
       const first = body.children[0];
       if (first) first.after(wrap);
       else body.append(wrap);

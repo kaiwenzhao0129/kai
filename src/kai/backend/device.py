@@ -78,10 +78,29 @@ ACTIVITIES: Final[frozenset[str]] = frozenset(
     {"idle", "listening", "thinking", "speaking"}
 )
 
-MOTIONS: Final[tuple[str, ...]] = ("stand", "walk", "sit", "closer", "back")
-"""What her body can be asked to do (Phase 6). `walk` is a stroll to another
-spot; `closer` and `back` move toward and away from the person; `sit` and
-`stand` are what they say. The page animates them - this is only the word."""
+MOVES: Final[tuple[str, ...]] = ("stand", "walk", "sit", "closer", "back")
+"""Where her body goes (Phase 6). `walk` is a stroll to another spot; `closer`
+and `back` move toward and away from the person; `sit` and `stand` are what
+they say."""
+
+GESTURES: Final[tuple[str, ...]] = (
+    "wave",
+    "point",
+    "clap",
+    "heart",
+    "shrug",
+    "stretch",
+    "pickup",
+    "putdown",
+    "drink",
+)
+"""What her hands do (2026-10-01). `heart` is a heart made with both hands;
+`pickup` brings a small table and something on it, which she then holds until
+`putdown`; `drink` sips from a cup, fetching one first if she has none."""
+
+MOTIONS: Final[tuple[str, ...]] = MOVES + GESTURES
+"""Everything her body can be asked to do. The page animates them
+(`avatar/body.js`, `avatar/gestures.js`) - this is only the word."""
 
 EMOTIONS: Final[frozenset[str]] = frozenset(
     {
@@ -247,6 +266,10 @@ class Device:
     def __init__(self, state: DeviceState | None = None) -> None:
         self._state = state if state is not None else DeviceState()
         self._lock = threading.Lock()
+        # What her body is doing, from the motions it has been given: the last
+        # motion alone forgets a cup the moment she waves.
+        self._seated = False
+        self._holding = False
         self._subscribers: set[
             tuple[asyncio.AbstractEventLoop, asyncio.Queue[DeviceState]]
         ] = set()
@@ -256,6 +279,19 @@ class Device:
         """The current state. Cheap, and safe to call from anywhere."""
         with self._lock:
             return self._state
+
+    def body_context(self) -> str:
+        """Her body, for her context block - or nothing while she is just
+        standing there. Without it, "put it down" after she had picked up a
+        cup got "Put what down?" (2026-10-01)."""
+        doing = []
+        if self._seated:
+            doing.append("sitting on a stool")
+        if self._holding:
+            doing.append("holding something you picked up, in your right hand")
+        if not doing:
+            return ""
+        return "On Kaiwen's screen right now you are " + " and ".join(doing) + "."
 
     @property
     def subscriber_count(self) -> int:
@@ -305,6 +341,15 @@ class Device:
             raise ValueError(f"attention must be one of {sorted(ATTENTIONS)}")
         if motion is not None and motion not in MOTIONS:
             raise ValueError(f"motion must be one of {list(MOTIONS)}")
+        if motion is not None:
+            if motion == "sit":
+                self._seated = True
+            elif motion in MOVES:
+                self._seated = False
+            if motion in ("pickup", "drink"):
+                self._holding = True
+            elif motion == "putdown":
+                self._holding = False
 
         with self._lock:
             if expect_activity is not None and self._state.activity != expect_activity:

@@ -40,7 +40,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from kai.backend.device import EMOTIONS, MOTIONS
+from kai.backend.device import EMOTIONS, MOTIONS, MOVES
 
 MARKERS: Final[tuple[str, ...]] = tuple(f"<{name}>" for name in sorted(EMOTIONS))
 """Taken from the device's vocabulary rather than restated.
@@ -117,22 +117,27 @@ MOTION_PREAMBLE: Final[str] = (
     "asks you to move, or you would naturally move, add one movement marker "
     "right after the mood marker: <sit> to sit down, <stand> to get up, <walk> "
     "to stroll to another spot, <closer> to come nearer, <back> to step away. "
-    "Asked to sit, use <sit>. Most replies have none. Never mention the marker, "
-    "and do not say you cannot move. Use the marker, not an action between "
-    "asterisks such as *sits down*."
+    "Your hands move too: <wave>, <point>, <clap>, <heart> (a heart with both "
+    "hands), <shrug>, <stretch>, <pickup> to pick something up and hold it, "
+    "<putdown> to put it down, <drink> to sip from a cup. "
+    "Asked to sit, use <sit>; asked to wave, use <wave>. Most replies have "
+    "none. Never mention the marker, and do not say you cannot move. Use the "
+    "marker, not an action between asterisks such as *sits down*."
 )
 """Appended after `PREAMBLE` when the host turns movement on. Separate, so a
 host without a body to move does not pay the tokens or invite the markers."""
 
 _MOTION_NAMES = "|".join(MOTIONS)
+_MOVE_NAMES = "|".join(MOVES)
 _LONGEST_MOTION: Final[int] = max(len(name) for name in MOTIONS) + 2
 _MOTION = re.compile(
     r"^\s*(?:"
-    rf"<\s*({_MOTION_NAMES})\s*>"  # <sit>, the asked-for shape
+    rf"<\s*({_MOTION_NAMES})\s*>"  # <sit>, <wave>: the asked-for shape
     # And the model's own spellings, which change from one run to the next:
     # "Sit. Alright", "sit:" and a bare "closer" with two spaces or a line
-    # break after it (all seen 2026-09-30).
-    rf"|({_MOTION_NAMES})(?=[ \t]*:|[ \t]{{2,}}|[ \t]*\n|\.\s)[ \t]*[:.]?"
+    # break after it (all seen 2026-09-30). Only for the five moves: a reply
+    # opening "Point taken." or "Heart: ..." is words, not hands.
+    rf"|({_MOVE_NAMES})(?=[ \t]*:|[ \t]{{2,}}|[ \t]*\n|\.\s)[ \t]*[:.]?"
     r")\s*",
     re.I,
 )
@@ -160,7 +165,7 @@ def _could_be_motion(candidate: str) -> bool:
         return False
     if any(f"<{name}>".startswith(lowered) for name in MOTIONS):
         return True
-    for name in MOTIONS:
+    for name in MOVES:
         if name.startswith(lowered):
             return True
         # The whole word is here; one space, a colon or a full stop may yet
@@ -213,7 +218,9 @@ class _MotionStage:
 
 _TAG = re.compile(r"([ \t]*)<\s*/?\s*([A-Za-z_]{1,15})\s*/?\s*>(?:[ \t]*:)?([ \t]*)")
 _PARTIAL_TAG = re.compile(r"<\s*/?\s*[A-Za-z_]{0,15}\s*/?\s*")
-_ASTERISKS = re.compile(r"\*([^*\n]{1,80})\*")
+_ASTERISKS = re.compile(r"\*([^*\n]{1,240})\*")
+"""An action between asterisks. Long ones too: "*Picks up a cup of brown sugar
+black tea latte and takes a slow, appreciative sip.*" is 83 characters."""
 _ACTIONS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "back",
@@ -226,6 +233,26 @@ _ACTIONS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
         ),
     ),
     ("stand", re.compile(r"\b(stands? up|gets? up|rises)\b", re.I)),
+    # Her hands (2026-10-01). Putting down before picking up: "*puts down the
+    # cup and picks up the book*" ends holding nothing new, and that is fine.
+    (
+        # "*Putsdown the object*": the space is optional (seen 2026-10-01).
+        "putdown",
+        re.compile(r"\b(puts?|sets?|places?|lays?) ?(it |that |the \w+ )?down\b", re.I),
+    ),
+    ("drink", re.compile(r"\b(sips?|sipping|drinks?|drinking|takes? a sip)\b", re.I)),
+    ("pickup", re.compile(r"\b(picks? up|grabs?|lifts?|holds? up)\b", re.I)),
+    ("wave", re.compile(r"\b(waves?|waving)\b", re.I)),
+    ("point", re.compile(r"\b(points?|pointing)\b", re.I)),
+    ("clap", re.compile(r"\b(claps?|clapping|applauds?)\b", re.I)),
+    (
+        "heart",
+        re.compile(
+            r"\b(heart (shape |sign )?with|makes? a heart|forms? a heart)\b", re.I
+        ),
+    ),
+    ("shrug", re.compile(r"\b(shrugs?|shrugging)\b", re.I)),
+    ("stretch", re.compile(r"\b(stretch(es)?|stretching)\b", re.I)),
     (
         "closer",
         re.compile(r"\b(closer|leans? in|steps? (toward|towards|forward|in))\b", re.I),
@@ -236,14 +263,18 @@ _ACTIONS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
 
 
 class _InlineStage:
-    """Tags in the middle of a reply, for the roleplay model only (`loose`):
-    any short tag goes - it wrote </neutral>, <wink>, </Assistant> and <br />
-    mid-reply - a movement tag still moves her, and so does an action between
-    asterisks, since it wrote *settles down* when asked to sit (2026-09-30).
-    Without `loose` it passes everything: a later <happy> in an everyday reply
-    is content (`test_mood.py`)."""
+    """The middle of a reply.
 
-    __slots__ = ("_buffer", "_loose", "_scanned", "_seen", "motion")
+    Always: an action between asterisks moves her - the roleplay model wrote
+    *settles down* when asked to sit (2026-09-30), and the everyday model
+    *Picks up the cup* and *clap* when asked for hands (2026-10-01).
+
+    For the roleplay model only (`loose`): any short tag goes - it wrote
+    </neutral>, <wink>, </Assistant> and <br /> mid-reply - and a movement tag
+    still moves her. Without `loose` tags pass untouched: a later <happy> in
+    an everyday reply is content (`test_mood.py`)."""
+
+    __slots__ = ("_buffer", "_loose", "_scanned", "_seen", "found", "motion")
 
     def __init__(self, *, loose: bool) -> None:
         self._buffer = ""
@@ -251,9 +282,11 @@ class _InlineStage:
         self._scanned = 0
         self._seen = ""
         self.motion: str | None = None
+        self.found: list[str] = []  # every motion, in the order written
 
     def feed(self, text: str) -> str:
         if not self._loose:
+            self._act(text)
             return text
         self._buffer += text
         cut = self._buffer.rfind("<")
@@ -283,6 +316,7 @@ class _InlineStage:
         name = match.group(2).lower()
         if name in MOTIONS:
             self.motion = self.motion or name
+            self.found.append(name)
         # One space where the tag sat between words; none before a line break.
         spaced = match.group(1) or match.group(3)
         after = match.string[match.end() : match.end() + 1]
@@ -292,11 +326,13 @@ class _InlineStage:
         self._seen += text
         for match in _ASTERISKS.finditer(self._seen, self._scanned):
             self._scanned = match.end()
-            if self.motion is None:
-                self.motion = next(
-                    (name for name, verb in _ACTIONS if verb.search(match.group(1))),
-                    None,
-                )
+            name = next(
+                (name for name, verb in _ACTIONS if verb.search(match.group(1))),
+                None,
+            )
+            if name is not None:
+                self.motion = self.motion or name
+                self.found.append(name)
 
 
 class Stripper:
@@ -321,6 +357,16 @@ class Stripper:
     @property
     def motion(self) -> str | None:
         return self._before.motion or self._after.motion or self._inline.motion
+
+    @property
+    def motions(self) -> list[str]:
+        """Every motion found so far, in order, each once: a reply can sit her
+        down *and* have her pick up the cup (2026-10-01)."""
+        seen: list[str] = []
+        for name in [self._before.motion, self._after.motion, *self._inline.found]:
+            if name is not None and name not in seen:
+                seen.append(name)
+        return seen
 
     def feed(self, fragment: str) -> str:
         """Take a fragment, return what should be sent on. May return ``""``."""

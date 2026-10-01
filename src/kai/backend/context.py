@@ -364,6 +364,8 @@ class Grounding:
     """For tests. The server's local time otherwise."""
     touches: Any = None
     """`kai.backend.device.Touches`: whether she was patted a moment ago."""
+    device: Any = None
+    """`kai.backend.device.Device`: whether she is seated or holding something."""
 
     def clock(self) -> str:
         local = (self.now() if self.now else datetime.now(UTC)).astimezone()
@@ -466,6 +468,12 @@ class ContextBuilder:
                 )
                 if patted:
                     blocks.append(patted)
+            if grounding.device is not None:
+                posed = _best_effort(
+                    "body", grounding.device.body_context, degraded, ""
+                )
+                if posed:
+                    blocks.append(posed)
 
         # First in the block, and short. It colours how the rest is read, and a
         # feeling stated after a page of retrieved facts reads as an

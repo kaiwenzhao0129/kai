@@ -18,10 +18,10 @@ from typing import Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from kai.backend.deps import DeviceDep
-from kai.backend.device import HEARTBEAT_SECONDS, Device
+from kai.backend.device import HEARTBEAT_SECONDS, MOTIONS, Device
 from kai.backend.device_page import render
 from kai.backend.schemas import DeviceStateResponse, DeviceUpdate
 from kai.logging import get_logger
@@ -110,7 +110,16 @@ class Touch(BaseModel):
 
 
 class Motion(BaseModel):
-    motion: Literal["stand", "walk", "sit", "closer", "back"]
+    motion: str
+
+    @field_validator("motion")
+    @classmethod
+    def _known(cls, value: str) -> str:
+        # From the one list, so a new gesture is never a 422 here (a Literal
+        # copy of it was, the moment the hands were added).
+        if value not in MOTIONS:
+            raise ValueError(f"motion must be one of {list(MOTIONS)}")
+        return value
 
 
 PAT_MEMORY_EVERY = 60.0

@@ -403,16 +403,65 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 - **Track 4** (#207): `calendar_events` / `calendar_add_event` (WRITE) /
   `calendar_delete_event` (DANGEROUS), `domain_status`, `dns_records`,
   `dns_set_record` (DANGEROUS). `KAI_TOOLS_DANGEROUS` is now actually read.
-  Only `domain_status` is configured and verified live; **the Google and
-  Cloudflare tools have never met the real services** (no credentials).
-  `docs/outside-tools.md`.
+  Google Calendar (OAuth, the app published External with a Web client) and
+  Cloudflare were connected and read live on 2026-10-01; neither delete nor
+  `dns_set_record` is allow-listed. `docs/outside-tools.md`.
 - **The model spells markers its own way, and differently each run**: bare
   `Relaxed`, `Relaxed.`, `Relaxed You...`, `closer` on its own line, a marker
   per generation in a tool turn. `backend/mood.py` strips all of those; when a
   new one shows up in her text, add it there with a test.
-- **GitHub Actions has been blocked by billing since 2026-09-30**; #199-#208
+- **GitHub Actions has been blocked by billing since 2026-09-30**; #199-#216
   were merged on the local gate (ruff, format, mypy, the full suite) and
   `deploy.sh`'s own test run.
+
+**After Phase 6, 2026-09-30 to 10-01** (#209-#216)
+
+- **Uncensored mode runs on Rocinante 12B v1.1** (`rocinante:12b-v1.1`,
+  Q4_K_M; its GGUF has no chat template, so a ChatML one was added by hand)
+  with a separate checker, `qwen3:4b-instruct` (`KAI_BRAIN_ADULT_JUDGE`). A
+  roleplay model answered "OK" to nearly every limit message, so it cannot
+  judge itself. The plain `qwen3:4b` tag is the always-thinking model and is
+  useless as a judge. `KAI_BRAIN_ADULT_TEMPERATURE=0.7`,
+  `KAI_BRAIN_ADULT_REPEAT_PENALTY=1.1`; the uncensored window is 8192 so both
+  sit on the 3080 (#210).
+- **The hard limits** (`adult.py`): rules first (`backstop`: sexual words beside
+  a name, an age, a grade; being asked to *be* someone young; playing a
+  relative or a named person), then `SCREEN`, then for a REAL or PRETEND
+  verdict one narrow yes/no question (`confirmed`) where only a plain NO clears
+  it, and never when a sexual word is in plain sight (#210, #215). Measured on
+  `/tmp/judge_battery.py` (65 messages): 0 false refusals, 0 let through.
+  **The owner asked twice for an off switch for the checker; it was declined -
+  it is what keeps sexual content away from minors. Do not build one.**
+- **Honesty in uncensored mode**: a lookup ("what's on my calendar?") is
+  answered with a written line when tools are off and by the everyday model
+  when they are on; the uncensored model is never handed tools (#210).
+- **Her text**: `Stripper(loose=True)` for the roleplay model removes any stray
+  tag mid-reply; an action between asterisks moves her, for both models (#210,
+  #216).
+- **Background jobs wait** while she is in an uncensored conversation
+  (`adult.ACTIVITY`, 15 min): the diary and the advisor would swap the models
+  back under the next message. Memory distils with the uncensored model at its
+  own 8192 window (#214). The console's "Ask for advice" still swaps - it uses
+  the everyday model on purpose.
+- **Outbound connections try IPv4 first** (`kai.net`, `KAI_PREFER_IPV4`):
+  Venus's Wi-Fi hands out IPv6 it does not route, Python waited out every
+  timeout on it, and the calendar tool died at the 30 s limit (#212).
+- **Gmail, read-only, several accounts** (`gmail_search`, `gmail_read`;
+  `KAI_GMAIL_ACCOUNTS=name=refresh_token,...`, scope `gmail.readonly`, the
+  calendar's OAuth client). "personal" is connected (#213).
+- **Hands** (#216): wave, point, clap, heart, shrug, stretch, pick up, put down,
+  drink - `avatar/gestures.js`, the Hands row, `device.GESTURES`. She knows
+  when she is seated or holding something (`Device.body_context`).
+  `docs/embodiment.md`.
+- **The gaming PC's Ollama** runs as SYSTEM from the hidden "Ollama Server"
+  task, so its tray app's auto-update always fails and its rollback deletes
+  the engine files (vision was down 2026-09-30 07:40 to 10-01). Reinstall only
+  from a truly elevated window; the installer log's "User privileges: None"
+  means it was not.
+- **Her voice stays on the CPU** (the owner's choice, 2026-10-01): SoVITS at
+  1.3-1.5x realtime with rare dips, which is what `voice-keeps-up` flapping
+  means. A worked-out alternative, if asked: the RX 9070 XT through AMD's native
+  Windows ROCm 7.2 PyTorch.
 
 **Open**
 
