@@ -159,6 +159,11 @@ def compute(nodes: NodesDep, config: ConfigDep) -> dict[str, Any]:
             "label": label(local),
             "model": config.brain.adult_model,
         }
+        routes["checker"] = {
+            "node": local,
+            "label": label(local),
+            "model": config.brain.adult_judge or config.brain.adult_model,
+        }
 
     cards, problem = gpus()
     return {

@@ -422,15 +422,35 @@ def speak_up(arguments: Mapping[str, Any], context: Context) -> str:
     return f"said #{line.id}: {text[:80]}"
 
 
+def _not_mid_uncensored(action: Action) -> Action:
+    """Run `action` - unless the owner is in an uncensored conversation and the
+    uncensored model sits where the everyday one would. The action needs the
+    everyday model, and loading it would swap Rocinante out under the next
+    message (20 s each way). Only for actions that catch up later: the diary
+    writes every owed day, the advisor asks again next interval."""
+
+    def guarded(arguments: Mapping[str, Any], context: Context) -> str:
+        from kai.backend import adult
+        from kai.backend.nightly import chat_model_displaced
+
+        if adult.ACTIVITY.recent() and chat_model_displaced(context.need("config")):
+            return "not now: an uncensored conversation is under way"
+        return action(arguments, context)
+
+    guarded.__name__ = getattr(action, "__name__", "action")
+    guarded.__doc__ = action.__doc__
+    return guarded
+
+
 BUILTIN: dict[str, Action] = {
     "noop": noop,
     "run_goal": run_goal,
     "refresh_nodes": refresh_nodes,
     "self_check": self_check,
     "consolidate_memory": consolidate_memory,
-    "self_advice": self_advice,
+    "self_advice": _not_mid_uncensored(self_advice),
     "notify": notify,
-    "write_diary": write_diary,
+    "write_diary": _not_mid_uncensored(write_diary),
     "speak_up": speak_up,
 }
 

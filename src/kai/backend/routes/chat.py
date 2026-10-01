@@ -842,6 +842,7 @@ def _stream_events(
                 return
             if verdict is not None and not lookup:
                 pinned = adult.model
+                adult_mode.ACTIVITY.mark()
                 if stripper is not None:
                     stripper = mood_marker.Stripper(loose=True)
         # The uncensored model is never handed tools (a roleplay model has
