@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import random
 import re
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -289,6 +290,32 @@ LOOKUP_LINE: Final[str] = (
 """Written, with no model call. Told it had no tools, the roleplay model still
 answered "what's on my calendar tomorrow?" with meetings that do not exist, two
 runs of two (2026-09-30)."""
+
+
+HOLD_SECONDS: Final[float] = 15 * 60
+"""How long after an uncensored reply the background jobs that need the
+everyday model wait, rather than swap it back in mid-conversation."""
+
+
+class _Activity:
+    """When the uncensored model last answered, in this process."""
+
+    __slots__ = ("_last",)
+
+    def __init__(self) -> None:
+        self._last: float | None = None
+
+    def mark(self, now: float | None = None) -> None:
+        self._last = time.monotonic() if now is None else now
+
+    def recent(self, now: float | None = None) -> bool:
+        if self._last is None:
+            return False
+        moment = time.monotonic() if now is None else now
+        return moment - self._last < HOLD_SECONDS
+
+
+ACTIVITY = _Activity()
 
 
 def wants_lookup(prompt: str) -> bool:

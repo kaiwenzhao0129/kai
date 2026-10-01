@@ -294,9 +294,17 @@ def distilling_brain(
     Distilling is summarising and listing facts; the uncensored model does it."""
     if brains is None or not chat_model_displaced(config):
         return brain, interface
-    return brains.for_model(
-        config.brain.adult_model, generation=brains.generation
-    ), None
+    from dataclasses import replace
+
+    from kai.backend.adult import ADULT_CONTEXT
+
+    # Its own window: at the everyday 16384 Ollama reloads it bigger, and the
+    # judge beside it spills onto the CPU (seen 2026-10-01).
+    generation = replace(
+        brains.generation,
+        context_tokens=min(brains.generation.context_tokens, ADULT_CONTEXT),
+    )
+    return brains.for_model(config.brain.adult_model, generation=generation), None
 
 
 def chat_model_displaced(config: Any) -> bool:
