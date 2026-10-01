@@ -118,7 +118,8 @@ MOTION_PREAMBLE: Final[str] = (
     "right after the mood marker: <sit> to sit down, <stand> to get up, <walk> "
     "to stroll to another spot, <closer> to come nearer, <back> to step away. "
     "Asked to sit, use <sit>. Most replies have none. Never mention the marker, "
-    "and do not say you cannot move."
+    "and do not say you cannot move. Use the marker, not an action between "
+    "asterisks such as *sits down*."
 )
 """Appended after `PREAMBLE` when the host turns movement on. Separate, so a
 host without a body to move does not pay the tokens or invite the markers."""
@@ -210,16 +211,107 @@ class _MotionStage:
         return text
 
 
+_TAG = re.compile(r"([ \t]*)<\s*/?\s*([A-Za-z_]{1,15})\s*/?\s*>(?:[ \t]*:)?([ \t]*)")
+_PARTIAL_TAG = re.compile(r"<\s*/?\s*[A-Za-z_]{0,15}\s*/?\s*")
+_ASTERISKS = re.compile(r"\*([^*\n]{1,80})\*")
+_ACTIONS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+    (
+        "back",
+        re.compile(r"\b(steps? (back|away)|backs? (away|off|up)|pulls? away)\b", re.I),
+    ),
+    (
+        "sit",
+        re.compile(
+            r"\b(sits?|sitting|sat|settles? (down|in|beside|next)|plops? down)\b", re.I
+        ),
+    ),
+    ("stand", re.compile(r"\b(stands? up|gets? up|rises)\b", re.I)),
+    (
+        "closer",
+        re.compile(r"\b(closer|leans? in|steps? (toward|towards|forward|in))\b", re.I),
+    ),
+    ("walk", re.compile(r"\b(walks?|strolls?|paces?|wanders?)\b", re.I)),
+)
+"""First match wins, in this order: "*walks over and sits beside you*" sits."""
+
+
+class _InlineStage:
+    """Tags in the middle of a reply, for the roleplay model only (`loose`):
+    any short tag goes - it wrote </neutral>, <wink>, </Assistant> and <br />
+    mid-reply - a movement tag still moves her, and so does an action between
+    asterisks, since it wrote *settles down* when asked to sit (2026-09-30).
+    Without `loose` it passes everything: a later <happy> in an everyday reply
+    is content (`test_mood.py`)."""
+
+    __slots__ = ("_buffer", "_loose", "_scanned", "_seen", "motion")
+
+    def __init__(self, *, loose: bool) -> None:
+        self._buffer = ""
+        self._loose = loose
+        self._scanned = 0
+        self._seen = ""
+        self.motion: str | None = None
+
+    def feed(self, text: str) -> str:
+        if not self._loose:
+            return text
+        self._buffer += text
+        cut = self._buffer.rfind("<")
+        if (
+            cut != -1
+            and len(self._buffer) - cut <= 24
+            and _PARTIAL_TAG.fullmatch(self._buffer, cut) is not None
+        ):
+            # Held with the spaces before it, so the tag and its spacing are
+            # judged together once it closes.
+            cut = len(self._buffer[:cut].rstrip(" \t"))
+            ready, self._buffer = self._buffer[:cut], self._buffer[cut:]
+        else:
+            ready, self._buffer = self._buffer, ""
+        return self._clean(ready)
+
+    def flush(self) -> str:
+        held, self._buffer = self._buffer, ""
+        return self._clean(held)
+
+    def _clean(self, text: str) -> str:
+        out = _TAG.sub(self._tag, text)
+        self._act(out)
+        return out
+
+    def _tag(self, match: re.Match[str]) -> str:
+        name = match.group(2).lower()
+        if name in MOTIONS:
+            self.motion = self.motion or name
+        # One space where the tag sat between words; none before a line break.
+        spaced = match.group(1) or match.group(3)
+        after = match.string[match.end() : match.end() + 1]
+        return " " if spaced and after != "\n" else ""
+
+    def _act(self, text: str) -> None:
+        self._seen += text
+        for match in _ASTERISKS.finditer(self._seen, self._scanned):
+            self._scanned = match.end()
+            if self.motion is None:
+                self.motion = next(
+                    (name for name, verb in _ACTIONS if verb.search(match.group(1))),
+                    None,
+                )
+
+
 class Stripper:
-    """Removes the leading markers from a stream of fragments: the mood, and a
-    movement marker before or after it. `mood` and `motion` say what was found."""
+    """Removes the markers from a stream of fragments: the leading mood and a
+    movement marker before or after it - and with `loose`, for the uncensored
+    roleplay model, any tag left in the middle (see `_InlineStage`). `mood` and
+    `motion` say what was found."""
 
-    __slots__ = ("_after", "_before", "_mood", "_started")
+    __slots__ = ("_after", "_before", "_inline", "_mood", "_started")
 
-    def __init__(self) -> None:
+    def __init__(self, *, loose: bool = False) -> None:
         self._before = _MotionStage()
         self._mood = _MoodStage()
         self._after = _MotionStage()
+        self._inline = _InlineStage(loose=loose)
         self._started = False
 
     @property
@@ -228,19 +320,22 @@ class Stripper:
 
     @property
     def motion(self) -> str | None:
-        return self._before.motion or self._after.motion
+        return self._before.motion or self._after.motion or self._inline.motion
 
     def feed(self, fragment: str) -> str:
         """Take a fragment, return what should be sent on. May return ``""``."""
         return self._start(
-            self._after.feed(self._mood.feed(self._before.feed(fragment)))
+            self._inline.feed(
+                self._after.feed(self._mood.feed(self._before.feed(fragment)))
+            )
         )
 
     def flush(self) -> str:
         """Whatever is still held back, at the end of the stream."""
         out = self._after.feed(self._mood.feed(self._before.flush()))
         out += self._after.feed(self._mood.flush())
-        return self._start(out + self._after.flush())
+        out = self._inline.feed(out + self._after.flush())
+        return self._start(out + self._inline.flush())
 
     def _start(self, text: str) -> str:
         # What was left after the markers often began with their spaces and a

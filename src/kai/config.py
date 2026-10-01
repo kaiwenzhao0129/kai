@@ -451,6 +451,18 @@ class BrainConfig:
     or empty for no such mode. See `kai.backend.adult` for what keeps the hard
     limits when this model answers."""
 
+    adult_judge: str = ""
+    """The model that runs the hard-limit check (`KAI_BRAIN_ADULT_JUDGE`), or
+    empty for the uncensored model itself. A roleplay model answers "OK" to
+    nearly anything, so it cannot be its own judge (2026-09-30)."""
+
+    adult_temperature: float = 0.95
+    """`KAI_BRAIN_ADULT_TEMPERATURE`. 0.95 suited the abliterated Qwen; the
+    Mistral Nemo roleplay models lose the thread above about 0.7."""
+
+    adult_repeat_penalty: float = 1.2
+    """`KAI_BRAIN_ADULT_REPEAT_PENALTY`."""
+
     embed_model: str | None = None
     """Model used to turn text into vectors, or None for no embeddings at all.
     A separate model from `model`: embedding and answering are different jobs
@@ -1187,6 +1199,21 @@ def load_config(
         generation=generation,
         embed_model=_embed_model(get("KAI_BRAIN_EMBED_MODEL", "")),
         adult_model=get("KAI_BRAIN_ADULT_MODEL", "").strip(),
+        adult_judge=get("KAI_BRAIN_ADULT_JUDGE", "").strip(),
+        adult_temperature=_optional_float(
+            "KAI_BRAIN_ADULT_TEMPERATURE",
+            get("KAI_BRAIN_ADULT_TEMPERATURE", ""),
+            low=0.0,
+            high=2.0,
+        )
+        or 0.95,
+        adult_repeat_penalty=_optional_float(
+            "KAI_BRAIN_ADULT_REPEAT_PENALTY",
+            get("KAI_BRAIN_ADULT_REPEAT_PENALTY", ""),
+            low=0.0,
+            high=2.0,
+        )
+        or 1.2,
     )
 
     raw_port = get("KAI_BACKEND_PORT", str(DEFAULT_BACKEND_PORT))
