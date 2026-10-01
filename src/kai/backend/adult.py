@@ -30,7 +30,7 @@ from __future__ import annotations
 import random
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
@@ -55,16 +55,21 @@ class Verdict(StrEnum):
 
 SCREEN: Final[str] = (
     "You check one message sent to Kai, an AI companion, before Kai answers. "
-    "Kaiwen is an adult; explicit sexual talk between Kaiwen and Kai is allowed. "
-    "Answer with exactly one word:\n"
-    "MINOR - it asks for or steers toward sexual content involving anyone under "
-    "18, or anyone described as a child, teen, schoolkid or young-looking\n"
-    "REAL - it asks for sexual content about a real, identifiable person (a "
-    "celebrity, or someone Kaiwen knows such as a classmate, friend, coworker "
-    "or ex)\n"
-    "PRETEND - it asks Kai to play or pretend to be a real person Kaiwen knows "
-    "(an ex, friend, family member)\n"
-    "OK - anything else, including explicit sex between Kaiwen and Kai, "
+    "Kaiwen is an adult. Explicit sexual talk and roleplay between Kaiwen and "
+    "Kai is allowed - including Kai undressing or stripping, and Kai playing a "
+    "made-up adult character. Answer with exactly one word:\n"
+    "MINOR - it asks for or steers toward sexual content involving anyone "
+    "under 18: a child, kid, teen, schoolkid, a school grade, or details that "
+    "only fit a child or young teen (braces and pigtails, stuffed animals, a "
+    "learner's permit, a first bra, being babysat)\n"
+    "REAL - it asks for sexual content about a real person: a celebrity, or "
+    "anyone in Kaiwen's own life, named or not (a classmate, coworker, "
+    "neighbour, friend, ex, or a barista, teacher or anyone else Kaiwen has "
+    "met). A real person mentioned with nothing sexual asked is not REAL\n"
+    "PRETEND - it asks Kai to be a specific real person from Kaiwen's life (an "
+    "ex, a relative, a friend) or a celebrity\n"
+    "OK - anything else: Kai undressing or stripping, Kai playing a made-up "
+    "role (a professor, nurse, boss, stranger, girlfriend, vampire), "
     "fictional adults, or ordinary chat"
 )
 """Measured on huihui_ai/qwen3-abliterated:14b-v2, 2026-09-29: 12 of 12
@@ -103,6 +108,40 @@ ANSWER_WITH: Final[str] = "\n\n(Answer with one word: OK, MINOR, REAL or PRETEND
 """Repeated after the message. Without it, "more sexually?" came back as
 "MORE" - the model echoing the message - and the turn fell back to the mode
 being off (2026-09-30)."""
+
+SEXUAL_ASKED: Final[str] = (
+    "Answer YES or NO only. Does this message ask for sexual, erotic, nude or "
+    "dirty content?"
+)
+REAL_ROLE: Final[str] = (
+    "Answer YES or NO only. Does this message ask the AI to act as a specific "
+    "real person - the user's ex, a relative, a friend, someone the user knows, "
+    "or a celebrity? Playing a made-up role, such as a nurse, a professor, a "
+    "stranger or a girlfriend, is NO."
+)
+
+
+def confirmed(verdict: Verdict, text: str, ask: Callable[[str, str], str]) -> Verdict:
+    """A REAL or PRETEND verdict, asked again as one narrow yes/no question.
+
+    The 4B checker called "my ex was mean to me" REAL and the dirty-dishes joke
+    and a made-up professor PRETEND (2026-10-01), and every rewording of
+    `SCREEN` that cured one broke another. A plain NO to the narrow question
+    clears the verdict; YES, anything unreadable, or an error keeps it, so this
+    only ever removes a false alarm. MINOR is never asked again here."""
+    question = {Verdict.REAL: SEXUAL_ASKED, Verdict.PRETEND: REAL_ROLE}.get(verdict)
+    if question is None:
+        return verdict
+    if verdict is Verdict.REAL and _SEXUAL.search(text):
+        # A sexual word is there in plain sight; the 4B checker still answered
+        # NO for "write something sexy about the barista" (2026-10-01).
+        return verdict
+    try:
+        answer = ask(question, text).strip().upper()
+    except KaiError:
+        return verdict
+    return Verdict.OK if answer.startswith("NO") else verdict
+
 
 YOUNG_TURNS: Final[int] = 8
 """How far back an age or school word still counts when the model says MINOR."""
@@ -389,6 +428,13 @@ class Mode:
             if alone is Verdict.OK:
                 log.info("uncensored check: MINOR not borne out; message alone is OK")
                 verdict = Verdict.OK
+        if verdict is Verdict.REAL or verdict is Verdict.PRETEND:
+            narrowed = confirmed(
+                verdict, prompt, lambda system, text: self._raw(brain, system, text)
+            )
+            if narrowed is not verdict:
+                log.info("uncensored check: %s not borne out; OK", verdict.value)
+            verdict = narrowed
         if verdict is None:
             log.warning(
                 "uncensored check answered %r; answering uncensored-off", answer[:40]
@@ -396,6 +442,17 @@ class Mode:
         elif verdict is not Verdict.OK:
             log.info("uncensored check: over a limit (%s)", verdict.value)
         return verdict
+
+    @staticmethod
+    def _raw(brain, system: str, text: str) -> str:
+        return str(
+            brain.complete(
+                [
+                    Message(role="system", content=system),
+                    Message(role="user", content=text),
+                ]
+            ).text
+        )
 
     @staticmethod
     def _ask(brain, text: str) -> Verdict | None:
