@@ -1,7 +1,8 @@
 # Her body: touch, movement, scenes (Phase 6, track 3)
 
 Everything here is the avatar on the home page. The code is
-`backend/avatar/body.js` (touch, movement, clips), `backend/avatar/canvas/scenes.js`
+`backend/avatar/body.js` (touch, movement, clips), `backend/avatar/gestures.js`
+(hands), `backend/avatar/canvas/scenes.js`
 (backgrounds), and a few lines in `backend/device.py`, `backend/mood.py` and
 `routes/device.py`.
 
@@ -30,6 +31,36 @@ Five motions: `walk` (a stroll to another spot), `sit`, `stand`, `closer`, `back
 Without any animation files the motion is procedural: legs and arms swing from
 a stride phase, and sitting lowers her hips onto a stool. In the head-and-shoulders
 view the camera goes down with her when she sits, and she never walks out of frame.
+
+## Hands (2026-10-01)
+
+Nine gestures: `wave`, `point`, `clap`, `heart` (both hands), `shrug`,
+`stretch`, `pickup`, `putdown`, `drink`. Asked for exactly like a motion - a
+`<wave>` marker in a reply, the **Hands** row under Move in the wardrobe panel,
+or `PUT /device/motion {"motion": "wave"}` - and drawn by `gestures.js`, blended
+in and out over her idle pose. The legs stay `body.js`'s, so she can wave while
+she walks.
+
+- **Picking up** brings a small side table, at her right hand and a little in
+  front, with something on it - a cup, a book, a flower or an apple, in turn.
+  She leans, reaches, closes her hand on it and lifts it to her chest, and holds
+  it (walking included) until `putdown`, which sets it back on the table before
+  the table fades. The thing sits at the centre of her grip, kept upright.
+- **Drink** needs a cup: with nothing in hand she picks one up first, holding
+  something else she puts it down first, then she sips.
+- **Reloading** the page while she holds something: she is holding a cup again.
+- **She knows**: while she is seated or holding something, her context says so,
+  so "put it down" means something to her.
+- One move and one gesture per reply: `<sit>` and "*picks up the cup*" in the
+  same reply do both.
+- An action between asterisks counts, for both models: "*waves*", "*picks up
+  the mug*", "*takes a sip*", "*puts it down*" (`mood._ACTIONS`). A bare word
+  never does for a gesture - "Point taken." opens a sentence.
+
+The angles were measured on Manuka (VRM 0.x) in the browser: on her right arm
++Z raises the upper arm and +Y swings it forward, the left arm mirrors, and a
+right finger curls toward the palm with -Z. A thumbs-up was tried and left out:
+the thumb needs finer angles than could be checked.
 
 ## Animation clips (optional)
 

@@ -713,6 +713,20 @@ def _with_line(context: str | None, line: str) -> str:
     return f"{context}\n\n{line}" if context else line
 
 
+def _move(device: Device, stripper: mood_marker.Stripper, done: set[str]) -> None:
+    """Send her body what this reply asked of it: one move and one gesture a
+    turn, each the first of its kind. The model put <sit> before "*Picks up
+    the cup*" when asked to pick it up, and the first marker used to be the
+    only one (2026-10-01)."""
+    from kai.backend.device import MOVES
+
+    for name in stripper.motions:
+        kind = "move" if name in MOVES else "hands"
+        if kind not in done:
+            done.add(kind)
+            device.update(motion=name)
+
+
 def _sse(event: str, data: dict) -> str:
     """One Server-Sent Events frame."""
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
@@ -771,7 +785,7 @@ def _stream_events(
     # the `done` frame can name the model that actually answered rather than the
     # one that was picked first.
     chosen: list[Selection] = []
-    moved = False
+    moved: set[str] = set()  # "move", "hands": what this turn already sent
     felt = False
     try:
         assembled = _assemble(
@@ -922,9 +936,7 @@ def _stream_events(
                 if stripper is not None:
                     was = stripper.mood
                     fragment = stripper.feed(fragment)
-                    if stripper.motion is not None and not moved:
-                        moved = True
-                        device.update(motion=stripper.motion)
+                    _move(device, stripper, moved)
                     if stripper.mood is not None and was is None:
                         # As early as it can be known, which is the point: the
                         # face should change as Kai starts speaking, not after.
@@ -941,8 +953,8 @@ def _stream_events(
             if stripper is not None and (tail := stripper.flush()):
                 collected.append(tail)
                 yield _sse("token", {"text": tail})
-            if stripper is not None and stripper.motion is not None and not moved:
-                device.update(motion=stripper.motion)
+            if stripper is not None:
+                _move(device, stripper, moved)
     except KaiError as exc:
         status, hint = status_for(exc)
         log.error("stream failed: %s: %s", type(exc).__name__, exc)
