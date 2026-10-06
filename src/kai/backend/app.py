@@ -395,9 +395,7 @@ def create_app(
         )
         app.state.camera = runtime.hold(
             "camera",
-            camera
-            if camera is not None
-            else CameraCapture(resolved_config.camera),
+            camera if camera is not None else CameraCapture(resolved_config.camera),
         )
         app.state.skills = runtime.own(
             "skills", skills, lambda: Skills.from_config(resolved_config), closer=None

@@ -132,8 +132,7 @@ def test_camera_captures_one_frame_only_when_explicitly_requested(build):
     seen = []
     camera = Camera()
     vision = Vision(
-        describer=lambda data, fmt, prompt: seen.append((data, fmt, prompt))
-        or "clear",
+        describer=lambda data, fmt, prompt: seen.append((data, fmt, prompt)) or "clear",
         model="fake-vlm",
     )
     with build(vision, camera) as client:
