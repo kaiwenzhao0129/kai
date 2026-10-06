@@ -21,6 +21,7 @@ from kai.backend import adult, nightly
 from kai.backend.actions import BUILTIN as BUILTIN_ACTIONS
 from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
+from kai.backend.camera import CameraCapture
 from kai.backend.device import Device, Touches
 from kai.backend.errors import install_handlers
 from kai.backend.interface import Interface
@@ -304,6 +305,7 @@ def create_app(
     events: Events | None = None,
     outbound: Outbound | None = None,
     vision: Vision | None = None,
+    camera: CameraCapture | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
     voice: Voice | None = None,
@@ -390,6 +392,12 @@ def create_app(
         )
         app.state.vision = runtime.own(
             "vision", vision, lambda: _build_vision(resolved_config), closer=None
+        )
+        app.state.camera = runtime.hold(
+            "camera",
+            camera
+            if camera is not None
+            else CameraCapture(resolved_config.camera),
         )
         app.state.skills = runtime.own(
             "skills", skills, lambda: Skills.from_config(resolved_config), closer=None

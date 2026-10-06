@@ -108,6 +108,10 @@ class VisionUnavailableError(VisionError):
     """
 
 
+class CameraUnavailableError(VisionError):
+    """A requested camera frame could not be captured from this host."""
+
+
 class VisionUnsupportedError(VisionError):
     """The format is not one Kai handles, or no vision model is configured."""
 

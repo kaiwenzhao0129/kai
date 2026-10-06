@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from kai.backend import create_app
 from kai.brain import Brain
-from kai.errors import VisionError, VisionUnavailableError
+from kai.errors import CameraUnavailableError, VisionError, VisionUnavailableError
 from kai.vision import Vision
 
 PNG = base64.b64decode(
@@ -21,7 +21,7 @@ PNG = base64.b64decode(
 
 @pytest.fixture
 def build(config, adapter, memory, personality, planner, speech, diary, tmp_path):
-    def make(vision):
+    def make(vision, camera=None):
         app = create_app(
             config=replace(
                 config,
@@ -34,6 +34,7 @@ def build(config, adapter, memory, personality, planner, speech, diary, tmp_path
             speech=speech,
             diary=diary,
             vision=vision,
+            camera=camera,
         )
         return TestClient(app, raise_server_exceptions=False)
 
@@ -117,6 +118,64 @@ def test_a_picture_kai_cannot_parse_is_still_a_422(build):
             "/vision/describe", json={"image": base64.b64encode(PNG).decode()}
         )
     assert response.status_code == 422
+
+
+def test_camera_captures_one_frame_only_when_explicitly_requested(build):
+    class Camera:
+        def __init__(self):
+            self.calls = 0
+
+        def capture(self):
+            self.calls += 1
+            return PNG
+
+    seen = []
+    camera = Camera()
+    vision = Vision(
+        describer=lambda data, fmt, prompt: seen.append((data, fmt, prompt))
+        or "clear",
+        model="fake-vlm",
+    )
+    with build(vision, camera) as client:
+        response = client.post(
+            "/vision/camera",
+            json={"detail": "brief", "prompt": "Is anyone in view?"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["text"] == "clear"
+    assert response.json()["source"] == "camera"
+    assert "Is anyone in view?" in seen[0][2]
+    assert camera.calls == 1
+    assert base64.b64encode(PNG).decode() not in response.text
+
+
+def test_camera_is_not_opened_without_a_vision_model(build):
+    class Camera:
+        calls = 0
+
+        def capture(self):
+            self.calls += 1
+            return PNG
+
+    camera = Camera()
+    with build(Vision(), camera) as client:
+        response = client.post("/vision/camera", json={})
+
+    assert response.status_code == 501
+    assert camera.calls == 0
+
+
+def test_camera_capture_failure_is_a_503(build):
+    class Camera:
+        def capture(self):
+            raise CameraUnavailableError("no frame")
+
+    with build(_seeing(), Camera()) as client:
+        response = client.post("/vision/camera", json={})
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "no frame"
 
 
 def test_bad_base64_is_a_422(build):

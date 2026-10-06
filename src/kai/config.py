@@ -698,6 +698,16 @@ class VisionConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class CameraConfig:
+    """Host camera settings for explicitly requested, one-shot captures."""
+
+    device: Path = Path("/dev/video0")
+    width: int = 1280
+    height: int = 720
+    timeout_s: float = 8.0
+
+
+@dataclass(frozen=True, slots=True)
 class OutboundConfig:
     """How Kai reaches the user, if it can.
 
@@ -1032,6 +1042,7 @@ class Config:
     tasks: TasksConfig = TasksConfig()
     events: EventsConfig = EventsConfig()
     vision: VisionConfig = VisionConfig()
+    camera: CameraConfig = CameraConfig()
     outbound: OutboundConfig = OutboundConfig()
     voice: VoiceConfig = VoiceConfig()
 
@@ -1477,6 +1488,27 @@ def load_config(
         keep_alive=get("KAI_VISION_KEEP_ALIVE", "5m").strip() or "5m",
     )
 
+    camera_width = _int(
+        "KAI_CAMERA_WIDTH", get("KAI_CAMERA_WIDTH", "1280"), minimum=160
+    )
+    camera_height = _int(
+        "KAI_CAMERA_HEIGHT", get("KAI_CAMERA_HEIGHT", "720"), minimum=120
+    )
+    if camera_width > 3840 or camera_height > 2160:
+        raise ConfigError("KAI_CAMERA_WIDTH/HEIGHT must not exceed 3840x2160")
+    camera_timeout = _optional_float(
+        "KAI_CAMERA_TIMEOUT_S",
+        get("KAI_CAMERA_TIMEOUT_S", "8"),
+        low=0.5,
+        high=60.0,
+    )
+    camera = CameraConfig(
+        device=Path(get("KAI_CAMERA_DEVICE", "/dev/video0").strip() or "/dev/video0"),
+        width=camera_width,
+        height=camera_height,
+        timeout_s=camera_timeout if camera_timeout is not None else 8.0,
+    )
+
     events = EventsConfig(
         producers=frozenset(
             part.strip().lower()
@@ -1579,6 +1611,7 @@ def load_config(
         tasks=task_settings,
         events=events,
         vision=vision,
+        camera=camera,
         outbound=outbound,
         personality=personality,
         speech=speech,

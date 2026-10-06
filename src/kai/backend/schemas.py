@@ -1217,6 +1217,13 @@ class DescribePathRequest(BaseModel):
     prompt: str | None = None
 
 
+class CameraCaptureRequest(BaseModel):
+    """Options for one explicit camera frame and description."""
+
+    detail: Literal["brief", "full", "text"] = "full"
+    prompt: Annotated[str | None, Field(default=None, max_length=1_000)] = None
+
+
 class ImageDescription(BaseModel):
     """What a model said about an image. The image itself is not kept."""
 

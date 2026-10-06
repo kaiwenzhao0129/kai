@@ -14,6 +14,7 @@ from kai.errors import (
     AdapterUnavailableError,
     BrainError,
     BrainTimeoutError,
+    CameraUnavailableError,
     ConfigError,
     DiaryNotFoundError,
     EmergencyStopError,
@@ -119,6 +120,12 @@ STATUS_MAP: tuple[tuple[type[KaiError], int, str | None], ...] = (
         503,
         "The machine serving KAI_VISION_BASE_URL did not answer. Since "
         "2026-09-14 that is a second computer, and it may simply be asleep.",
+    ),
+    (
+        CameraUnavailableError,
+        503,
+        "Check KAI_CAMERA_DEVICE, ffmpeg, and Kai's read permission "
+        "for the video device.",
     ),
     # Ordered after the line above on purpose: this table matches the first
     # entry an error is an instance of, and `VisionUnavailableError` is a
