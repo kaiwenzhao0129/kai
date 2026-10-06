@@ -152,11 +152,48 @@ time they disagreed one of them would be wrong.
 
 `/vision/camera` is an explicit, on-demand capture: one request opens the local
 V4L2 camera, reads one JPEG frame into memory, and sends it directly to the same
-vision path. The frame is not written to disk or included in the response. No
-background capture runs. Configure the device and bounded capture settings with
+vision path. The frame is not written to disk or included in the response.
+Configure the device and bounded capture settings with
 `KAI_CAMERA_DEVICE`, `KAI_CAMERA_WIDTH`, `KAI_CAMERA_HEIGHT`, and
 `KAI_CAMERA_TIMEOUT_S`. The endpoint returns 501 when no vision model is
 configured and 503 when the camera or its capture utility is unavailable.
+
+### Gaming PC gate and optional live recognition
+
+Camera inference is pinned to the `gaming-pc` Ollama node. Camera requests fail
+closed if that node, its configured model, or the PC workload monitor is
+unavailable; they never fall back to the Venus GPU. The monitor reports the
+Gaming PC's foreground process and GPU use. Photo/video editors and fullscreen
+or GPU-heavy foreground apps pause camera inference. The web app and Venus chat
+remain available while the PC is busy or offline.
+The monitor rechecks the PC every five seconds and unloads only the vision model
+after a workload begins, freeing its VRAM without stopping the separate chat
+model. It pauses when the Windows session is locked or workload state is
+unknown.
+
+`KAI_CAMERA_WORKLOAD_URL` names the monitor endpoint on the Gaming PC. If
+`KAI_CAMERA_LIVE_ENABLED=true`, Kai captures one frame immediately and then at
+`KAI_CAMERA_INTERVAL_S` (minimum 30 seconds, default 60) only while the PC
+reports idle and its Ollama API confirms the configured vision model is present.
+`GET /vision/camera/live` returns the current gate state and latest brief text.
+Frames are discarded after each request; only that latest text is kept in
+process memory and it disappears when Kai restarts. The live monitor is off by
+default. Install the PC monitor with
+`deploy/windows/install-kai-camera-workload.ps1` from an elevated PowerShell
+window (it adds one inbound rule limited to Venus's tailnet IP), then set
+`KAI_CAMERA_WORKLOAD_URL`, `KAI_CAMERA_LIVE_ENABLED=true`, and
+`KAI_CAMERA_INTERVAL_S` on Venus to enable it. `KAI_NODES` must name the same
+reachable Gaming PC Ollama URL as `KAI_VISION_BASE_URL`; startup refuses live
+mode if they differ. The detector starts at Windows user logon; while logged
+out or locked it reports unavailable/busy, so camera analysis stays paused.
+
+To remove the PC detector, run elevated PowerShell:
+
+```powershell
+Unregister-ScheduledTask -TaskName "Kai Camera Workload Status" -Confirm:$false
+Remove-NetFirewallRule -DisplayName "Kai Camera Workload Status from Venus"
+Remove-Item "$env:ProgramData\Kai\kai-camera-workload.ps1"
+```
 
 ## Three detail levels
 

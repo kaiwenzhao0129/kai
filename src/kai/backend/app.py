@@ -22,6 +22,7 @@ from kai.backend.actions import BUILTIN as BUILTIN_ACTIONS
 from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
 from kai.backend.camera import CameraCapture
+from kai.backend.camera_monitor import CameraMonitor
 from kai.backend.device import Device, Touches
 from kai.backend.errors import install_handlers
 from kai.backend.interface import Interface
@@ -306,6 +307,7 @@ def create_app(
     outbound: Outbound | None = None,
     vision: Vision | None = None,
     camera: CameraCapture | None = None,
+    camera_monitor: CameraMonitor | None = None,
     speech: Speech | None = None,
     diary: Diary | None = None,
     voice: Voice | None = None,
@@ -397,6 +399,18 @@ def create_app(
             "camera",
             camera if camera is not None else CameraCapture(resolved_config.camera),
         )
+        app.state.camera_monitor = runtime.own(
+            "camera-monitor",
+            camera_monitor,
+            lambda: CameraMonitor(
+                resolved_config.camera,
+                resolved_config.vision,
+                resolved_config.nodes,
+                app.state.camera,
+                app.state.vision,
+            ),
+        )
+        app.state.camera_monitor.start()
         app.state.skills = runtime.own(
             "skills", skills, lambda: Skills.from_config(resolved_config), closer=None
         )

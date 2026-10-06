@@ -15,7 +15,7 @@ import base64
 
 from fastapi import APIRouter
 
-from kai.backend.deps import CameraDep, ConfigDep, VisionDep
+from kai.backend.deps import CameraDep, CameraMonitorDep, ConfigDep, VisionDep
 from kai.backend.schemas import (
     CameraCaptureRequest,
     DescribeImageRequest,
@@ -91,7 +91,10 @@ def describe_path(
     summary="Look through the camera once",
 )
 def describe_camera(
-    request: CameraCaptureRequest, camera: CameraDep, vision: VisionDep
+    request: CameraCaptureRequest,
+    camera: CameraDep,
+    camera_monitor: CameraMonitorDep,
+    vision: VisionDep,
 ) -> ImageDescription:
     """Capture one frame only for this explicit request, then describe and drop it."""
     if not vision.available:
@@ -99,7 +102,11 @@ def describe_camera(
             "no vision model is configured. Set KAI_VISION_MODEL before "
             "requesting a camera frame."
         )
+    camera_monitor.require_available()
     frame = camera.capture()
+    # Capturing is local and quick; confirm the remote workload gate again
+    # immediately before transferring any pixels to the model.
+    camera_monitor.require_available()
     return _to_schema(
         vision.look(
             frame,
@@ -108,3 +115,9 @@ def describe_camera(
             prompt=request.prompt,
         )
     )
+
+
+@router.get("/camera/live", summary="Live camera recognition status")
+def camera_live(camera_monitor: CameraMonitorDep) -> dict:
+    """Expose only ephemeral recognition text and workload-gate state."""
+    return camera_monitor.snapshot()
