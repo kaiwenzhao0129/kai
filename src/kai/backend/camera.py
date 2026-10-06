@@ -97,7 +97,8 @@ class CameraCapture:
             detail = lines[-1][:240] if lines else "no frame was returned"
             raise CameraUnavailableError(f"could not capture from {device}: {detail}")
         if len(result.stdout) > MAX_BYTES:
+            limit_mb = MAX_BYTES // (1024 * 1024)
             raise CameraUnavailableError(
-                f"captured frame exceeds the {MAX_BYTES // (1024 * 1024)} MB image limit"
+                f"captured frame exceeds the {limit_mb} MB image limit"
             )
         return result.stdout
