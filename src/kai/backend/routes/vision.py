@@ -15,14 +15,15 @@ import base64
 
 from fastapi import APIRouter
 
-from kai.backend.deps import ConfigDep, VisionDep
+from kai.backend.deps import CameraDep, ConfigDep, VisionDep
 from kai.backend.schemas import (
+    CameraCaptureRequest,
     DescribeImageRequest,
     DescribePathRequest,
     ImageDescription,
     VisionStatus,
 )
-from kai.errors import VisionError
+from kai.errors import VisionError, VisionUnsupportedError
 from kai.vision import Description, Detail
 
 router = APIRouter(prefix="/vision", tags=["vision"])
@@ -82,3 +83,28 @@ def describe_path(
     """
     image = vision.read(request.path, allowed=config.tools.allowed_paths)
     return _to_schema(vision.describe(image, Detail(request.detail), request.prompt))
+
+
+@router.post(
+    "/camera",
+    response_model=ImageDescription,
+    summary="Look through the camera once",
+)
+def describe_camera(
+    request: CameraCaptureRequest, camera: CameraDep, vision: VisionDep
+) -> ImageDescription:
+    """Capture one frame only for this explicit request, then describe and drop it."""
+    if not vision.available:
+        raise VisionUnsupportedError(
+            "no vision model is configured. Set KAI_VISION_MODEL before "
+            "requesting a camera frame."
+        )
+    frame = camera.capture()
+    return _to_schema(
+        vision.look(
+            frame,
+            detail=Detail(request.detail),
+            source="camera",
+            prompt=request.prompt,
+        )
+    )

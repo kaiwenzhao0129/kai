@@ -22,7 +22,7 @@ remembered machine.
 | ethernet 1 | `enp88s0`, 1000 Mb/s, `192.168.0.63`, the route to everything |
 | ethernet 2 | `enp89s0`, **2500 Mb/s, carrier up, no address** — see below |
 | SFP+ | two ports, no carrier, unused |
-| camera | **none** — `/dev/video*` matches nothing |
+| camera | Microdia USB camera (`0c45:6360`), `/dev/video0`; on-demand V4L2 capture tested 2026-10-05 |
 | audio | 9 playback devices, 1 capture device |
 | VRAM in use | 10.48 of 12 GB with the chat model and the embedder resident |
 

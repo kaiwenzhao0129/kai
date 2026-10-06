@@ -131,7 +131,7 @@ A caller controls the filename and does not control the first eight bytes, so
 boundary on its own — a decoder is what would be attacked — but claiming a
 format the file does not have should not be free.
 
-## Two ways in, because they answer different questions
+## Three ways in, because they answer different questions
 
 ```bash
 curl -X POST localhost:8765/vision/describe \
@@ -139,6 +139,9 @@ curl -X POST localhost:8765/vision/describe \
 
 curl -X POST localhost:8765/vision/describe-path \
   -d '{"path": "/srv/media/shot.png", "detail": "text"}'
+
+curl -X POST localhost:8765/vision/camera \
+  -d '{"detail": "brief", "prompt": "Is anyone in view?"}'
 ```
 
 An upload is *"look at this"*, which is what a client holding an image needs. A
@@ -146,6 +149,14 @@ path is *"look at that file"*, which is what a run or a task needs — and it is
 confined to `KAI_TOOLS_ALLOWED_PATHS`, the same list the file tools use. A
 second list for vision would be a second thing to keep in step, and the first
 time they disagreed one of them would be wrong.
+
+`/vision/camera` is an explicit, on-demand capture: one request opens the local
+V4L2 camera, reads one JPEG frame into memory, and sends it directly to the same
+vision path. The frame is not written to disk or included in the response. No
+background capture runs. Configure the device and bounded capture settings with
+`KAI_CAMERA_DEVICE`, `KAI_CAMERA_WIDTH`, `KAI_CAMERA_HEIGHT`, and
+`KAI_CAMERA_TIMEOUT_S`. The endpoint returns 501 when no vision model is
+configured and 503 when the camera or its capture utility is unavailable.
 
 ## Three detail levels
 

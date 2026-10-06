@@ -9,7 +9,16 @@ where the gate is stated rather than worked around.
 
 ---
 
-## The pipeline this module is asked for cannot be built here
+## Update — camera available, one-shot input added (2026-10-05)
+
+A Microdia USB camera (`0c45:6360`) is now connected to Venus. The backend adds
+`POST /vision/camera`, which captures one frame only for an explicit request,
+passes it through Module 8, and drops it. It does not implement continuous
+frame processing, detection, or temporal context. The configured satellite
+vision model is currently unreachable from Venus; an in-memory smoke test using
+the local `moondream` model succeeded. See [`../docs/vision.md`](../docs/vision.md).
+
+## The continuous pipeline this module is asked for remains deferred
 
 [`phase-3.md`](phase-3.md) asks for Module 8 expanded into a perception
 pipeline:

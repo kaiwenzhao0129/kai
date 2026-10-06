@@ -29,20 +29,23 @@ and it would be a poor note to finish on.
 | **reason** | true | Module 7 plans, Module 13 runs them, Module 25 lets a conversation propose one |
 | **use tools** | true, with a stated limit | Module 6; the loop runs READ tools and every write stops for a person |
 | **execute tasks** | true | Module 17; a scheduled task can work an entire plan |
-| **see through a camera** | **false** | there is no camera |
+| **see through a camera** | false at the v1 freeze; added afterward | `POST /vision/camera` |
 | **use multiple machines and models** | half | models yes; machines capable but none configured |
 | **recover from common failures** | true | Module 30, nine failures induced and survived |
 
-### The one that is false, and why it stays false
+### The v1 camera claim, and the later addition
 
-There is no camera. `/dev/video*` matches nothing, `KAI_VISION_*` is unset, and
-the GPU has roughly 1.7 GB free with the chat model resident — not enough for a
-second one. `specs/28-vision.md` records all three, measured.
+At the v1 freeze there was no camera, `KAI_VISION_*` was unset, and the GPU had
+roughly 1.7 GB free with the chat model resident. `specs/28-vision.md` records
+that measured state. On 2026-10-05 a Microdia USB camera was connected to Venus
+and a post-v1 `POST /vision/camera` endpoint was added. It captures one frame
+only for an explicit request, describes it, then drops the frame. It does not
+run continuously. The endpoint requires a configured vision model; the normal
+deployment may still refuse when the satellite is unreachable.
 
-Kai can be *shown* an image: `POST /chat/image` describes it and answers a
-question about it. That is not the same claim and this release does not make it
-one. **v1 ships without sight**, and the sentence in the roadmap is corrected
-rather than quietly satisfied by something adjacent.
+Kai can also be *shown* an image through `POST /chat/image`. The explicit
+camera endpoint is the post-v1 addition that makes a live frame available on
+request; it does not imply unattended observation.
 
 ### The one that is half
 
@@ -95,9 +98,8 @@ built, half-built, or blocked, and only the specs and the code said so.
 
 - A test that asserts each true claim end to end, so the release notes cannot
   quietly stop being true. A claim in prose rots; a claim with a test does not.
-- The false claim is asserted as false, with its reason, so that the day a
-  camera appears the test fails and somebody updates the release rather than
-  discovering the gap from a user.
+- The original false camera claim was asserted as false at the v1 freeze. A
+  later camera addition updates the test to assert the new on-demand behavior.
 - Version becomes `1.0.0` in `pyproject.toml` and `kai/__init__.py`, and the one
   test that hardcodes `0.1.0` is updated with it.
 - `README.md` says what v1 is and what it is not. Its status section currently
