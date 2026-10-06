@@ -14,6 +14,7 @@ from fastapi import Depends, Request
 
 from kai.backend.adult import Mode
 from kai.backend.camera import CameraCapture
+from kai.backend.camera_monitor import CameraMonitor
 from kai.backend.context import Grounding
 from kai.backend.device import Device
 from kai.backend.interface import Interface
@@ -135,6 +136,10 @@ def get_camera(request: Request) -> CameraCapture:
     return request.app.state.camera
 
 
+def get_camera_monitor(request: Request) -> CameraMonitor:
+    return request.app.state.camera_monitor
+
+
 def get_scheduler(request: Request):
     return request.app.state.scheduler
 
@@ -208,6 +213,7 @@ EventsDep = Annotated[Events, Depends(get_events)]
 OutboundDep = Annotated[Outbound, Depends(get_outbound)]
 VisionDep = Annotated[Vision, Depends(get_vision)]
 CameraDep = Annotated[CameraCapture, Depends(get_camera)]
+CameraMonitorDep = Annotated[CameraMonitor, Depends(get_camera_monitor)]
 SchedulerDep = Annotated[Any, Depends(get_scheduler)]
 OrchestratorDep = Annotated[Any, Depends(get_orchestrator)]
 SpeechDep = Annotated[Speech, Depends(get_speech)]

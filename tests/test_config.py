@@ -61,6 +61,34 @@ def test_invalid_values_raise(
         load_config(environ=environ, env_file=tmp_path / "missing.env")
 
 
+def test_live_camera_refuses_a_local_or_unlisted_vision_backend(tmp_path: Path) -> None:
+    env = {
+        "KAI_CAMERA_LIVE_ENABLED": "true",
+        "KAI_CAMERA_WORKLOAD_URL": "http://100.114.70.81:11435/status",
+        "KAI_VISION_MODEL": "qwen2.5vl:7b",
+        "KAI_VISION_BASE_URL": "http://127.0.0.1:11434",
+        "KAI_NODES": "gaming-pc=ollama@http://10.10.10.2:11434",
+    }
+    with pytest.raises(ConfigError, match="local fallback is forbidden"):
+        load_config(environ=env, env_file=tmp_path / "missing.env")
+
+
+def test_live_camera_accepts_only_the_named_gaming_pc(tmp_path: Path) -> None:
+    config = load_config(
+        environ={
+            "KAI_CAMERA_LIVE_ENABLED": "true",
+            "KAI_CAMERA_WORKLOAD_URL": "http://100.114.70.81:11435/status",
+            "KAI_VISION_MODEL": "qwen2.5vl:7b",
+            "KAI_VISION_BASE_URL": "http://10.10.10.2:11434/",
+            "KAI_NODES": "gaming-pc=ollama@http://10.10.10.2:11434",
+        },
+        env_file=tmp_path / "missing.env",
+    )
+
+    assert config.camera.live_enabled
+    assert config.camera.interval_s == 60
+
+
 def test_config_is_immutable(tmp_path: Path) -> None:
     config = load_config(environ={}, env_file=tmp_path / "missing.env")
     with pytest.raises(AttributeError):

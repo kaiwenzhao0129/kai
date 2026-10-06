@@ -465,11 +465,14 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 
 **Open**
 
-- **D2 vision** — the camera is now connected on Venus and the explicit,
-  one-frame `/vision/camera` path is implemented and smoke-tested with the
-  local `moondream` model. The configured `qwen2.5vl:7b` satellite is currently
-  unreachable from Venus, so its end-to-end route must be rechecked when the
-  Gaming PC is back online. No continuous capture or image retention.
+- **D2 vision** — the on-demand `/vision/camera` path is deployed and verified
+  end to end with PC-hosted `qwen2.5vl:7b` over Tailscale (2026-10-05); frames
+  are transient. A 2026-10-06 follow-up adds strict `gaming-pc`-only routing,
+  a Windows foreground workload gate, and optional 60-second live descriptions
+  that pause for editing/GPU-heavy apps and unload only the vision model. The
+  code is on `feat/camera-workload-governor`; the PC workload endpoint and
+  runtime enablement still need installation/deployment after review. The web
+  and Venus chat remain available when the PC is off.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.

@@ -9,7 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kai.backend import create_app
+from kai.backend.camera_monitor import CameraMonitor
 from kai.brain import Brain
+from kai.config import CameraConfig, NodesConfig, NodeSpec, VisionConfig
 from kai.errors import CameraUnavailableError, VisionError, VisionUnavailableError
 from kai.vision import Vision
 
@@ -21,7 +23,17 @@ PNG = base64.b64decode(
 
 @pytest.fixture
 def build(config, adapter, memory, personality, planner, speech, diary, tmp_path):
-    def make(vision, camera=None):
+    class CameraGate:
+        def require_available(self):
+            return None
+
+        def snapshot(self):
+            return {"state": "ready", "last_description": None}
+
+        def start(self):
+            return None
+
+    def make(vision, camera=None, camera_monitor=None):
         app = create_app(
             config=replace(
                 config,
@@ -35,6 +47,7 @@ def build(config, adapter, memory, personality, planner, speech, diary, tmp_path
             diary=diary,
             vision=vision,
             camera=camera,
+            camera_monitor=camera_monitor or CameraGate(),
         )
         return TestClient(app, raise_server_exceptions=False)
 
@@ -163,6 +176,50 @@ def test_camera_is_not_opened_without_a_vision_model(build):
 
     assert response.status_code == 501
     assert camera.calls == 0
+
+
+def test_camera_is_not_opened_when_the_pc_workload_gate_is_closed(build):
+    class Camera:
+        calls = 0
+
+        def capture(self):
+            self.calls += 1
+            return PNG
+
+    class BusyGate:
+        def require_available(self):
+            raise VisionUnavailableError("camera paused for Photoshop")
+
+        def snapshot(self):
+            return {"state": "paused"}
+
+        def start(self):
+            return None
+
+    camera = Camera()
+    with build(_seeing(), camera, BusyGate()) as client:
+        response = client.post("/vision/camera", json={})
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "camera paused for Photoshop"
+    assert camera.calls == 0
+
+
+def test_camera_gate_refuses_a_vision_target_other_than_gaming_pc():
+    monitor = CameraMonitor(
+        CameraConfig(workload_url="http://127.0.0.1:1/status"),
+        VisionConfig(model="qwen2.5vl:7b", base_url="http://127.0.0.1:11434"),
+        NodesConfig(
+            remote=(NodeSpec("local-copy", "ollama", "http://127.0.0.1:11434"),)
+        ),
+        camera=object(),
+        vision=_seeing(),
+    )
+
+    allowed, reason = monitor.availability()
+
+    assert not allowed
+    assert "restricted to the gaming-pc" in reason
 
 
 def test_camera_capture_failure_is_a_503(build):

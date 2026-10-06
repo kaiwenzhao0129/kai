@@ -26,10 +26,12 @@ is unavailable, saying which.
 **What v1 does not do**, stated because a release that only lists its strengths
 is a brochure:
 
-- **It does not watch continuously.** Since 2026-10-05, Kai can capture one
-  frame from the camera when a caller explicitly requests `/vision/camera`, if
-  a vision model is configured. Frames are described and dropped; no
-  background capture runs. See [`docs/vision.md`](docs/vision.md).
+- **It does not keep a video archive.** Since 2026-10-05, Kai can capture one
+  frame on an explicit `/vision/camera` request. An optional live mode is being
+  added behind a runtime flag: one frame per minute, only while the Gaming PC
+  is idle, with frames dropped and only the latest text held in memory. It is
+  disabled by default and requires the Windows workload monitor. See
+  [`docs/vision.md`](docs/vision.md).
 
   **It can now be shown one, and it answers.** Since 2026-09-14 `qwen2.5vl:7b`
   runs on the second machine's RX 9070 XT, so `/chat/image` describes a picture

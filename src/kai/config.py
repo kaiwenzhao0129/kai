@@ -681,7 +681,8 @@ class VisionConfig:
     Empty is the default and means Kai cannot see. That is a deployment choice,
     not a fault: a vision model does not fit in 12 GB alongside `qwen3:14b`, so
     turning this on means accepting a model swap - about 7 s each way - on any
-    request that involves a picture.
+    request that involves a picture. Background camera observations are a
+    separate opt-in and are gated to the idle Gaming PC.
     """
 
     model: str = ""
@@ -699,12 +700,16 @@ class VisionConfig:
 
 @dataclass(frozen=True, slots=True)
 class CameraConfig:
-    """Host camera settings for explicitly requested, one-shot captures."""
+    """Host camera settings and the PC workload gate for one-shot capture."""
 
     device: Path = Path("/dev/video0")
     width: int = 1280
     height: int = 720
     timeout_s: float = 8.0
+    workload_url: str = ""
+    """Gaming-PC foreground workload status; unavailable means camera is off."""
+    live_enabled: bool = False
+    interval_s: int = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -1507,6 +1512,13 @@ def load_config(
         width=camera_width,
         height=camera_height,
         timeout_s=camera_timeout if camera_timeout is not None else 8.0,
+        workload_url=get("KAI_CAMERA_WORKLOAD_URL", "").strip().rstrip("/"),
+        live_enabled=_bool(
+            "KAI_CAMERA_LIVE_ENABLED", get("KAI_CAMERA_LIVE_ENABLED", "false")
+        ),
+        interval_s=_int(
+            "KAI_CAMERA_INTERVAL_S", get("KAI_CAMERA_INTERVAL_S", "60"), minimum=30
+        ),
     )
 
     events = EventsConfig(
@@ -1580,6 +1592,27 @@ def load_config(
         local_name=get("KAI_NODE_NAME", "local").strip() or "local",
         remote=parse_nodes(get("KAI_NODES", "")),
     )
+
+    if camera.live_enabled:
+        if not vision.model or not vision.base_url:
+            raise ConfigError(
+                "KAI_CAMERA_LIVE_ENABLED requires a configured remote vision model"
+            )
+        vision_node = next(
+            (node for node in nodes.remote if node.name == "gaming-pc"), None
+        )
+        if vision_node is None or vision_node.base_url.rstrip(
+            "/"
+        ) != vision.base_url.rstrip("/"):
+            raise ConfigError(
+                "camera vision must use the gaming-pc Ollama node; local fallback "
+                "is forbidden"
+            )
+        if not camera.workload_url:
+            raise ConfigError(
+                "KAI_CAMERA_LIVE_ENABLED requires KAI_CAMERA_WORKLOAD_URL; "
+                "camera processing fails closed without the PC workload monitor"
+            )
 
     # Fail closed. These combinations are not "unusual" - they are an
     # unauthenticated service on a routable address, and warning about it is
