@@ -26,8 +26,10 @@ is unavailable, saying which.
 **What v1 does not do**, stated because a release that only lists its strengths
 is a brochure:
 
-- **It cannot see on its own.** There is still no camera on this host —
-  `/dev/video*` matches nothing, and a test says so.
+- **It does not watch continuously.** Since 2026-10-05, Kai can capture one
+  frame from the camera when a caller explicitly requests `/vision/camera`, if
+  a vision model is configured. Frames are described and dropped; no
+  background capture runs. See [`docs/vision.md`](docs/vision.md).
 
   **It can now be shown one, and it answers.** Since 2026-09-14 `qwen2.5vl:7b`
   runs on the second machine's RX 9070 XT, so `/chat/image` describes a picture
@@ -37,8 +39,6 @@ is a brochure:
   putting it on a different card rather than by choosing between them.
   Measured in [`docs/vision.md`](docs/vision.md).
 
-  *Shown an image* and *can see* remain different sentences, and only the first
-  one is claimed.
 - **It never acts without approval.** The agent loop runs read-only tools and
   every change waits for a person. That is a deliberate trade, not a gap - tools
   run as the backend's user with no operating-system sandboxing.
@@ -56,8 +56,8 @@ itself, which the page asks for and keeps only for the browser session.
 
 Each of those claims has a test in
 [`tests/test_v1_release.py`](tests/test_v1_release.py), including the ones about
-what Kai cannot do - so the day a camera is plugged in, a test fails and this
-section gets updated rather than quietly becoming wrong.
+the camera path being explicit and vision-gated. Venus's physical camera path
+was smoke-tested in memory with the local `moondream` model.
 
 `python -m kai` still only reports its configuration and exits — wiring modules
 together is the backend's job, not the entry point's. The two entry points that

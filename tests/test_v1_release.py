@@ -1,17 +1,16 @@
 """Module 31: the v1 claims, as assertions rather than prose.
 
-`phase-3.md` defines v1 as eight capabilities. Seven of the eight are checked
-here end to end, and the eighth is checked to be **absent** - because a claim in
-a README rots quietly, and the day a camera is plugged in somebody should be
-told by a failing test rather than by a user.
+`phase-3.md` defines v1 as eight capabilities. The original v1 release checked
+the camera claim to be absent. A later camera addition means this suite now
+checks that capture stays explicit and requires configured vision.
 
-This file adds no capability. If it ever needs a change to the source to pass,
-something else has regressed.
+These assertions preserve both the v1 release boundary and the current
+post-v1 behavior. A source change should be reflected here when those claims
+change.
 """
 
 from __future__ import annotations
 
-import pathlib
 from dataclasses import replace
 
 import pytest
@@ -211,21 +210,15 @@ def test_v1_chooses_between_models(config):
     assert coding.route.model.name == "qwen2.5-coder:7b"
 
 
-# -- and the one that is false -----------------------------------------------
+# -- sight, added after the original v1 release ------------------------------
 
 
-def test_v1_cannot_see_through_a_camera():
-    """`phase-3.md` claims Kai can. It cannot, and this says so on purpose.
+def test_camera_capture_is_explicit_and_requires_a_vision_model(kai):
+    """The later camera addition remains opt-in and model-gated."""
+    response = kai.post("/vision/camera", json={})
 
-    `specs/28-vision.md` records the three measured reasons: no camera device,
-    no vision model configured, and about 1.7 GB of VRAM free with the chat
-    model resident. If this test ever fails because a camera appeared, that is
-    the signal to update the release notes - not to delete the test.
-    """
-    assert not list(pathlib.Path("/dev").glob("video*")), (
-        "a camera appeared; v1 says Kai cannot see, and the release notes now "
-        "need updating"
-    )
+    assert response.status_code == 501
+    assert "KAI_VISION_MODEL" in response.json()["hint"]
 
 
 def test_being_shown_an_image_is_not_the_same_claim(kai):

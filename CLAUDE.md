@@ -465,9 +465,11 @@ can *see* a card, and fp16 on the CPU took 45 s a line.
 
 **Open**
 
-- **D2 vision** — there is still no camera on Venus. Everything after the
-  camera is in place: vision on the satellite, and `speak_up` on a `sat_down`
-  event.
+- **D2 vision** — the camera is now connected on Venus and the explicit,
+  one-frame `/vision/camera` path is implemented and smoke-tested with the
+  local `moondream` model. The configured `qwen2.5vl:7b` satellite is currently
+  unreachable from Venus, so its end-to-end route must be rechecked when the
+  Gaming PC is back online. No continuous capture or image retention.
 - **D3 companion** — a person watching it on the touch display while a real
   turn changes the mood.
 - **D4 growth** — a day of living with it: `daily-life.py snapshot`, then diff.
