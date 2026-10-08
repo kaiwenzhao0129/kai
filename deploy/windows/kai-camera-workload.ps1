@@ -58,7 +58,11 @@ function Get-Workload {
     $gpuBusy = $false
     $gpuCheckFailed = $false
     try {
-        $samples = (Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples
+        # Scope the expensive Windows counter enumeration to this foreground
+        # PID and the 3D engine. Enumerating every process/engine can take
+        # longer than Kai's workload-status request timeout.
+        $counterPath = "\GPU Engine(pid_${foregroundProcessId}_*engtype_3D*)\Utilization Percentage"
+        $samples = (Get-Counter $counterPath -ErrorAction Stop).CounterSamples
         $gpuBusy = [bool]($samples | Where-Object {
             $_.InstanceName -match "pid_$foregroundProcessId(?:_|$).*engtype_3D" -and $_.CookedValue -ge 12
         } | Select-Object -First 1)
