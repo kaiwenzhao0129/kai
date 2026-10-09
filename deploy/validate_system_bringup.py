@@ -64,13 +64,18 @@ def ollama_tags(url: str, timeout: float) -> tuple[bool, float, str]:
 
 
 def check_direct_link(timeout: float) -> dict[str, Any]:
-    direct = os.environ.get("KAI_VISION_BASE_URL", "").strip()
-    if not direct:
-        host = os.environ.get("KAI_GAMING_PC_DIRECT_HOST", "10.10.10.2")
-        direct = f"http://{host}:11434"
+    # KAI_VISION_BASE_URL is the active Ollama route and may intentionally be
+    # Tailscale while the dedicated Ethernet cable is down. Probe the physical
+    # link address independently so it cannot report a false direct-link pass.
+    host = os.environ.get("KAI_GAMING_PC_DIRECT_HOST", "10.10.10.2")
+    direct = f"http://{host}:11434"
     ok, latency, detail = ollama_tags(direct, timeout)
     fallback = os.environ.get("KAI_VISION_FALLBACK_BASE_URL", "").strip()
-    fallback_result = ollama_tags(fallback, timeout) if fallback and not ok else None
+    if not fallback:
+        tailscale_host = os.environ.get("KAI_GAMING_PC_TAILSCALE_HOST", "").strip()
+        if tailscale_host:
+            fallback = f"http://{tailscale_host}:11434"
+    fallback_result = ollama_tags(fallback, timeout) if fallback else None
     return {
         "direct_url": direct, "direct_ok": ok,
         "direct_latency_ms": round(latency, 1), "detail": detail,
