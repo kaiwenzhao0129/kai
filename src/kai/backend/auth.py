@@ -79,6 +79,7 @@ COOKIE_PATHS = frozenset(
         "/companion",
         "/device/view",
         "/device/stream",
+        "/device/ws",
         # What Kai said unprompted, for the page that shows it - the same line
         # the page would have heard her say. See `backend/speakup.py`.
         "/device/said",
@@ -189,6 +190,7 @@ COOKIE_POSTS = frozenset(
         "/chat/voice",
         "/memory/conversations",
         "/speech/say",
+        "/speech/cancel",
         # A pat on the head from the page (Phase 6). It makes her happy and
         # nothing else - less than the cookie can do by typing "good girl".
         "/device/touch",
@@ -246,6 +248,26 @@ bounded by the same gate that has always stood between talking and doing.
 def cookie_value(token: str) -> str:
     """The value a browser holds instead of the token itself."""
     return hmac.new(token.encode("utf-8"), COOKIE_LABEL, hashlib.sha256).hexdigest()
+
+
+def websocket_authorized(websocket, config: BackendConfig) -> bool:
+    """Authenticate a WebSocket handshake (HTTP middleware skips WS scopes)."""
+    if not config.requires_auth:
+        return True
+    token = config.auth_token
+    if token is None:
+        return False
+    header = websocket.headers.get("authorization", "")
+    if header.startswith(SCHEME) and secrets.compare_digest(
+        header[len(SCHEME) :].strip(), token
+    ):
+        return True
+    jar = websocket.cookies.get(COOKIE_NAME)
+    return bool(
+        jar
+        and _cookie_readable(websocket.url.path)
+        and secrets.compare_digest(jar, cookie_value(token))
+    )
 
 
 def _supplied_token(request: Request) -> str | None:

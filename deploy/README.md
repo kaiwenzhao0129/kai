@@ -195,6 +195,26 @@ address without `KAI_AUTH_TOKEN`, so opening it to the tailnet for the Pi or
 another machine is a deliberate two-part change, not a single edit that silently
 exposes an unauthenticated model endpoint.
 
+### Optional Venus Compose deployment
+
+The backend can also run as a container while keeping the same `.env`. Its
+scheduler and memory consolidation worker stay in that one process; SQLite
+files stay in the existing host data directory mounted into the container. This avoids a second
+scheduler racing the task store or loading another copy of the model.
+Set `KAI_HOST_DATA_DIR`, `KAI_HOST_UID`, and `KAI_HOST_GID` in `.env` to the
+existing Venus data directory and its owner before starting Compose. The
+example values match the current `kaiwen` host layout; keep these aligned with
+the user that owns the deployed SQLite files.
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml ps
+```
+
+This file targets Linux on Venus and uses host networking for local model
+services and the direct Gaming PC route. Stop the systemd backend before using
+Compose so both processes do not open the same SQLite databases or port.
+
 ### The hardening, and the three options that will break it
 
 `ProtectSystem=strict` mounts the filesystem read-only and `ReadWritePaths`

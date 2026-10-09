@@ -8,7 +8,7 @@ Comment=Kai's face, conversation and state, in one window
 #
 # It opens the HTTPS address rather than the tailnet IP because a browser needs
 # a secure context for the microphone, and that is what docs/https.md set up.
-Exec=firefox --kiosk https://kaiwen-venus-series.tail046a98.ts.net:8443/
+Exec=/bin/bash -lc "$HOME/kai/app/deploy/kai-venus-kiosk.sh"
 Icon=face-smile
 Terminal=false
 Categories=Utility;Network;

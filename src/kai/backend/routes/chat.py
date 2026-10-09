@@ -434,8 +434,7 @@ def _answer(
                 # is where it gets rendered. Reading it back from the device
                 # later would make the presentation layer the source of truth
                 # for an internal one - see `personality/mood.py`.
-                mood.felt(felt)
-                device.update(emotion=felt)
+                mood_marker.emit_mood(felt, mood, device)
 
     completion, selection = result.completion, result.selection
     used, pending, stopped = result.executed, result.pending, result.stopped
@@ -944,8 +943,7 @@ def _stream_events(
                         # the face, but is the same feeling, not a second one.
                         if not felt:
                             felt = True
-                            mood.felt(stripper.mood)
-                        device.update(emotion=stripper.mood)
+                        mood_marker.emit_mood(stripper.mood, mood, device)
                     if not fragment:
                         continue
                 collected.append(fragment)

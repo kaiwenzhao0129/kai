@@ -184,6 +184,20 @@ class DeviceState:
 
     activity: Activity = "idle"
     emotion: Emotion = "neutral"
+    audio_output_enabled: bool = True
+    """Whether clients should play Kai's generated voice."""
+
+    audio_input_enabled: bool = True
+    """Whether browser clients may capture microphone input."""
+
+    display_dimming_percent: int = 100
+    """The requested Venus display brightness, when controlled by hardware."""
+
+    audio_output_volume_percent: int = 100
+    """Requested system output volume, mirrored from the Venus host."""
+
+    display_power_on: bool = True
+    """Whether the physical companion display is on."""
 
     expression: str = "neutral"
     """What the face is doing this instant, as a VRM expression preset.
@@ -240,6 +254,11 @@ class DeviceState:
         return {
             "activity": self.activity,
             "emotion": self.emotion,
+            "audio_output_enabled": self.audio_output_enabled,
+            "audio_input_enabled": self.audio_input_enabled,
+            "display_dimming_percent": self.display_dimming_percent,
+            "audio_output_volume_percent": self.audio_output_volume_percent,
+            "display_power_on": self.display_power_on,
             "expression": self.expression,
             "attention": self.attention,
             "gaze": {"yaw": self.yaw, "pitch": self.pitch},
@@ -304,6 +323,11 @@ class Device:
         *,
         activity: str | None = None,
         emotion: str | None = None,
+        audio_output_enabled: bool | None = None,
+        audio_input_enabled: bool | None = None,
+        display_dimming_percent: int | None = None,
+        audio_output_volume_percent: int | None = None,
+        display_power_on: bool | None = None,
         attention: str | None = None,
         yaw: float | None = None,
         pitch: float | None = None,
@@ -341,6 +365,10 @@ class Device:
             raise ValueError(f"attention must be one of {sorted(ATTENTIONS)}")
         if motion is not None and motion not in MOTIONS:
             raise ValueError(f"motion must be one of {list(MOTIONS)}")
+        if display_dimming_percent is not None and not 0 <= display_dimming_percent <= 100:
+            raise ValueError("display_dimming_percent must be between 0 and 100")
+        if audio_output_volume_percent is not None and not 0 <= audio_output_volume_percent <= 100:
+            raise ValueError("audio_output_volume_percent must be between 0 and 100")
         if motion is not None:
             if motion == "sit":
                 self._seated = True
@@ -374,6 +402,18 @@ class Device:
                 changes["activity"] = activity
             if emotion is not None and emotion != self._state.emotion:
                 changes["emotion"] = emotion
+            if audio_output_enabled is not None and audio_output_enabled != self._state.audio_output_enabled:
+                changes["audio_output_enabled"] = audio_output_enabled
+            if audio_input_enabled is not None and audio_input_enabled != self._state.audio_input_enabled:
+                changes["audio_input_enabled"] = audio_input_enabled
+            if (display_dimming_percent is not None
+                    and display_dimming_percent != self._state.display_dimming_percent):
+                changes["display_dimming_percent"] = display_dimming_percent
+            if (audio_output_volume_percent is not None
+                    and audio_output_volume_percent != self._state.audio_output_volume_percent):
+                changes["audio_output_volume_percent"] = audio_output_volume_percent
+            if display_power_on is not None and display_power_on != self._state.display_power_on:
+                changes["display_power_on"] = display_power_on
             if attention is not None and attention != self._state.attention:
                 changes["attention"] = attention
                 # Only when the *intent* moved. Recomputing gaze on every

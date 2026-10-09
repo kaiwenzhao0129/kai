@@ -404,6 +404,10 @@ class Memory:
     def close(self) -> None:
         self._store.close()
 
+    def checkpoint(self) -> tuple[int, int, int]:
+        """Checkpoint the episodic/long-term SQLite WAL before shutdown."""
+        return self._store.checkpoint()
+
     # -- long-term --------------------------------------------------------
 
     def store(
@@ -608,6 +612,53 @@ class Memory:
 
         log.info("embedded %d memories with %s", embedded, model)
         return embedded
+
+    def index_turns(self, *, limit: int = 256, batch: int = 32,
+                    before: datetime | None = None) -> int:
+        """Index a bounded set of settled episodic turns with the local embedder."""
+        if self._embedder is None:
+            return 0
+        model = self._vector_space
+        pending = self._store.unvectorised_turns(model, limit, before)
+        embedded = 0
+        for start in range(0, len(pending), batch):
+            chunk = pending[start:start + batch]
+            vectors = self._vectors_for([turn.content for turn in chunk], task="document")
+            if vectors is None:
+                break
+            for turn, vector in zip(chunk, vectors, strict=True):
+                self._store.set_turn_vector(turn.id, model, vector)
+                embedded += 1
+        return embedded
+
+    def search_turns_hybrid(self, query: str, *, limit: int = 5,
+                            scope: Scope | None = None,
+                            exclude_conversation: int | None = None) -> list[Turn]:
+        """Fuse local FTS and embedding recall over episodic turns."""
+        if not query.strip():
+            return []
+        lexical = self._store.search_turns(
+            _fts_query(query), limit * VECTOR_CANDIDATES, scope, exclude_conversation
+        )
+        query_vector = self._vectors_for([query], task="query")
+        semantic: list[Turn] = []
+        if query_vector:
+            ranked = sorted(
+                ((score, turn_id) for turn_id, vector in self._store.turn_vectors(self._vector_space)
+                 if (score := _similarity(query_vector[0], vector)) >= MIN_SIMILARITY),
+                reverse=True,
+            )[:limit * VECTOR_CANDIDATES]
+            by_id = self._store.turns_by_ids([turn_id for _, turn_id in ranked])
+            semantic = [by_id[turn_id] for _, turn_id in ranked if turn_id in by_id
+                        and (scope is None or by_id[turn_id].persona_id in (None, scope.persona_id))
+                        and by_id[turn_id].conversation_id != exclude_conversation]
+        ranks: dict[int, float] = {}
+        turns: dict[int, Turn] = {}
+        for results in (lexical, semantic):
+            for rank, turn in enumerate(results, 1):
+                turns[turn.id] = turn
+                ranks[turn.id] = ranks.get(turn.id, 0.0) + 1 / (RRF_K + rank)
+        return [turns[key] for key in sorted(ranks, key=ranks.get, reverse=True)[:limit]]
 
     def _semantic_ids(self, prompt: str, limit: int) -> list[int]:
         """Memory ids most similar in meaning to the prompt, best first.

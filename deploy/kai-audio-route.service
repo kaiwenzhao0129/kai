@@ -1,0 +1,14 @@
+[Unit]
+Description=Select configured microphone and speaker nodes for Kai
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/kai/kiosk.env
+Environment=KAI_KIOSK_ENV=%h/kai/kiosk.env
+ExecStart=/usr/bin/python3 %h/kai/app/deploy/kai-audio-route.py
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical-session.target

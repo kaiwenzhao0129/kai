@@ -79,8 +79,48 @@ function Get-Workload {
     return @{ busy = $false; app = $name; reason = "foreground app is below workload threshold" }
 }
 
+function Add-GpuTelemetry($value) {
+    # Best effort only: inability to read GPU counters must not change the
+    # foreground safety decision above.
+    $value.gpu_utilization_percent = $null
+    $value.gpu_vendor = $null
+    $value.gpu_name = $null
+    $nvidiaSmi = Get-Command 'nvidia-smi.exe' -ErrorAction SilentlyContinue
+    if (-not $nvidiaSmi) { $nvidiaSmi = Get-Command 'nvidia-smi' -ErrorAction SilentlyContinue }
+    if ($nvidiaSmi) {
+        try {
+            $raw = @(& $nvidiaSmi.Source '--query-gpu=name,utilization.gpu' '--format=csv,noheader,nounits' 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $raw.Count -gt 0) {
+                $parts = ([string]$raw[0]).Split(',', 2)
+                if ($parts.Count -eq 2) {
+                    $utilization = 0.0
+                    if ([double]::TryParse($parts[1].Trim(), [Globalization.NumberStyles]::Float,
+                            [Globalization.CultureInfo]::InvariantCulture, [ref]$utilization)) {
+                        $value.gpu_name = $parts[0].Trim()
+                        $value.gpu_vendor = 'nvidia'
+                        $value.gpu_utilization_percent = [math]::Round([math]::Max(0, [math]::Min(100, $utilization)), 1)
+                        return $value
+                    }
+                }
+            }
+        } catch { }
+    }
+
+    # AMD and non-NVIDIA systems still publish the Windows 3D-engine estimate.
+    try {
+        $samples = (Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples
+        $threeD = @($samples | Where-Object { $_.InstanceName -match 'engtype_3D' })
+        if ($threeD.Count -gt 0) {
+            $total = ($threeD | Measure-Object -Property CookedValue -Sum).Sum
+            $value.gpu_utilization_percent = [math]::Round([math]::Min(100, [double]$total), 1)
+            $value.gpu_vendor = 'windows_counter'
+        }
+    } catch { }
+    return $value
+}
+
 if ($CheckOnly) {
-    Get-Workload | ConvertTo-Json -Compress
+    (Add-GpuTelemetry (Get-Workload)) | ConvertTo-Json -Compress
     exit 0
 }
 
@@ -101,7 +141,7 @@ try {
                 $status = 403
                 $body = @{ busy = $true; app = $null; reason = "request refused" }
             } else {
-                $body = Get-Workload
+                $body = Add-GpuTelemetry (Get-Workload)
             }
             $json = $body | ConvertTo-Json -Compress
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)

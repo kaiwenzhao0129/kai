@@ -85,6 +85,17 @@ class Scheduler:
         refused at creation rather than at three in the morning."""
         return self._registry
 
+    @property
+    def is_stopped(self) -> bool:
+        """Whether the global stop switch currently refuses work."""
+        return bool(self._governor is not None and self._governor.stopped)
+
+    def invoke_action(self, name: str, arguments: dict[str, Any]) -> str:
+        """Run a named registered action outside the schedule, honoring stop."""
+        if self.is_stopped:
+            raise RuntimeError("Kai is stopped")
+        return str(self._registry.get(name)(arguments, self._context))
+
     # -- the loop ---------------------------------------------------------
 
     def start(self) -> threading.Event:
@@ -320,6 +331,7 @@ def build_context(app_state: Any) -> Context:
             # For `consolidate_memory` while the uncensored model is loaded:
             # it distils with that model rather than waiting (nightly.py).
             "brains",
+            "consolidation_status",
         )
     }
     if parts["brain"] and parts["tools"] and parts["planner"] and parts["runs"]:

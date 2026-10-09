@@ -54,7 +54,7 @@ const CONFIG = {
   // `?framing=waist` or `?framing=full` picks one per page.
   framing: "head",
   frameOffset: 0.0,
-  feedUrl: "/device/stream", // the same SSE the 2D face read
+  feedUrl: "/device/ws", // mood and worker telemetry
   // How fast expression weights chase their targets. Per-second rate fed to an
   // exponential smoother, so it is frame-rate independent — see lerpTowards().
   expressionResponse: 9.0,
@@ -113,6 +113,9 @@ const IDLE = {
   concerned: { breath: 1.1,  depth: 0.9,  saccade: 0.8, look: 0.6, sway: 0.8, droop: 0.035 },
   annoyed:   { breath: 1.2,  depth: 1.1,  saccade: 0.7, look: 0.4, sway: 0.6, droop: 0 },
   angry:     { breath: 1.35, depth: 1.2,  saccade: 0.7, look: 0.3, sway: 0.5, droop: 0 },
+};
+const CONSOLIDATION_IDLE = {
+  breath: 0.72, depth: 0.82, saccade: 1.55, look: 0.55, sway: 0.68, droop: -0.025,
 };
 
 // ---------------------------------------------------------------------------
@@ -270,6 +273,8 @@ class Avatar {
     // The idle rhythm, blended toward the current mood's row of IDLE. Breath
     // and sway run on accumulated phase, so a change of rate never jumps.
     this.idle = { ...IDLE.neutral };
+    this.consolidationActive = false;
+    this.consolidationPhase = 0;
     this.breathPhase = 0;
     this.swayPhase = 0;
 
@@ -575,6 +580,17 @@ class Avatar {
   updateMouthSync(phoneme, level = 0.85) {
     for (const name of Object.values(VISEME)) this.visemeTarget[name] = 0;
     if (!phoneme || phoneme === "sil") return;
+    if (typeof phoneme === "object") {
+      for (const [key, weight] of Object.entries(phoneme)) {
+        const preset = VISEME[String(key).toUpperCase()];
+        if (preset && this.hasExpression(preset)) {
+          this.visemeTarget[preset] = Math.max(
+            0, Math.min(1, Number(weight) * level),
+          );
+        }
+      }
+      return;
+    }
     const preset = VISEME[String(phoneme).toUpperCase()];
     if (!preset || !this.hasExpression(preset)) return;
     this.visemeTarget[preset] = Math.max(0, Math.min(1, level));
@@ -583,9 +599,12 @@ class Avatar {
   // --- 3. Client-side idling (autonomy) + the render loop ------------------
 
   _updateIdleMood(dt) {
-    const target = IDLE[this.currentEmotion] ?? IDLE.neutral;
+    const mood = IDLE[this.currentEmotion] ?? IDLE.neutral;
     for (const key of Object.keys(this.idle)) {
-      this.idle[key] = lerpTowards(this.idle[key], target[key], CONFIG.idleResponse, dt);
+      const target = this.consolidationActive
+        ? mood[key] + (CONSOLIDATION_IDLE[key] - mood[key]) * 0.55
+        : mood[key];
+      this.idle[key] = lerpTowards(this.idle[key], target, CONFIG.idleResponse, dt);
     }
   }
 
@@ -813,6 +832,12 @@ class Avatar {
     if (this.pointerGaze && this.time < this.pointerGaze.until) {
       wanderYaw = this.pointerGaze.yaw;
       wanderPitch = this.pointerGaze.pitch;
+    } else if (this.consolidationActive) {
+      // A slow, thoughtful glance down and back up, distinct from ordinary
+      // room-scanning idle. The mood feed still owns the base gaze.
+      const focus = Math.sin(this.consolidationPhase * 0.42);
+      wanderYaw += Math.sin(this.consolidationPhase * 0.19) * 0.035;
+      wanderPitch += -0.07 * Math.max(0, focus);
     }
     const targetYaw = this.gazeBase.yaw + this.gazeSaccade.yaw + wanderYaw;
     const targetPitch = this.gazeBase.pitch + this.gazeSaccade.pitch + wanderPitch;
@@ -849,6 +874,13 @@ class Avatar {
         this.camera.position.z,
       );
     }
+  }
+
+  setConsolidationStatus(status) {
+    const active = Boolean(status?.active);
+    if (this.consolidationActive === active) return;
+    this.consolidationActive = active;
+    if (active) this.consolidationPhase = 0;
   }
 
   _applyExpressions(dt) {
@@ -894,6 +926,7 @@ class Avatar {
   animate() {
     const dt = Math.min(this.clock.getDelta(), 0.05); // clamp: tab-switch spikes
     this.time += dt;
+    if (this.consolidationActive) this.consolidationPhase += dt;
 
     if (this.vrm) {
       this._updateIdleMood(dt);
@@ -934,95 +967,143 @@ class Avatar {
 }
 
 // ---------------------------------------------------------------------------
-// SSE feed — the same /device/stream the 2D face read.
+// WebSocket telemetry — controller state and memory-worker progress.
 // ---------------------------------------------------------------------------
 
 function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
-  let es;
+  let socket;
+  let fallback;
+  let retryTimer = null;
+  let retryScheduled = false;
   let closed = false;
   let backoff = 2000; // grows to a ceiling so a missing endpoint does not flood
   let warned = false;
   const MAX_BACKOFF = 30000;
 
+  const applyFrame = (frame) => {
+    if (!frame || typeof frame !== "object") return;
+    if (typeof frame.audio_output_enabled === "boolean") {
+      window.dispatchEvent(
+        new CustomEvent("kai-audio-output", { detail: { enabled: frame.audio_output_enabled } }),
+      );
+    }
+    if (typeof frame.audio_input_enabled === "boolean") {
+      window.dispatchEvent(
+        new CustomEvent("kai-audio-input", { detail: { enabled: frame.audio_input_enabled } }),
+      );
+    }
+    if (Number.isInteger(frame.display_dimming_percent)) {
+      window.dispatchEvent(
+        new CustomEvent("kai-display-dimming", { detail: frame.display_dimming_percent }),
+      );
+    }
+    if (typeof frame.type === "string" && frame.type.startsWith("wardrobe.")) {
+      window.KaiWardrobe?.dispatch(frame).then((ack) => {
+        if (!ack.ok) console.warn("[kai-avatar] wardrobe:", ack.error, frame);
+      });
+      return;
+    }
+    avatar.setKaiState(frame);
+    if (typeof frame.persona === "string") {
+      window.dispatchEvent(new CustomEvent("kai-persona", { detail: frame.persona }));
+    }
+    if (typeof frame.canvas === "number") {
+      window.dispatchEvent(new CustomEvent("kai-canvas", { detail: frame.canvas }));
+    }
+    if (typeof frame.said === "number") {
+      window.dispatchEvent(new CustomEvent("kai-said", { detail: frame.said }));
+    }
+    if (typeof frame.moved === "number") {
+      window.dispatchEvent(
+        new CustomEvent("kai-motion", { detail: { motion: frame.motion, moved: frame.moved } }),
+      );
+    }
+  };
+
+  const startFallback = () => {
+    if (closed || fallback) return;
+    const target = new URL(url, window.location.href);
+    target.protocol = target.protocol === "wss:" ? "https:" : "http:";
+    target.pathname = target.pathname.replace(/\/ws\/?$/, "/stream");
+    fallback = new EventSource(target);
+    fallback.addEventListener("state", (ev) => {
+      try { applyFrame(JSON.parse(ev.data)); } catch (e) {
+        console.warn("[kai-avatar] bad fallback state frame", e);
+      }
+    });
+  };
+
   const open = () => {
     if (closed) return;
-    es = new EventSource(url);
-    es.onopen = () => {
+    retryScheduled = false;
+    retryTimer = null;
+    const target = new URL(url, window.location.href);
+    target.pathname = target.pathname.replace(/\/stream\/?$/, "/ws");
+    target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+    socket = new WebSocket(target);
+    socket.onopen = () => {
       backoff = 2000; // reset once we are actually connected
       warned = false;
+      retryScheduled = false;
+      if (fallback) { fallback.close(); fallback = null; }
       onConn(true);
     };
-    const onFrame = (ev) => {
+    socket.onmessage = (ev) => {
       try {
-        const frame = JSON.parse(ev.data);
-        // The same stream can carry wardrobe commands, e.g.
-        //   {"type":"wardrobe.loadCharacter","character":"manuka","variant":"default"}
-        //   {"type":"wardrobe.toggleLayer","layer":"apron","state":false}
-        // Everything else is a state frame, exactly as before.
-        if (typeof frame?.type === "string" && frame.type.startsWith("wardrobe.")) {
-          window.KaiWardrobe?.dispatch(frame).then((ack) => {
-            if (!ack.ok) console.warn("[kai-avatar] wardrobe:", ack.error, frame);
-          });
-        } else {
-          avatar.setKaiState(frame);
-          // Who is speaking. personas.js loads that package's body when it
-          // changes - a switch made by voice, or on another page.
-          if (typeof frame?.persona === "string") {
-            window.dispatchEvent(new CustomEvent("kai-persona", { detail: frame.persona }));
-          }
-          // The board's revision. canvas/canvas.js fetches the board when it
-          // moves; the frame itself never carries the board.
-          if (typeof frame?.canvas === "number") {
-            window.dispatchEvent(new CustomEvent("kai-canvas", { detail: frame.canvas }));
-          }
-          // Something Kai said unprompted (backend/speakup.py). The page
-          // fetches it; the frame carries only its id.
-          if (typeof frame?.said === "number") {
-            window.dispatchEvent(new CustomEvent("kai-said", { detail: frame.said }));
-          }
-          // What her body was asked to do - a movement marker in a reply, or
-          // the Move row. `moved` counts, so the same motion twice is two.
-          if (typeof frame?.moved === "number") {
-            window.dispatchEvent(
-              new CustomEvent("kai-motion", { detail: { motion: frame.motion, moved: frame.moved } }),
-            );
-          }
+        const message = JSON.parse(ev.data);
+        if (message?.type === "heartbeat") return;
+        if (message?.type === "speech_interrupt") {
+          window.dispatchEvent(new CustomEvent("kai-speech-interrupt", { detail: message }));
+          return;
         }
+        if (message?.type === "briefing") {
+          window.dispatchEvent(new CustomEvent("kai-proactive-briefing", { detail: message }));
+          return;
+        }
+        if (message?.type === "telemetry") {
+          window.dispatchEvent(
+            new CustomEvent("kai-consolidation", { detail: message.memory_consolidation }),
+          );
+          window.dispatchEvent(new CustomEvent("kai-fleet-metrics", { detail: message.fleet }));
+        }
+        applyFrame(message?.type === "telemetry" ? message.device : message);
       } catch (e) {
         console.warn("[kai-avatar] bad frame", e);
       }
     };
-    // device.py emits NAMED events (`event: state`), and EventSource delivers a
-    // named event only to a matching addEventListener - never to `onmessage`,
-    // which fires for unnamed/`message` frames alone. Listening for `state` is
-    // what actually wires the avatar to Kai; without it the feed connected and
-    // nothing ever moved. `onmessage` stays for any default-typed frame (e.g. a
-    // wardrobe command pushed down the same stream). Heartbeats are `event:
-    // heartbeat` and are ignored by not being listened for.
-    es.addEventListener("state", onFrame);
-    es.onmessage = onFrame;
-    es.onerror = () => {
+    socket.onerror = () => {
       onConn(false);
-      es.close();
+      // Browsers normally follow an error with close, but explicitly closing
+      // makes the retry path deterministic across implementations.
+      socket?.close();
+    };
+    socket.onclose = () => {
+      onConn(false);
+      window.dispatchEvent(new CustomEvent("kai-consolidation", { detail: { active: false } }));
+      startFallback(); // retain device updates through the compatible SSE bus
       if (!warned) {
         // Warn once, not every retry. A standalone serve (no kai-backend on
-        // this origin) will never have /device/stream; that is fine, the HUD
-        // still drives the avatar. Point CONFIG.feedUrl at the backend origin
-        // (e.g. "https://<tailnet-name>:8443/device/stream") to wire it live.
+        // this origin) will never have /device/ws; that is fine, the HUD still
+        // drives the avatar. Point CONFIG.feedUrl at the backend origin.
         console.warn(
           `[kai-avatar] ${url} unreachable; retrying with backoff. ` +
             "This is expected when served without the backend on the same origin.",
         );
         warned = true;
       }
-      setTimeout(open, backoff);
+      if (!closed && !retryScheduled) {
+        retryScheduled = true;
+        retryTimer = setTimeout(open, backoff);
+      }
       backoff = Math.min(backoff * 1.8, MAX_BACKOFF); // the dorm wifi flaps
     };
   };
   open();
   return () => {
     closed = true;
-    if (es) es.close();
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    if (fallback) fallback.close();
+    if (socket) socket.close();
   };
 }
 
@@ -1067,6 +1148,13 @@ function rememberOutfit(outfits, forced) {
 export async function boot({ container, feed = true, onStatus, onError, hudContainer, framing }) {
   if (framing) CONFIG.framing = framing;
   const avatar = new Avatar(container);
+  window.addEventListener("kai-consolidation", (event) => avatar.setConsolidationStatus(event.detail));
+  window.addEventListener("kai-audio-output", (event) => {
+    window.KaiAudioOutputEnabled = Boolean(event.detail?.enabled);
+  });
+  window.addEventListener("kai-display-dimming", (event) => {
+    window.KaiDisplayDimmingPercent = Number(event.detail);
+  });
   if (onStatus) avatar.onStatus = onStatus;
   avatar.animate(); // render immediately (empty scene) so failures are visible
 

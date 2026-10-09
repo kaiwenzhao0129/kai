@@ -39,8 +39,10 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
+import threading
 
 from kai.errors import VisionError, VisionUnsupportedError
 from kai.logging import get_logger
@@ -124,6 +126,11 @@ class Vision:
     def model(self) -> str:
         return self._model
 
+    @property
+    def active_endpoint(self) -> str | None:
+        """The endpoint most recently used by the configured describer."""
+        return getattr(self._describe, "active_base_url", None)
+
     # -- accepting ---------------------------------------------------------
 
     def accept(self, data: bytes, source: str = "") -> Image:
@@ -197,6 +204,8 @@ class Vision:
             raise VisionError(f"the vision model failed: {exc}") from exc
 
         elapsed = (time.monotonic() - started) * 1000
+        queue_latency = getattr(self._describe, "last_queue_latency_ms", None)
+        duration = max(0.0, elapsed - queue_latency) if queue_latency is not None else elapsed
         cleaned = (text or "").strip()
         if not cleaned:
             raise VisionError("the vision model returned nothing")
@@ -206,7 +215,7 @@ class Vision:
             image.digest,
             image.format,
             image.size / 1024,
-            elapsed,
+            duration,
         )
         return Description(
             text=cleaned,
@@ -215,8 +224,67 @@ class Vision:
             model=self._model,
             at=datetime.now(UTC),
             source=image.source,
-            duration_ms=elapsed,
+            duration_ms=duration,
+            queue_latency_ms=queue_latency,
         )
+
+    def submit(
+        self,
+        data: bytes,
+        *,
+        detail: Detail = Detail.FULL,
+        source: str = "",
+        prompt: str | None = None,
+    ) -> Future[Description]:
+        """Queue a description and return immediately to the camera monitor."""
+        image = self.accept(data, source=source)
+        output: Future[Description] = Future()
+        if self._describe is None:
+            output.set_exception(
+                VisionUnsupportedError(
+                    "no vision model is configured. Set KAI_VISION_MODEL to a "
+                    "model the backend serves."
+                )
+            )
+            return output
+        submit = getattr(self._describe, "submit", None)
+        if not callable(submit):
+            def run() -> None:
+                try:
+                    output.set_result(self.describe(image, detail, prompt))
+                except Exception as exc:
+                    output.set_exception(exc)
+            threading.Thread(target=run, name="kai-vision-submit", daemon=True).start()
+            return output
+
+        queued = submit(image.data, image.format, prompt or PROMPTS[detail])
+
+        def complete(done: Future) -> None:
+            if output.cancelled():
+                return
+            try:
+                result = done.result()
+                cleaned = (result.text or "").strip()
+                if not cleaned:
+                    raise VisionError("the vision model returned nothing")
+                output.set_result(
+                    Description(
+                        text=cleaned,
+                        digest=image.digest,
+                        detail=detail,
+                        model=self._model,
+                        at=datetime.now(UTC),
+                        source=image.source,
+                        duration_ms=result.duration_ms,
+                        queue_latency_ms=result.queue_latency_ms,
+                    )
+                )
+            except Exception as exc:
+                output.set_exception(exc)
+
+        queued.add_done_callback(complete)
+        output.add_done_callback(lambda done: queued.cancel() if done.cancelled() else None)
+        return output
 
     def look(
         self,

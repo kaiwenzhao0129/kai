@@ -32,6 +32,21 @@ from kai.router import Priority, TaskKind
 
 log = get_logger(__name__)
 
+
+class NightlyStop(threading.Event):
+    """Stop switch that can also join its daemon worker during shutdown."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.thread: threading.Thread | None = None
+
+    def shutdown(self, timeout: float = 7.0) -> None:
+        self.set()
+        if self.thread is not None and self.thread.is_alive():
+            self.thread.join(timeout=timeout)
+            if self.thread.is_alive():
+                log.warning("nightly worker did not settle before shutdown")
+
 SKIP_ROLES = frozenset({"system"})
 """System messages are Kai's own instructions, not part of anyone's day."""
 
@@ -393,7 +408,7 @@ def start(
     personality: Personality,
     interface: Interface | None = None,
     knowledge: Any | None = None,
-) -> threading.Event | None:
+) -> NightlyStop | None:
     """Run the nightly pass in the background. Returns its stop switch.
 
     A daemon thread and `Event.wait`, not a scheduler dependency. Two jobs a
@@ -418,7 +433,7 @@ def start(
     if not memory_config.distil_enabled:
         log.info("distillation is disabled; conversations will not be read back")
 
-    stop = threading.Event()
+    stop = NightlyStop()
     tonight = partial(
         _pass,
         config=config,
@@ -440,7 +455,8 @@ def start(
                 return
             tonight()
 
-    threading.Thread(target=run, name="kai-nightly", daemon=True).start()
+    stop.thread = threading.Thread(target=run, name="kai-nightly", daemon=True)
+    stop.thread.start()
     log.info(
         "the nightly pass runs daily at %s local",
         config.write_at.strftime("%H:%M"),

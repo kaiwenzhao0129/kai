@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import threading
+from concurrent.futures import Future
 import urllib.error
 import urllib.request
 from typing import Any
@@ -41,11 +42,14 @@ class CameraMonitor:
         self._idle = threading.Event()
         self._guard_thread: threading.Thread | None = None
         self._observer_thread: threading.Thread | None = None
+        self._pending_vision: Future | None = None
+        self._enabled = bool(config.live_enabled)
         self._snapshot: dict[str, Any] = {
             "state": "disabled",
             "reason": "live camera monitoring is disabled",
             "last_seen": None,
             "last_description": None,
+            "vision_queue_latency_ms": None,
         }
 
     def _request_json(self, url: str, timeout: float = 3.0) -> dict[str, Any]:
@@ -60,14 +64,23 @@ class CameraMonitor:
         """Unknown workload or unreachable Ollama always means do not capture."""
         if not self.config.workload_url:
             return False, "Gaming PC workload monitor is not configured"
-        if not self.vision.available or not self.vision_config.base_url:
+        vision_urls = [
+            url.rstrip("/")
+            for url in (
+                self.vision_config.base_url,
+                getattr(self.vision_config, "fallback_base_url", ""),
+            )
+            if url
+        ]
+        if not self.vision.available or not vision_urls:
             return False, "Gaming PC vision model is not configured"
         pc = next(
             (node for node in self.nodes_config.remote if node.name == "gaming-pc"),
             None,
         )
-        if pc is None or pc.base_url.rstrip("/") != self.vision_config.base_url.rstrip(
-            "/"
+        if (
+            pc is None
+            or pc.base_url.rstrip("/") != self.vision_config.base_url.rstrip("/")
         ):
             return False, "camera vision is restricted to the gaming-pc node"
         try:
@@ -78,24 +91,27 @@ class CameraMonitor:
             app = str(workload.get("app") or "unknown workload")
             reason = str(workload.get("reason") or "workload status is not idle")
             return False, f"camera paused for {app}: {reason}"
-        try:
-            tags = self._request_json(
-                f"{self.vision_config.base_url.rstrip('/')}/api/tags"
-            )
-        except (OSError, ValueError, urllib.error.URLError) as exc:
-            return False, f"Gaming PC Ollama is unavailable: {exc}"
-        names = {
-            str(model.get("name", ""))
-            for model in tags.get("models", [])
-            if isinstance(model, dict)
-        }
-        if self.vision_config.model not in names:
-            return False, f"{self.vision_config.model} is not available on gaming-pc"
-        return True, "Gaming PC is online and idle"
+        failures = []
+        for base in vision_urls:
+            try:
+                tags = self._request_json(f"{base}/api/tags")
+            except (OSError, ValueError, urllib.error.URLError) as exc:
+                failures.append(str(exc))
+                continue
+            names = {
+                str(model.get("name", ""))
+                for model in tags.get("models", [])
+                if isinstance(model, dict)
+            }
+            if self.vision_config.model in names:
+                return True, "Gaming PC is online and idle"
+        if failures and len(failures) == len(vision_urls):
+            return False, "Gaming PC Ollama is unavailable: " + "; ".join(failures)
+        return False, f"{self.vision_config.model} is not available on gaming-pc"
 
     def _unload_vision_model(self) -> None:
         """Release only the vision model's VRAM after workload begins."""
-        base = self.vision_config.base_url.rstrip("/")
+        base = self.vision.active_endpoint or self.vision_config.base_url.rstrip("/")
         try:
             loaded = self._request_json(f"{base}/api/ps", timeout=3.0)
             if not any(
@@ -131,7 +147,9 @@ class CameraMonitor:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             result = dict(self._snapshot)
-        if not self.config.live_enabled:
+        with self._lock:
+            enabled = self._enabled
+        if not enabled:
             result["state"] = "disabled"
             result["reason"] = "live camera monitoring is disabled"
             return result
@@ -140,35 +158,95 @@ class CameraMonitor:
         result["reason"] = reason
         return result
 
+    def metrics_snapshot(self) -> dict[str, Any]:
+        """Return observed values without making network calls."""
+        with self._lock:
+            return dict(self._snapshot)
+
     def _publish(self, **values: Any) -> None:
         with self._lock:
             self._snapshot.update(values)
 
+    def set_enabled(self, enabled: bool) -> bool:
+        """Toggle periodic observations without weakening their workload gate."""
+        with self._lock:
+            self._enabled = bool(enabled)
+            if not enabled:
+                self._snapshot.update(
+                    state="disabled", reason="live camera monitoring is disabled"
+                )
+        if enabled:
+            self._idle.set()
+        else:
+            self._idle.clear()
+            with self._lock:
+                pending = self._pending_vision
+                self._pending_vision = None
+            if pending is not None:
+                pending.cancel()
+        return enabled
+
     def _observe_once(self) -> None:
+        with self._lock:
+            if not self._enabled:
+                return
+            if self._pending_vision is not None and not self._pending_vision.done():
+                return
         allowed, reason = self.availability()
         if not allowed:
             self._publish(state="paused", reason=reason)
             return
         try:
             frame = self.camera.capture()
+            submit = getattr(self.vision, "submit", None)
+            prompt = (
+                "Describe only visible people, objects, and activity in one "
+                "brief sentence. If no person is visible, say so. Do not infer "
+                "identity, intent, or anything outside this frame."
+            )
+            if callable(submit):
+                future = submit(
+                    frame, detail=Detail.BRIEF, source="camera-live", prompt=prompt
+                )
+                with self._lock:
+                    self._pending_vision = future
+                self._publish(state="queued", reason="camera frame queued for vision")
+                future.add_done_callback(self._vision_completed)
+                return
             description = self.vision.look(
-                frame,
-                detail=Detail.BRIEF,
-                source="camera-live",
-                prompt=(
-                    "Describe only visible people, objects, and activity in one "
-                    "brief sentence. If no person is visible, say so. Do not infer "
-                    "identity, intent, or anything outside this frame."
-                ),
+                frame, detail=Detail.BRIEF, source="camera-live", prompt=prompt
             )
         except Exception as exc:  # the worker survives transient device/network faults
             log.info("live camera observation paused: %s", exc)
             self._publish(state="paused", reason=str(exc))
             return
+        self._record_description(description)
+
+    def _vision_completed(self, future: Future) -> None:
+        with self._lock:
+            if self._pending_vision is future:
+                self._pending_vision = None
+            enabled = self._enabled
+        if not enabled or future.cancelled():
+            return
+        try:
+            description = future.result()
+        except Exception as exc:
+            log.info("queued live camera observation paused: %s", exc)
+            self._publish(state="paused", reason=str(exc))
+            return
+        self._record_description(description)
+
+    def _record_description(self, description: Any) -> None:
         self._publish(
             state="ready",
             reason="Gaming PC is online and idle",
             last_seen=description.at.isoformat(),
+            vision_queue_latency_ms=(
+                round(description.queue_latency_ms, 2)
+                if getattr(description, "queue_latency_ms", None) is not None
+                else None
+            ),
             last_description={
                 "text": description.text,
                 "digest": description.digest,
@@ -191,6 +269,12 @@ class CameraMonitor:
     def _guard(self) -> None:
         was_busy = False
         while not self._stop.is_set():
+            with self._lock:
+                enabled = self._enabled
+            if not enabled:
+                self._idle.clear()
+                self._stop.wait(1.0)
+                continue
             allowed, reason = self.availability()
             if allowed:
                 self._idle.set()
@@ -205,7 +289,7 @@ class CameraMonitor:
             self._stop.wait(5.0)
 
     def start(self) -> None:
-        if not self.config.live_enabled or self._guard_thread is not None:
+        if self._guard_thread is not None:
             return
         self._stop.clear()
         self._guard_thread = threading.Thread(
@@ -217,12 +301,18 @@ class CameraMonitor:
         self._guard_thread.start()
         self._observer_thread.start()
         log.info(
-            "live camera monitor started (%ss interval; PC workload gate required)",
+            "camera monitor control started (enabled=%s, %ss interval; PC workload gate required)",
+            self._enabled,
             self.config.interval_s,
         )
 
     def close(self) -> None:
         self._stop.set()
+        with self._lock:
+            pending = self._pending_vision
+            self._pending_vision = None
+        if pending is not None:
+            pending.cancel()
         for thread in (self._guard_thread, self._observer_thread):
             if thread is not None:
                 thread.join(timeout=5)

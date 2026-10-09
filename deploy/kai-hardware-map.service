@@ -1,0 +1,19 @@
+[Unit]
+Description=Apply Kai signed device controls to Venus audio and display
+After=graphical-session.target pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=KAI_PERIPHERAL_ENV=%h/.config/kai/peripherals.env
+ExecStart=/usr/bin/python3 %h/kai/app/deploy/kai-hardware-map.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=graphical-session.target

@@ -576,3 +576,11 @@ writer.
   would need to say what a preference stopping is evidence *of*.
 - **`limit` on history is a turn count, not a token count.** A long conversation
   can still exceed the model's context.
+# Episodic semantic recall
+
+Conversation turns stay in SQLite and remain searchable through FTS. The
+consolidation worker now also embeds settled turns with the configured local
+embedding model and stores vectors beside the turns. Chat recall fuses FTS and
+cosine-similarity ranks, excludes the active conversation, respects persona
+scope, and labels retrieved excerpts as historical quoted context. If local
+embeddings are unavailable, lexical recall continues to work.

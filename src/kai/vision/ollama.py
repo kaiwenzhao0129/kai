@@ -15,8 +15,13 @@ from __future__ import annotations
 
 import base64
 import json
+import queue
+import threading
+import time
 import urllib.error
 import urllib.request
+from concurrent.futures import Future, TimeoutError as FutureTimeout
+from dataclasses import dataclass
 from typing import Any
 
 from kai.errors import VisionError, VisionUnavailableError
@@ -56,7 +61,11 @@ card too small to hold both.
 
 
 class OllamaVision:
-    """Turns bytes into a description, using a model Ollama already has."""
+    """Single-flight async worker queue for Ollama vision requests.
+
+    `submit()` is non-blocking and reports the time spent waiting in the queue.
+    The callable interface stays synchronous for existing HTTP routes.
+    """
 
     def __init__(
         self,
@@ -64,13 +73,75 @@ class OllamaVision:
         base_url: str,
         timeout: float = TIMEOUT,
         keep_alive: str = KEEP_ALIVE,
+        fallback_base_url: str = "",
     ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
+        self.fallback_base_url = fallback_base_url.rstrip("/")
+        self.active_base_url = self.base_url
         self.timeout = timeout
         self.keep_alive = keep_alive
+        self._jobs: queue.Queue[_VisionJob] = queue.Queue(maxsize=2)
+        self._worker: threading.Thread | None = None
+        self._worker_lock = threading.Lock()
+        self._thread_state = threading.local()
+
+    @property
+    def last_queue_latency_ms(self) -> float | None:
+        return getattr(self._thread_state, "queue_latency_ms", None)
+
+    def submit(self, data: bytes, image_format: str, prompt: str) -> Future[QueuedVisionResult]:
+        future: Future[QueuedVisionResult] = Future()
+        self._ensure_worker()
+        try:
+            self._jobs.put_nowait(
+                _VisionJob(data, image_format, prompt, time.monotonic(), future)
+            )
+        except queue.Full as exc:
+            raise VisionUnavailableError("vision queue is full; retry shortly") from exc
+        return future
+
+    def _ensure_worker(self) -> None:
+        with self._worker_lock:
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(
+                    target=self._work, name="kai-ollama-vision", daemon=True
+                )
+                self._worker.start()
+
+    def _work(self) -> None:
+        while True:
+            job = self._jobs.get()
+            try:
+                if not job.future.set_running_or_notify_cancel():
+                    continue
+                started = time.monotonic()
+                queue_ms = max(0.0, (started - job.queued_at) * 1000)
+                try:
+                    text = self._describe_sync(job.data, job.image_format, job.prompt)
+                    job.future.set_result(
+                        QueuedVisionResult(
+                            text=text,
+                            queue_latency_ms=queue_ms,
+                            duration_ms=(time.monotonic() - started) * 1000,
+                        )
+                    )
+                except Exception as exc:
+                    job.future.set_exception(exc)
+            finally:
+                self._jobs.task_done()
 
     def __call__(self, data: bytes, image_format: str, prompt: str) -> str:
+        future = self.submit(data, image_format, prompt)
+        try:
+            result = future.result(timeout=self.timeout * 2 + 5)
+        except FutureTimeout as exc:
+            future.cancel()
+            raise VisionUnavailableError("vision request timed out in the worker queue") from exc
+        self._thread_state.queue_latency_ms = result.queue_latency_ms
+        return result.text
+
+    def _describe_sync(self, data: bytes, image_format: str, prompt: str) -> str:
         """The `Describer` signature. `image_format` is unused by Ollama, which
         sniffs the bytes itself - it is in the signature because another backend
         will want it."""
@@ -86,27 +157,63 @@ class OllamaVision:
             ],
             "keep_alive": self.keep_alive,
         }
-        request = urllib.request.Request(
-            f"{self.base_url}/api/chat",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:200]
-            if exc.code == 404:
-                raise VisionError(
-                    f"{self.model!r} is not pulled on this backend. "
-                    f"`ollama pull {self.model}` on the host first."
-                ) from exc
-            raise VisionError(f"the vision backend refused: {detail}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            # Unreachable, not unprocessable. `KAI_VISION_BASE_URL` may name
-            # another machine entirely, and that machine may simply be asleep.
+        body = None
+        failures = []
+        bases = [self.base_url]
+        if self.fallback_base_url and self.fallback_base_url != self.base_url:
+            bases.append(self.fallback_base_url)
+        for base in bases:
+            if len(bases) > 1:
+                # A separate short probe prevents a black-holed direct link
+                # from consuming the long model-generation timeout before the
+                # Tailscale fallback is attempted.
+                try:
+                    with urllib.request.urlopen(
+                        f"{base}/api/tags", timeout=min(2.0, self.timeout)
+                    ):
+                        pass
+                except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                    failures.append(f"{base}: {exc}")
+                    continue
+            request = urllib.request.Request(
+                f"{base}/api/chat",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    body = json.loads(response.read().decode("utf-8"))
+                self.active_base_url = base
+                break
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", "replace")[:200]
+                if exc.code == 404:
+                    raise VisionError(
+                        f"{self.model!r} is not pulled on this backend. "
+                        f"`ollama pull {self.model}` on the host first."
+                    ) from exc
+                raise VisionError(f"the vision backend refused: {detail}") from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                failures.append(f"{base}: {exc}")
+        if body is None:
             raise VisionUnavailableError(
-                f"cannot reach {self.base_url}: {exc}"
-            ) from exc
+                "cannot reach vision backend(s): " + "; ".join(failures)
+            )
 
         return str(body.get("message", {}).get("content", ""))
+
+
+@dataclass(frozen=True, slots=True)
+class QueuedVisionResult:
+    text: str
+    queue_latency_ms: float
+    duration_ms: float
+
+
+@dataclass(frozen=True, slots=True)
+class _VisionJob:
+    data: bytes
+    image_format: str
+    prompt: str
+    queued_at: float
+    future: Future[QueuedVisionResult]

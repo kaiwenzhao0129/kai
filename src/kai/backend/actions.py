@@ -110,33 +110,13 @@ def consolidate_memory(arguments: Mapping[str, Any], context: Context) -> str:
     It stands aside while anyone is talking to Kai: distilling takes the same
     GPU as a reply.
     """
-    from datetime import UTC, datetime
+    from kai.backend.memory_worker import consolidate
 
-    from kai.backend.nightly import distil_settled, distilling_brain
-
-    memory = context.need("memory")
-    brain, interface = distilling_brain(
-        context.need("config"),
-        context.need("brain"),
-        context.parts.get("interface"),
-        context.parts.get("brains"),
+    return consolidate(
+        arguments=arguments,
+        context=context,
+        default_limit=CONSOLIDATE_PER_RUN,
     )
-    config = context.need("config").memory
-    quiet = float(arguments.get("quiet_minutes", config.consolidate_quiet_minutes))
-    last = memory.last_activity()
-    if last is not None:
-        idle = (datetime.now(UTC) - last).total_seconds() / 60
-        if idle < quiet:
-            return f"not now: the last turn was {idle:.1f} min ago (quiet is {quiet:g})"
-    done = distil_settled(
-        config,
-        memory=memory,
-        brain=brain,
-        interface=interface,
-        knowledge=context.parts.get("knowledge"),
-        limit=int(arguments.get("limit", CONSOLIDATE_PER_RUN)),
-    )
-    return f"distilled {done} conversation{'' if done == 1 else 's'}"
 
 
 def self_check(arguments: Mapping[str, Any], context: Context) -> str:

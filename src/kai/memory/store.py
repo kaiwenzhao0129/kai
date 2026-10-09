@@ -32,8 +32,12 @@ UNATTRIBUTED = "unknown"
 All of them collapse to this one row, so unattributed repeats cannot be
 shown to be independent and do not count as though they were."""
 
-SCHEMA_VERSION = 7
-"""7 added `forgotten_sources`: where a forgotten memory came from, so the
+SCHEMA_VERSION = 8
+"""8 added `turn_vectors`: optional local embeddings for semantic episodic
+recall. The table is created if absent; existing turns remain available to
+keyword search and are embedded asynchronously by the consolidation worker.
+
+7 added `forgotten_sources`: where a forgotten memory came from, so the
 conversation it was distilled out of is not distilled again. Before it, forgetting
 a summary made its conversation "owed" (`settled_conversations` looks for a
 summary) and the next consolidation wrote the forgotten memory straight back -
@@ -179,6 +183,17 @@ CREATE TABLE IF NOT EXISTS turns (
     created_at      TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, id);
+
+-- Episodic vectors are optional and model-scoped; absent rows remain searchable
+-- through FTS while the local embedder is unavailable.
+CREATE TABLE IF NOT EXISTS turn_vectors (
+    turn_id INTEGER PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    dimensions INTEGER NOT NULL,
+    vector BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turn_vectors_model ON turn_vectors(model);
 
 -- The same external-content arrangement for what was actually said. Memories
 -- are distilled and searchable; turns were neither, so "what did I say about
@@ -360,6 +375,12 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._connection.close()
+
+    def checkpoint(self) -> tuple[int, int, int]:
+        """Flush committed WAL pages before an orderly process stop."""
+        with self._lock:
+            row = self._connection.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+            return tuple(row) if row is not None else (0, 0, 0)
 
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:
@@ -865,7 +886,8 @@ class Store:
             for row in self._query(sql, tuple(params))
         ]
 
-    def search_turns(self, query: str, limit: int) -> list[Turn]:
+    def search_turns(self, query: str, limit: int, scope: Scope | None = None,
+                     exclude_conversation: int | None = None) -> list[Turn]:
         """Turns matching a full-text query, best match first.
 
         Ranked by `bm25` alone, unlike `search_memories` which breaks ties on
@@ -873,6 +895,20 @@ class Store:
         would quietly bury the answer to "what did I say about the eGPU in
         August", which is the question this exists for.
         """
+        sql = """
+                SELECT t.* FROM turns_fts f
+                JOIN turns t ON t.id = f.rowid
+                WHERE turns_fts MATCH ?
+        """
+        params: list = [query]
+        if scope is not None:
+            sql += " AND (t.persona_id IS NULL OR t.persona_id IS ?)"
+            params.append(scope.persona_id)
+        if exclude_conversation is not None:
+            sql += " AND t.conversation_id != ?"
+            params.append(exclude_conversation)
+        sql += " ORDER BY bm25(turns_fts) LIMIT ?"
+        params.append(limit)
         return [
             Turn(
                 id=row["id"],
@@ -882,16 +918,47 @@ class Store:
                 created_at=_parse(row["created_at"]),
                 persona_id=_persona_of(row),
             )
-            for row in self._query(
-                """
-                SELECT t.* FROM turns_fts f
-                JOIN turns t ON t.id = f.rowid
-                WHERE turns_fts MATCH ?
-                ORDER BY bm25(turns_fts) LIMIT ?
-                """,
-                (query, limit),
-            )
+            for row in self._query(sql, tuple(params))
         ]
+
+    def set_turn_vector(self, turn_id: int, model: str, vector: Sequence[float]) -> None:
+        with self._write() as connection:
+            connection.execute(
+                """INSERT INTO turn_vectors (turn_id, model, dimensions, vector, created_at)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(turn_id) DO UPDATE SET model=excluded.model,
+                   dimensions=excluded.dimensions, vector=excluded.vector,
+                   created_at=excluded.created_at""",
+                (turn_id, model, len(vector), pack_vector(vector), _now()),
+            )
+
+    def turn_vectors(self, model: str) -> list[tuple[int, tuple[float, ...]]]:
+        return [(row["turn_id"], unpack_vector(row["vector"])) for row in self._query(
+            "SELECT turn_id, vector FROM turn_vectors WHERE model = ?", (model,)
+        )]
+
+    def unvectorised_turns(self, model: str, limit: int, before: datetime | None = None) -> list[Turn]:
+        sql = """SELECT t.* FROM turns t LEFT JOIN turn_vectors v
+                 ON v.turn_id=t.id AND v.model=? WHERE v.turn_id IS NULL"""
+        params: list = [model]
+        if before is not None:
+            sql += " AND t.created_at < ?"
+            params.append(_bound(before))
+        sql += " ORDER BY t.id LIMIT ?"
+        params.append(limit)
+        return [Turn(id=row["id"], conversation_id=row["conversation_id"],
+                     role=row["role"], content=row["content"],
+                     created_at=_parse(row["created_at"]), persona_id=_persona_of(row))
+                for row in self._query(sql, tuple(params))]
+
+    def turns_by_ids(self, ids: Sequence[int]) -> dict[int, Turn]:
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = self._query(f"SELECT * FROM turns WHERE id IN ({placeholders})", tuple(ids))
+        return {row["id"]: Turn(id=row["id"], conversation_id=row["conversation_id"],
+                role=row["role"], content=row["content"], created_at=_parse(row["created_at"]),
+                persona_id=_persona_of(row)) for row in rows}
 
     def turns_in(self, start: datetime, end: datetime) -> list[Turn]:
         """Every turn in a half-open window, across all conversations.

@@ -222,6 +222,10 @@ class SpeechError(KaiError):
     """Audio could not be transcribed."""
 
 
+class SpeechCancelledError(SpeechError):
+    """Synthesis was interrupted by a newer user turn."""
+
+
 class SpeechUnavailableError(SpeechError):
     """Speech support is not installed on this host."""
 

@@ -586,6 +586,11 @@ class DeviceStateResponse(BaseModel):
 
     activity: str
     emotion: str
+    audio_output_enabled: bool = True
+    audio_input_enabled: bool = True
+    display_dimming_percent: int = 100
+    audio_output_volume_percent: int = 100
+    display_power_on: bool = True
     expression: str = "neutral"
     """What the face is doing this instant, as a VRM expression preset.
 
@@ -681,6 +686,11 @@ class DeviceUpdate(BaseModel):
 
     activity: str | None = None
     emotion: str | None = None
+    audio_output_enabled: bool | None = None
+    audio_input_enabled: bool | None = None
+    display_dimming_percent: Annotated[int | None, Field(default=None, ge=0, le=100)]
+    audio_output_volume_percent: Annotated[int | None, Field(default=None, ge=0, le=100)]
+    display_power_on: bool | None = None
     attention: str | None = None
     """Where to look, named. Sets the gaze through the controller, so a caller
     says "the user" rather than writing a renderer's radians.

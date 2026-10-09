@@ -98,6 +98,7 @@ class Description:
     at: datetime
     source: str = ""
     duration_ms: float | None = None
+    queue_latency_ms: float | None = None
     tags: tuple[str, ...] = field(default_factory=tuple)
     """Coarse labels the caller asked for, if any. Never invented here - the
     model is asked, and what it says is recorded as its claim."""

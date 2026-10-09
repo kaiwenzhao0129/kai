@@ -10,6 +10,8 @@ WorkingDirectory=%h/kai/app
 ExecStart=%h/kai/app/.venv/bin/kai-backend
 Restart=always
 RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
 
 # No Environment= lines on purpose. Config comes from ~/kai/app/.env, which
 # config.py locates from its own path rather than the working directory, so

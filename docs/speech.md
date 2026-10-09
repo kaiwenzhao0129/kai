@@ -199,6 +199,14 @@ sentences, because clause-sized pieces all the way through would make her
 phrasing choppy for no gain. The cases are in `tests/test_home_splitter.py`,
 run in Node, both whole and streamed a character at a time.
 
+This is the active-dialogue chunk-buffer policy used by GPT-SoVITS as well as
+Piper: a completed speech chunk is submitted immediately while later text is
+still arriving, its audio is fetched in parallel with current playback, and
+the playback queue preserves order. The measured first-clause boundary stays
+in place for SoVITS because 1–3 word utterances were prone to garbling; the
+early clause split reduces first-audio wait without feeding it those short
+fragments.
+
 **Which voice is speaking is visible.**
 - **`/status` → `voice_health`:** `engine` (`sovits`/`piper`/`unavailable`),
   `degraded`, `reason`, `since`, and `realtime_factor` from the last check.
@@ -331,3 +339,11 @@ nothing changes until a clip appears, and a new one needs no restart.
 Checked on a dev copy with the real container: a clip at `moods/sad.wav`
 answered `200` from `sovits` (a rejected reference falls back to Piper), and
 neutral went back to the default.
+# Barge-in and avatar lip sync
+
+Starting a new chat turn or microphone recording interrupts browser playback,
+aborts outstanding `/speech/say` fetches, and calls `/speech/cancel`. The server
+closes the active GPT-SoVITS HTTP connection and publishes a cancellation event
+on `/device/ws`; the avatar page uses it to stop playback immediately. The
+audio analyser sends soft, per-frame vowel viseme weights to the VRM expression
+manager, which cross-fades the `aa`, `ih`, `ou`, `ee`, and `oh` blendshapes.

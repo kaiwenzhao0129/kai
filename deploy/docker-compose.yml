@@ -1,0 +1,52 @@
+name: kai-venus
+
+# The API and scheduled background worker deliberately share one process:
+# Scheduler runs in its daemon thread, while all durable memory is SQLite in
+# the same mounted data volume. A second app process would race the task store
+# and load a second copy of the model.
+services:
+  kai-backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: kai-backend:local
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    user: "${KAI_HOST_UID:-1000}:${KAI_HOST_GID:-1000}"
+
+    env_file:
+      - ../.env
+    # Venus is Linux. Host networking preserves access to loopback model
+    # services and the directly routed 2.5 GbE Gaming PC without weakening
+    # the backend's configured bind address or adding a second model endpoint.
+    network_mode: host
+
+    environment:
+      KAI_DATA_DIR: /var/lib/kai
+      KAI_TASKS_ENABLED: "true"
+
+    volumes:
+      - ${KAI_HOST_DATA_DIR:-/home/kaiwen/kai/data}:/var/lib/kai
+
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os,urllib.request; h=os.environ.get('KAI_BACKEND_HOST','127.0.0.1'); p=os.environ.get('KAI_BACKEND_PORT','8765'); r=urllib.request.urlopen(f'http://{h}:{p}/health', timeout=3); raise SystemExit(0 if r.status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

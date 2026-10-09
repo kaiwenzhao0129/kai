@@ -15,10 +15,24 @@ from fastapi.responses import Response
 
 from kai.backend.deps import DeviceDep, SpeechDep, VoiceDep
 from kai.backend.schemas import SayRequest, TranscriptResponse
-from kai.errors import SpeechError
+from kai.errors import SpeechCancelledError, SpeechError
 from kai.speech import MAX_AUDIO_BYTES
 
 router = APIRouter(prefix="/speech", tags=["speech"])
+
+
+@router.post("/cancel", summary="Interrupt current speech synthesis")
+def cancel_speech(request: Request) -> dict:
+    """Stop an in-flight GPT-SoVITS response and publish the interruption."""
+    voice = getattr(request.app.state, "voice", None)
+    interrupt = getattr(voice, "interrupt", None)
+    if callable(interrupt):
+        interrupt()
+    bus = getattr(request.app.state, "speech_interrupts", None)
+    event = bus.cancel("user_barge_in") if bus is not None else {
+        "cancelled": True, "reason": "user_barge_in"
+    }
+    return event
 
 
 @router.post(
@@ -74,7 +88,10 @@ def say(
         use = getattr(voice, "use_reference", None)
         if use is not None:
             use(clips.reference_for(state.emotion))
-    audio = voice.say(body.text)
+    try:
+        audio = voice.say(body.text)
+    except SpeechCancelledError:
+        return Response(status_code=409, headers={"Cache-Control": "no-store"})
     # no-store: the same sentence said twice is rare, and a cached reply is the
     # last thing a conversation's audio should be.
     headers = {"Cache-Control": "no-store", "X-Kai-Voice": voice.speaking}

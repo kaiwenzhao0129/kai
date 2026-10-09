@@ -506,6 +506,13 @@ class BackendConfig:
     auth_token: str | None = None
     """Shared secret. When set, every endpoint except /health requires it."""
 
+    device_webhook_secret: str | None = None
+    """Dedicated HMAC key for trusted local hardware commands."""
+
+    gaming_pc_direct_host: str = "10.10.10.2"
+    gaming_pc_tailscale_host: str = "100.114.70.81"
+    """Gaming PC addresses used to label the active vision path."""
+
     mood: bool = False
     """Whether replies carry a mood marker for the device to render."""
 
@@ -688,6 +695,9 @@ class VisionConfig:
     model: str = ""
     base_url: str = ""
     """Defaults to the brain's backend, which is where the model already is."""
+
+    fallback_base_url: str = ""
+    """Optional Tailscale Ollama URL used only when the primary link is down."""
 
     keep_alive: str = "5m"
     """How long the vision model stays loaded after a call.
@@ -1296,10 +1306,19 @@ def load_config(
             f"'import secrets; print(secrets.token_urlsafe(32))'"
         )
 
+    device_webhook_secret = get("KAI_DEVICE_WEBHOOK_SECRET", "").strip() or None
+    if device_webhook_secret is not None and len(device_webhook_secret) < 32:
+        raise ConfigError("KAI_DEVICE_WEBHOOK_SECRET must be at least 32 characters")
+
     backend = BackendConfig(
         host=get("KAI_BACKEND_HOST", DEFAULT_BACKEND_HOST),
         port=port,
         auth_token=auth_token,
+        device_webhook_secret=device_webhook_secret,
+        gaming_pc_direct_host=get("KAI_GAMING_PC_DIRECT_HOST", "10.10.10.2").strip(),
+        gaming_pc_tailscale_host=get(
+            "KAI_GAMING_PC_TAILSCALE_HOST", "100.114.70.81"
+        ).strip(),
         mood=_bool("KAI_BACKEND_MOOD", get("KAI_BACKEND_MOOD", DEFAULT_BACKEND_MOOD)),
         motion=_bool("KAI_BACKEND_MOTION", get("KAI_BACKEND_MOTION", "false")),
         prefer_ipv4=_bool("KAI_PREFER_IPV4", get("KAI_PREFER_IPV4", "true")),
@@ -1490,6 +1509,7 @@ def load_config(
     vision = VisionConfig(
         model=get("KAI_VISION_MODEL", "").strip(),
         base_url=get("KAI_VISION_BASE_URL", "").strip(),
+        fallback_base_url=get("KAI_VISION_FALLBACK_BASE_URL", "").strip(),
         keep_alive=get("KAI_VISION_KEEP_ALIVE", "5m").strip() or "5m",
     )
 

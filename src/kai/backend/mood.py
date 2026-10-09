@@ -112,6 +112,23 @@ def split(text: str) -> tuple[str | None, str]:
     return _mood(match), text[match.end() :]
 
 
+def emit_mood(marker: str, tracker: object, device: object) -> dict[str, object]:
+    """Apply a parsed mood to Kai's internal tracker and publish avatar state.
+
+    `Device.update` is the event emitter: it derives the controller pose and
+    wakes `/device` subscribers with the serializable Three.js payload. Keeping
+    both writes here makes streaming and non-streaming chat use the same path.
+    """
+    emotion = marker.strip().lower()
+    if emotion not in EMOTIONS:
+        raise ValueError(f"unknown mood marker {marker!r}")
+    felt = getattr(tracker, "felt")
+    update = getattr(device, "update")
+    felt(emotion)
+    state = update(emotion=emotion)
+    return state.as_dict()
+
+
 MOTION_PREAMBLE: Final[str] = (
     "Your avatar has a body on Kaiwen's screen that really moves. When Kaiwen "
     "asks you to move, or you would naturally move, add one movement marker "

@@ -11,7 +11,11 @@ update-desktop-database ~/.local/share/applications 2>/dev/null || true
 ```
 
 Then Kai is in the launcher like any other application, and opens fullscreen
-with no URL bar.
+with no URL bar. The entry now delegates to `kai-venus-kiosk.sh`, which reads
+`~/kai/kiosk.env`, selects the configured output, and launches a dedicated
+hardware-accelerated browser profile. For automatic startup with the user
+graphical session, install and enable `kai-kiosk.service` as described in
+[`docs/hardware-bringup.md`](../docs/hardware-bringup.md).
 
 ## To have it there at login
 

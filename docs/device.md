@@ -61,6 +61,7 @@ is the canvas.
 | `GET /device` | what it is doing now |
 | `POST /device` | change some of it |
 | `GET /device/stream` | server-sent events: current state, then every change |
+| `WS /device/ws` | device state, consolidation status, and fleet metrics |
 | `GET /device/view` | a page that watches the stream, for people |
 
 Updates are **partial**, because the writers are partial. A face tracker reports
@@ -73,6 +74,16 @@ stale fields.
 curl -X POST localhost:8765/device -d '{"activity":"listening"}'
 curl -N localhost:8765/device/stream
 ```
+
+The unified Three.js page uses `/device/ws`. Its `telemetry` messages contain
+`device` (the same state shape as SSE), `memory_consolidation` (`active`,
+`phase`, timestamps, completed conversation count, and a short status message),
+and `fleet` (per-node GPU, vision latency, workload, and active link mode).
+Device and consolidation updates are pushed on change; fleet metrics refresh
+every ten seconds and a heartbeat is sent every 15 seconds. `/device/stream`
+remains available for SSE clients. The WebSocket
+accepts the read-only browser cookie or bearer credential and checks browser
+Origin.
 
 ## Three things that are deliberate
 
@@ -179,15 +190,57 @@ POST that would change anything and the test deadlocks rather than failing. The
 logic lives in `kai/backend/device.py`; the HTTP layer is asserted from the
 OpenAPI schema.
 
-## What is not here yet
+## Current limits
 
-- **No real consumers.** The avatar renderer and the ESP32 firmware both read
-  this, and neither exists; `/device/view` is a debug page, not a face. The bus
-  is built first because it is the piece that is painful to retrofit — a
-  renderer written against an ad-hoc source has to be rewired later, and by then
-  there are two of them.
+- **No ESP32 consumer yet.** The browser avatar consumes the live feed; firmware can join the same bus when it is added.
 - **Gaze has no source.** Face tracking is a separate process that does not
   exist yet; until it does, `yaw` and `pitch` only move when something POSTs
   them.
-- **`KAI_BACKEND_MOOD` is off.** See above — it is waiting on something that
-  can render an expression, not on evidence that it works.
+- **Mood tagging remains opt-in.** The avatar renders mood when `KAI_BACKEND_MOOD` is enabled.
+
+
+## Phase 7 fleet telemetry and hardware triggers
+
+`/device/ws` includes a `fleet` object alongside device and consolidation
+state. Set `KAI_VISION_BASE_URL` to the direct 2.5 GbE Ollama URL and optionally
+`KAI_VISION_FALLBACK_BASE_URL` to its Tailscale URL. Vision calls try the direct
+URL first and use the fallback only after a connection failure. Venus reports
+NVIDIA GPU utilization when `nvidia-smi` is available;
+the Gaming PC workload monitor reports GPU utilization when Windows GPU
+counters are available. Vision queue latency is zero for the current serial
+camera worker (there is no internal queue); the latest inference duration is
+reported separately. `link_mode` is `direct_2_5gbe`, `tailscale`, or `offline`.
+Missing hardware data is `null`. `GET /device/metrics` returns the same snapshot.
+
+The signed local hardware endpoint is `POST /device/trigger`. Configure a
+random `KAI_DEVICE_WEBHOOK_SECRET` of at least 32 characters. The request body
+is one of `{"command":"memory_dump"}`,
+`{"command":"camera_observation","enabled":true|false}`,
+`{"command":"audio_output","enabled":true|false}`,
+`{"command":"audio_input","enabled":true|false}`, or
+`{"command":"display_dimming","level":0..100}`. Sign the exact JSON bytes
+with HMAC-SHA256 over `timestamp.nonce.body`, where timestamp is Unix seconds;
+send the hex digest in `X-Kai-Signature` and timestamp and a fresh unique value
+in `X-Kai-Timestamp` and `X-Kai-Nonce`. Requests expire after five minutes and
+nonces cannot be replayed. Calls from non-local addresses are refused.
+
+`memory_dump` starts the existing memory consolidation action immediately,
+overriding its quiet-time threshold while still honoring the global stop
+switch and preventing overlapping consolidation runs. Camera commands only
+toggle the existing workload-gated observer. Audio commands update the shared
+device state and dispatch browser events. The Venus host macro helper applies
+PipeWire microphone/speaker mute or monitor brightness locally before posting
+the signed state update.
+# Phase 8 Gaming PC telemetry
+
+The Windows workload endpoint includes `gpu_utilization_percent`,
+`gpu_vendor`, and `gpu_name`. It reads NVIDIA utilization from the local
+`nvidia-smi` command when available; other GPUs use the Windows 3D-engine
+counter as a best-effort estimate. Telemetry collection does not change the
+workload gate decision.
+# Daily fleet briefing
+
+The daily routine agent probes the current fleet snapshot and publishes a
+proactive briefing on `/device/ws`. It reports whether the Gaming PC is reached
+over the direct 2.5 GbE path, Tailscale fallback, or is offline. The latest
+briefing is replayed to a frontend that connects later.

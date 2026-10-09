@@ -23,9 +23,13 @@ from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
 from kai.backend.camera import CameraCapture
 from kai.backend.camera_monitor import CameraMonitor
+from kai.backend.fleet import FleetMonitor
 from kai.backend.device import Device, Touches
 from kai.backend.errors import install_handlers
 from kai.backend.interface import Interface
+from kai.backend.memory_worker import ConsolidationStatus
+from kai.backend.routine_agent import BriefingBus, DailyRoutineAgent
+from kai.backend.speech_interrupt import SpeechInterruptState
 from kai.backend.personas import PersonaService
 from kai.backend.routes import canvas as canvas_routes
 from kai.backend.routes import chat, pending, system
@@ -54,6 +58,7 @@ from kai.backend.routes import vision as vision_routes
 from kai.backend.routes import wardrobe as wardrobe_routes
 from kai.backend.routing import BrainProvider, Selector
 from kai.backend.runtime import Runtime
+from kai.backend.runtime_state import load_device_state, save_runtime_state
 from kai.backend.scheduler import (
     Scheduler,
     build_context,
@@ -126,6 +131,7 @@ def _build_vision(config: Config) -> Vision:
         describer=OllamaVision(
             config.vision.model,
             config.vision.base_url or config.brain.base_url,
+            fallback_base_url=config.vision.fallback_base_url,
             keep_alive=config.vision.keep_alive,
         ),
         model=config.vision.model,
@@ -356,7 +362,10 @@ def create_app(
         )
         # Ephemeral by design: after a restart the honest answer is `idle`,
         # because nothing is listening and nothing is being said.
-        app.state.device = runtime.hold("device", Device())
+        app.state.device = runtime.hold(
+            "device",
+            Device(load_device_state(resolved_config.data_dir / "runtime-state.json")),
+        )
         app.state.touches = Touches()
         # Track B: what Kai is showing beside the avatar. Ephemeral for the
         # same reason, and only its revision rides the device bus - the page
@@ -411,6 +420,13 @@ def create_app(
             ),
         )
         app.state.camera_monitor.start()
+        app.state.fleet = runtime.hold(
+            "fleet-monitor", FleetMonitor(resolved_config, app.state.camera_monitor)
+        )
+        app.state.routine_briefings = runtime.hold("routine-briefings", BriefingBus())
+        app.state.speech_interrupts = runtime.hold(
+            "speech-interrupts", SpeechInterruptState()
+        )
         app.state.skills = runtime.own(
             "skills", skills, lambda: Skills.from_config(resolved_config), closer=None
         )
@@ -602,6 +618,11 @@ def create_app(
         app.state.tasks = runtime.own(
             "tasks", tasks, lambda: Tasks.from_config(resolved_config)
         )
+        app.state.consolidation_status = runtime.hold(
+            "consolidation-status", ConsolidationStatus()
+        )
+        app.state.manual_memory_dump_lock = threading.Lock()
+        app.state.manual_memory_dump_pending = False
         # Built after everything it might reach, because its context is a
         # snapshot of the assembled parts - and registered last for the same
         # reason, so it is the first thing stopped. A tick in flight against a
@@ -627,6 +648,15 @@ def create_app(
             app.state.scheduler.start()
         else:
             log.info("scheduled tasks are disabled; nothing will run on its own")
+
+        routine_agent = DailyRoutineAgent(
+            app.state.fleet, app.state.routine_briefings
+        )
+        app.state.routine_agent = runtime.hold(
+            "daily-routine-agent", routine_agent, close=routine_agent.close,
+            check=lambda: routine_agent.alive,
+        )
+        routine_agent.start()
 
         # Her voice falling back to Piper, and coming back, are events: recorded
         # like anything else Kai is told, and able to wake a task that listens
@@ -696,7 +726,42 @@ def create_app(
         )
         if app.state.diary_stop is not None:
             stop_nightly = app.state.diary_stop
-            runtime.hold("nightly", stop_nightly, close=stop_nightly.set)
+            runtime.hold("nightly", stop_nightly, close=stop_nightly.shutdown)
+
+        def shutdown_and_persist() -> None:
+            """Stop writers first, then persist device controls and SQLite WAL."""
+            scheduler.shutdown(timeout=8.0)
+            if app.state.diary_stop is not None:
+                app.state.diary_stop.shutdown(timeout=7.0)
+            run_lock = getattr(app.state.consolidation_status, "_run_lock", None)
+            settled = True
+            if run_lock is not None:
+                settled = run_lock.acquire(timeout=8.0)
+                if settled:
+                    run_lock.release()
+                else:
+                    log.warning("memory consolidation did not settle before shutdown")
+            try:
+                last = app.state.memory.last_activity()
+                save_runtime_state(
+                    resolved_config.data_dir / "runtime-state.json",
+                    app.state.device.state,
+                    app.state.consolidation_status.snapshot(),
+                    last_activity=last.isoformat() if last is not None else None,
+                )
+            except Exception:
+                log.exception("could not save runtime state during shutdown")
+            try:
+                checkpoint = app.state.memory.checkpoint()
+                if checkpoint[0]:
+                    log.warning("SQLite checkpoint left %d busy page(s)", checkpoint[0])
+            except Exception:
+                log.exception("could not checkpoint memory database during shutdown")
+
+        # Runtime closes in reverse registration order: this coordinator runs
+        # before databases and other stores are closed, including on startup
+        # failures after it has been registered.
+        runtime.hold("shutdown-persistence", object(), close=shutdown_and_persist)
         yield
         log.info("backend shutting down")
         # Reverse registration order, every teardown attempted even if one
@@ -721,6 +786,20 @@ def create_app(
         docs_url="/docs",
         openapi_url="/openapi.json",
     )
+
+    @app.middleware("http")
+    async def interrupt_voice_on_new_turn(request, call_next):
+        if request.method == "POST" and request.url.path in {
+            "/chat", "/chat/stream", "/chat/voice", "/chat/image"
+        }:
+            voice_engine = getattr(request.app.state, "voice", None)
+            interrupt = getattr(voice_engine, "interrupt", None)
+            if callable(interrupt):
+                interrupt()
+            interrupt_bus = getattr(request.app.state, "speech_interrupts", None)
+            if interrupt_bus is not None:
+                interrupt_bus.cancel()
+        return await call_next(request)
 
     install_auth(app, resolved_config.backend)
     install_handlers(app)

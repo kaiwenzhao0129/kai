@@ -49,10 +49,11 @@ is still 422. Asked for vision with that node asleep, the router answers
 `qwen2.5vl:7b` on `local`, *"would load it over 10.5 GB"* — accepting the
 eviction because a slow answer beats no answer, and saying so.
 
-**So vision should be routed rather than pinned.** That is not done: Module 8
-calls its configured backend directly. It is the clearest remaining argument for
-wiring the request path through the router, and it is written down in
-`specs/phase-5.md` step 3.
+**Vision now has an optional transport fallback.** Set
+`KAI_VISION_FALLBACK_BASE_URL` to the Gaming PC's Tailscale Ollama URL. Vision
+tries the configured direct URL first, probes the path briefly, and uses
+Tailscale after a connection failure. No route changes are made, and the model
+must still be installed on the same Gaming PC service.
 
 ## What that changed, measured
 
@@ -186,6 +187,19 @@ window (it adds one inbound rule limited to Venus's tailnet IP), then set
 reachable Gaming PC Ollama URL as `KAI_VISION_BASE_URL`; startup refuses live
 mode if they differ. The detector starts at Windows user logon; while logged
 out or locked it reports unavailable/busy, so camera analysis stays paused.
+On Venus, run `python3 deploy/validate-camera-workload.py` to check these
+environment settings, the workload endpoint, Gaming PC Ollama model presence,
+and the direct 2.5 GbE route/link independently from Tailscale. The diagnostic
+is read-only; a down direct link is reported as a warning while camera gate
+configuration failures return a nonzero status. Vision requests can use the
+optional `KAI_VISION_FALLBACK_BASE_URL` when the direct link drops.
+The validator retries transient probes three times by default and can retry
+longer with `--retries N --retry-delay SECONDS`. If a configured service URL
+uses `KAI_GAMING_PC_DIRECT_HOST`, it also tries the same URL through
+`KAI_GAMING_PC_TAILSCALE_HOST` (defaults to the Gaming PC's current tailnet IP,
+`100.114.70.81`); update that setting if the PC's tailnet address changes. A
+failed direct-link speed check remains a warning when the configured camera
+checks still succeed.
 
 To remove the PC detector, run elevated PowerShell:
 
@@ -296,3 +310,10 @@ Module 11 already discovers a `vision` capability from what a node reports, and
 Module 12 already has a `VISION` task kind that requires it. Until now nothing
 provided one. A node serving a vision-capable model will be picked for vision
 work without further wiring.
+# Phase 8 queue and telemetry
+
+Ollama vision requests now enter a bounded single-worker queue. Camera capture
+does not wait for inference, and only one camera frame may be pending at a
+time. Fleet telemetry reports `vision_queue_latency_ms` as the measured time
+between enqueue and inference start; `vision_inference_latency_ms` remains the
+model execution duration. A full queue returns a retryable unavailable error.

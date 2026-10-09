@@ -480,6 +480,22 @@ function bubble(cls, text) {
   return node;
 }
 
+window.addEventListener("kai-speech-interrupt", () => voice.stop({ notify: false }));
+window.addEventListener("kai-audio-output", (event) => {
+  if (event.detail?.enabled === false) voice.stop({ notify: false });
+});
+window.addEventListener("kai-audio-input", (event) => {
+  const enabled = event.detail?.enabled !== false;
+  window.KaiAudioInputEnabled = enabled;
+  if (mediaStream) {
+    for (const track of mediaStream.getAudioTracks()) track.enabled = enabled;
+  }
+});
+window.addEventListener("kai-proactive-briefing", (event) => {
+  const text = event.detail?.text;
+  if (typeof text === "string" && text) bubble("kai", "Daily system briefing: " + text);
+});
+
 say.addEventListener("input", () => {
   say.style.height = "auto";
   say.style.height = Math.min(say.scrollHeight, 136) + "px";
@@ -533,6 +549,11 @@ function pickMime() {
 }
 
 async function startRecording() {
+  if (window.KaiAudioInputEnabled === false) {
+    bubble("kai", "Microphone input is muted on Venus.");
+    return;
+  }
+  voice.stop();
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
@@ -592,7 +613,16 @@ function startVAD() {
     an.fftSize = 1024;
     src.connect(an);
     const buf = new Uint8Array(an.fftSize);
-    const SPEAK = 0.012, SILENCE_MS = 1100, MIN_MS = 400;
+    // Per-kiosk calibration: localStorage key `kai-vad-speak`, clamped so
+    // accidental values cannot make speech detection unusable.
+    let savedSpeak = NaN;
+    try {
+      const savedValue = localStorage.getItem("kai-vad-speak");
+      if (savedValue !== null && savedValue.trim() !== "") savedSpeak = Number(savedValue);
+    } catch (_) { /* private browsing keeps the default threshold */ }
+    const SPEAK = Number.isFinite(savedSpeak)
+      ? Math.max(0.003, Math.min(0.05, savedSpeak)) : 0.012;
+    const SILENCE_MS = 1100, MIN_MS = 400;
     let silentFor = 0, elapsed = 0, last = performance.now();
     const tick = () => {
       if (!recording) return;
@@ -740,11 +770,14 @@ adultBox.addEventListener("change", () => {
   try { localStorage.setItem("kai-adult", on); } catch (_) {}
 });
 try { speakBox.checked = localStorage.getItem("kai-speak") !== "off"; } catch (_) {}
-function speaking() { return voiceReady && speakBox.checked; }
+function speaking() {
+  return voiceReady && speakBox.checked && window.KaiAudioOutputEnabled !== false;
+}
 
 const voice = (() => {
   let ctx = null, analyser = null, timeBuf = null, freqBuf = null;
   let generation = 0, chain = Promise.resolve(), source = null, raf = null;
+  const requests = new Set();
 
   // Browsers start audio only from a gesture, so this runs on Send and on the
   // mic tap. Everything after - including a reply that arrives seconds later -
@@ -768,11 +801,14 @@ const voice = (() => {
   function say(text) {
     if (!ctx || !speaking() || !/[\\p{L}\\p{N}]/u.test(text)) return;
     const gen = generation;
+    const controller = new AbortController();
+    requests.add(controller);
     // Fetched now, in parallel with whatever is playing; played in turn.
     const audio = fetch("/speech/say", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
+      signal: controller.signal,
     })
       .then(async (r) => {
         if (!r.ok) return null;
@@ -787,6 +823,7 @@ const voice = (() => {
         return { main: await ctx.decodeAudioData(got.bytes), notice: got.notice };
       })
       .catch(() => null);
+    audio.finally(() => requests.delete(controller));
     chain = chain.then(async () => {
       const got = await audio;
       if (!got || gen !== generation) return;
@@ -824,10 +861,14 @@ const voice = (() => {
 
   // Barge-in: a new message or a mic tap silences her at once, and anything
   // still queued or in flight from the old reply is dropped by generation.
-  function stop() {
+  function stop({ notify = true } = {}) {
     generation++;
     chain = Promise.resolve();
+    for (const request of requests) request.abort();
+    requests.clear();
     if (source) { try { source.stop(); } catch (_) {} }
+    mouth(null);
+    if (notify) fetch("/speech/cancel", { method: "POST" }).catch(() => {});
   }
 
   function mouth(shape, level) {
@@ -843,7 +884,19 @@ const voice = (() => {
       sum += amp; weighted += amp * i * hz;
     }
     const c = sum > 0 ? weighted / sum : 0;
-    return c < 550 ? "U" : c < 750 ? "O" : c < 1300 ? "A" : c < 2000 ? "E" : "I";
+    // Soft spectral-centroid memberships cross-fade the five VRM vowel
+    // visemes instead of snapping between one preset at a time.
+    const centers = { U: 420, O: 700, A: 1120, E: 1780, I: 2450 };
+    const widths = { U: 360, O: 430, A: 570, E: 720, I: 900 };
+    const weights = {};
+    let total = 0;
+    for (const [vowel, center] of Object.entries(centers)) {
+      const distance = (c - center) / widths[vowel];
+      weights[vowel] = Math.exp(-0.5 * distance * distance);
+      total += weights[vowel];
+    }
+    if (total > 0) for (const vowel of Object.keys(weights)) weights[vowel] /= total;
+    return weights;
   }
 
   function frame() {

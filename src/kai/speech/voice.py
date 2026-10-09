@@ -27,13 +27,12 @@ text and returns audio.
 from __future__ import annotations
 
 import io
+import http.client
 import json
 import re
 import socket
 import threading
 import time
-import urllib.error
-import urllib.request
 import wave
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -42,7 +41,7 @@ from typing import Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
 from kai.config import Config, VoiceConfig
-from kai.errors import SpeechError, VoiceUnavailableError
+from kai.errors import SpeechCancelledError, SpeechError, VoiceUnavailableError
 from kai.logging import get_logger
 from kai.speech.language import NAMES, ambiguous_cjk, script_language, voice_language
 from kai.speech.models import VoiceReference, VoiceState
@@ -258,6 +257,9 @@ class SoVITSSynthesizer:
         self._timeout_s = timeout_s
         self._sampling = {"temperature": temperature, "top_p": top_p, "top_k": top_k}
         self._lock = threading.Lock()
+        self._active_lock = threading.Lock()
+        self._active_connection = None
+        self._cancel_revision = 0
         self._reference: VoiceReference | None = None
         self._recent_cjk: str | None = None
 
@@ -286,6 +288,8 @@ class SoVITSSynthesizer:
         return urlsplit(self._url).netloc or self._url
 
     def synthesize(self, text: str) -> bytes:
+        with self._active_lock:
+            revision = self._cancel_revision
         payload: dict[str, object] = {
             "text": text,
             "text_language": self.language_for(text),
@@ -299,24 +303,60 @@ class SoVITSSynthesizer:
                 "prompt_language": reference.language,
             }
         body = json.dumps(payload).encode()
-        request = urllib.request.Request(
-            self._url + "/",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        parts = urlsplit(self._url)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise SpeechError("GPT-SoVITS URL must use HTTP or HTTPS")
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        connection_type = (
+            http.client.HTTPSConnection if parts.scheme == "https"
+            else http.client.HTTPConnection
         )
+        connection = connection_type(parts.hostname, port, timeout=self._timeout_s)
+        path = (parts.path.rstrip("/") + "/") or "/"
+        if parts.query:
+            path += "?" + parts.query
         with self._lock:
             started = time.monotonic()
+            with self._active_lock:
+                self._active_connection = connection
+                cancelled = revision != self._cancel_revision
+            if cancelled:
+                connection.close()
+                raise SpeechCancelledError("GPT-SoVITS synthesis interrupted")
             try:
-                with urllib.request.urlopen(request, timeout=self._timeout_s) as reply:
-                    audio = reply.read()
-            except urllib.error.HTTPError as exc:
-                # api.py answers 400 with a JSON reason: no reference clip,
-                # weights that failed to load, text it could not phonemise.
-                detail = exc.read()[:200].decode("utf-8", "replace")
-                raise SpeechError(f"GPT-SoVITS refused ({exc.code}): {detail}") from exc
-            except (OSError, TimeoutError) as exc:
+                connection.request(
+                    "POST", path, body=body,
+                    headers={"Content-Type": "application/json"},
+                )
+                reply = connection.getresponse()
+                if reply.status >= 400:
+                    detail = reply.read(200).decode("utf-8", "replace")
+                    raise SpeechError(
+                        f"GPT-SoVITS refused ({reply.status}): {detail}"
+                    )
+                with self._active_lock:
+                    cancelled = revision != self._cancel_revision
+                if cancelled:
+                    raise SpeechCancelledError("GPT-SoVITS synthesis interrupted")
+                audio = reply.read()
+            except SpeechCancelledError:
+                raise
+            except SpeechError:
+                raise
+            except (OSError, TimeoutError, http.client.HTTPException) as exc:
+                with self._active_lock:
+                    cancelled = revision != self._cancel_revision
+                if cancelled:
+                    raise SpeechCancelledError("GPT-SoVITS synthesis interrupted") from exc
                 raise SpeechError(f"GPT-SoVITS unreachable: {exc}") from exc
+            finally:
+                connection.close()
+                with self._active_lock:
+                    if self._active_connection is connection:
+                        self._active_connection = None
+        with self._active_lock:
+            if revision != self._cancel_revision:
+                raise SpeechCancelledError("GPT-SoVITS synthesis interrupted")
         if not audio.startswith(b"RIFF"):
             raise SpeechError("GPT-SoVITS answered with something that is not a WAV")
         log.debug(
@@ -326,6 +366,18 @@ class SoVITSSynthesizer:
             text,
         )
         return audio
+
+    def cancel(self) -> None:
+        """Close the active synthesis response and invalidate its result."""
+        with self._active_lock:
+            self._cancel_revision += 1
+            connection = self._active_connection
+            self._active_connection = None
+        if connection is not None:
+            try:
+                connection.close()
+            except OSError:
+                pass
 
     def available(self) -> bool:
         """Is anything listening? A connect, not a synthesis: this is asked on
@@ -365,6 +417,11 @@ class FallbackSynthesizer:
         use = getattr(self._primary, "use_reference", None)
         if callable(use):
             use(reference)
+
+    def cancel(self) -> None:
+        cancel = getattr(self._primary, "cancel", None)
+        if callable(cancel):
+            cancel()
 
     def watch(self, callback: Callable[[bool, str | None], None]) -> None:
         """Be told when the primary starts failing, and when it answers again.
@@ -411,6 +468,8 @@ class FallbackSynthesizer:
         if time.monotonic() >= self._resting_until:
             try:
                 audio = self._primary.synthesize(text)
+            except SpeechCancelledError:
+                raise
             except SpeechError as exc:
                 self._resting_until = time.monotonic() + self._cooldown_s
                 log.warning(
@@ -577,3 +636,9 @@ class Voice:
         if not spoken:
             raise SpeechError("nothing to say")
         return self._synthesizer.synthesize(spoken)
+
+    def interrupt(self) -> None:
+        """Interrupt the active voice engine when a new user turn begins."""
+        cancel = getattr(self._synthesizer, "cancel", None)
+        if callable(cancel):
+            cancel()
