@@ -9,7 +9,7 @@ Type=simple
 EnvironmentFile=-%h/kai/kiosk.env
 Environment=KAI_KIOSK_ENV=%h/kai/kiosk.env
 ExecStart=/usr/bin/bash %h/kai/app/deploy/kai-venus-kiosk.sh
-Restart=on-failure
+Restart=always
 RestartSec=5
 TimeoutStopSec=10
 
