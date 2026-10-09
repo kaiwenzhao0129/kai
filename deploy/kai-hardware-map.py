@@ -52,7 +52,12 @@ def _apply(state: dict) -> None:
     try:
         _run("brightnessctl", "--class=backlight", "set", f"{level}%")
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
-        _run("ddcutil", "setvcp", "10", str(level), "--noverify")
+        try:
+            _run("ddcutil", "setvcp", "10", str(level), "--noverify")
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            # External monitors often expose neither a kernel backlight nor
+            # DDC/CI. Keep the remaining audio and power controls usable.
+            print(f"kai-hardware-map: display brightness unavailable: {exc}", file=sys.stderr)
 
     output = os.environ.get("KAI_DISPLAY_OUTPUT", "").strip()
     backend = os.environ.get("KAI_DISPLAY_BACKEND", "auto").strip().lower()
