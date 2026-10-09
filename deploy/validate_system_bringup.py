@@ -75,6 +75,10 @@ def check_direct_link(timeout: float) -> dict[str, Any]:
         tailscale_host = os.environ.get("KAI_GAMING_PC_TAILSCALE_HOST", "").strip()
         if tailscale_host:
             fallback = f"http://{tailscale_host}:11434"
+    if not fallback:
+        active = os.environ.get("KAI_VISION_BASE_URL", "").strip()
+        if active and (urllib.parse.urlsplit(active).hostname or "") != host:
+            fallback = active
     fallback_result = ollama_tags(fallback, timeout) if fallback else None
     return {
         "direct_url": direct, "direct_ok": ok,
@@ -86,9 +90,13 @@ def check_direct_link(timeout: float) -> dict[str, Any]:
 
 
 def check_audio(node: str, seconds: float) -> dict[str, Any]:
+    audio_env = os.environ.copy()
+    runtime_dir = Path(f"/run/user/{os.getuid()}")
+    if not audio_env.get("XDG_RUNTIME_DIR") and runtime_dir.is_dir():
+        audio_env["XDG_RUNTIME_DIR"] = str(runtime_dir)
     inspected = subprocess.run(
         ["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"],
-        capture_output=True, text=True, timeout=5,
+        capture_output=True, text=True, timeout=5, env=audio_env,
     )
     if inspected.returncode:
         raise RuntimeError((inspected.stderr or inspected.stdout or "no default audio source").strip())
@@ -98,7 +106,7 @@ def check_audio(node: str, seconds: float) -> dict[str, Any]:
         proc = subprocess.Popen(
             ["pw-record", "--target", target, "--rate", "48000",
              "--channels", "1", "--format", "s16", str(path)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=audio_env,
         )
         try:
             time.sleep(seconds)
