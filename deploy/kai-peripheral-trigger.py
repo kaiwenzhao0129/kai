@@ -98,6 +98,9 @@ def _send(payload: dict[str, object]) -> dict:
     secret = os.environ.get("KAI_DEVICE_WEBHOOK_SECRET", "")
     if len(secret) < 32:
         raise RuntimeError("KAI_DEVICE_WEBHOOK_SECRET must be set to a 32+ character key")
+    token = os.environ.get("KAI_AUTH_TOKEN", "")
+    if len(token) < 32:
+        raise RuntimeError("KAI_AUTH_TOKEN must be set in the protected peripheral profile")
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     timestamp = str(int(time.time()))
     nonce = secrets.token_urlsafe(24)
@@ -112,6 +115,7 @@ def _send(payload: dict[str, object]) -> dict:
         method="POST",
         headers={
             "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
             "X-Kai-Timestamp": timestamp,
             "X-Kai-Nonce": nonce,
             "X-Kai-Signature": signature,
