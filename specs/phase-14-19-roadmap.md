@@ -1,9 +1,10 @@
 # Phases 14–19 — Trustworthy daily use
 
 Planning baseline: 2026-10-09, following the owner's roadmap and the
-[Phase 13 local handoff](../docs/phase-13-handoff.md). This is a plan, not a
-claim that the work is implemented or verified live. Preserve the uncommitted
-Phase 13 work. No additional subsystem is proposed.
+[Phase 13 local handoff](../docs/phase-13-handoff.md). Status notes below
+identify subsequent implementation and live evidence separately from the
+remaining plan. Earlier Phase 13 work was preserved in the Phase 16 rollout
+commits. No additional subsystem is proposed.
 
 Priority: **reliability → voice → cross-day memory → ambient vision → routines
 → richer embodiment**. Local inspection, small fixes, and focused tests may
@@ -12,10 +13,10 @@ physical touch/avatar checks are still open.
 
 ## Standing boundaries
 
-- This session remains local-only. Disk mounts, admin-access repairs,
-  deployment, model loads, service restarts, network/firewall changes, and live
-  benchmarks wait for a separately authorized machine session. The roadmap
-  itself does not authorize those operations.
+- The roadmap itself does not authorize machine changes. The owner separately
+  authorized the Phase 16 Venus deployment recorded in its handoff; future
+  model loads, disk mounts, network/firewall changes, or live benchmarks still
+  require the appropriate separate authorization.
 - Venus must remain useful without the Gaming PC. Keep the PC explicitly
   vision-only; do not reload chat models there. Its only resident model in the
   prior-session report was `qwen2.5vl:7b`, not a new measurement here.
@@ -94,18 +95,20 @@ chat placement regresses. See [speech](../docs/speech.md).
 
 ## Phase 16 — Memory that carries across days
 
-Local implementation (2026-10-11): provenance-labelled cross-day context,
-correction/forget/export, source tombstones for automatic recall, and opt-in
-task-backed interactive follow-ups are in review. Live acceptance, real
-backup/restore, and device calibration remain open; see
+Deployed to Venus at `9ee812f` (2026-10-11): provenance-labelled cross-day
+context, correction/forget/export, source tombstones for automatic recall,
+and opt-in task-backed interactive follow-ups. A real backup archive and its
+isolated SQLite restore passed integrity checking. The interactive acceptance
+scenario, Gaming PC state, GPU placement/speed, and device calibration remain
+open; see
 [`docs/phase-16-local-handoff.md`](../docs/phase-16-local-handoff.md).
 
 **Outcome:** useful continuity with visible provenance and user control.
 
-Recent summaries already reach `ContextBuilder.recent`: the documented path
-includes the last two other conversations within 48 hours. Build a compact,
-inspectable new-day summary on that existing store, without replaying an entire
-transcript or adding a second summary system. Label stale or absent summaries.
+Cross-day retrieval now uses the existing memory and summary store. Recent
+conversation summaries enter the prompt only when the user explicitly asks to
+resume a previous chat; topical recall carries labelled source and date. This
+limits irrelevant personal context without replaying entire transcripts.
 
 Expose source conversations, explicit versus inferred status, and last-use
 information only where recorded reliably; show unknown rather than inventing a

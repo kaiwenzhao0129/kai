@@ -1,9 +1,10 @@
-# Phase 16 local handoff — 2026-10-11
+# Phase 16 implementation and deployment handoff — 2026-10-11
 
-The code remains local and uncommitted at this checkpoint. Earlier Phase
-13–15 changes are preserved. The owner requested a later Venus deployment;
-no Gaming PC command, model operation, service restart, mount, push, or
-deployment has yet been performed.
+The accumulated Phase 13–16 changes were committed, pushed, and deployed to
+Venus at `9ee812f`. Earlier uncommitted work was preserved in those commits.
+No direct Gaming PC command, disk mount, firewall/network change, or manual
+model load/unload was performed. Venus's backend was restarted by the
+documented deploy script after its Linux test gate passed.
 
 ## Reviewable change
 
@@ -86,19 +87,47 @@ older kiosk/UI edits in that checkout. They were preserved in
 deploy. The separate Venus dev checkout was left alone. The prior operator
 script was saved as `~/kai/deploy.sh.pre-phase16-20261011`; the reviewed
 `KAI_SKIP_WARMUP` version was installed and passed `bash -n`.
-`kai-backend.service` was active
-at the pre-deployment check, but this does not prove API health, GPU placement,
-generation speed, or Gaming PC state. The runtime `.env` has
+`kai-backend.service` was active at the pre-deployment check, but that alone
+did not prove API health, GPU placement, generation speed, or Gaming PC state.
+Before rollout, the runtime `.env` had
 `KAI_NODES=gaming-pc=ollama@http://100.114.70.81:11434`; the reviewed
-vision-only config requires changing only that value to
+vision-only config required changing only that value to
 `gaming-pc[vision-only]=ollama@http://100.114.70.81:11434` before restarting.
-Back up `.env` first. The deploy script now accepts `KAI_SKIP_WARMUP=1`
+The deploy script now accepts `KAI_SKIP_WARMUP=1`
 to skip explicit model and voice requests. The documented deploy path pulls
 the pushed commit, runs the selected Linux test gate,
 and restarts the active backend only if tests pass.
 
-After deployment, check `/health`, follow-up defaults and the Phase 16
-acceptance scenario. Venus GPU placement/speed and physical microphone/audio
-calibration remain unverified. Confirm Gaming PC vision-only without loading
-or unloading its resident model. See `deploy/README.md` and
+## Deployment and live checks
+
+The `.env` original was saved as `~/kai/app/.env.pre-phase16-20261011`, and
+its `KAI_NODES` line now declares `gaming-pc[vision-only]`. The prior operator
+script was also saved as `~/kai/deploy.sh.pre-focused-20261011` before the
+focused-test option was installed. The deploy command was
+`KAI_TEST_SCOPE=phase13-16 KAI_SKIP_WARMUP=1 ~/kai/deploy.sh`. It finished at
+`9ee812f` after **526 passed, 11 skipped, 1 warning** in 9:08, restarted the
+backend to `active`, and skipped explicit chat and voice warm-up. The full
+2,304-test suite was not completed; its earlier 320 passing tests are not a
+full-suite pass.
+
+The live `/health` response reported `status: ok`, `checks_state: skipped`,
+one skipped check and no failing checks. The skip was `language-holds` because
+no exchange in the preceding 24 hours recorded its language. `backup-recent`
+reported the new archive as passing. `node-present` reported local serving and
+`gaming-pc: BrainError`; this does not establish Gaming PC health. No fresh
+GPU placement or speed benchmark was performed. `GET /followups` with the
+existing bearer token reported follow-ups disabled, 22:00–08:00 quiet hours,
+12-hour minimum interval, available activity, and zero scheduled rows.
+Unauthenticated `GET /followups` and `GET /memory/export` each returned 401;
+authenticated memory export returned the expected `memories` envelope without
+printing personal contents. `GET /nodes` reported the Gaming PC role as
+`vision-only`; its cached status was `unknown` after restart, so that does not
+prove model residency. The runtime checkout was clean after deployment.
+
+The interactive acceptance scenario remains for the owner: enable follow-ups,
+ask “Remind me tomorrow to check the camera,” then verify next-day context,
+Talk now, Snooze, Dismiss, topic disable, correction/forgetting, and export.
+Physical voice calibration, Venus GPU placement/speed, and Gaming PC workload
+state remain unverified. The role is configured vision-only, but Gaming PC was
+not accessed directly. See `deploy/README.md` and
 `docs/phase-14-local-handoff.md` for prior blockers and runbooks.
