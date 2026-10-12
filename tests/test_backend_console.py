@@ -83,6 +83,8 @@ def test_it_renders_with_nothing_waiting(console):
 
     assert page.status_code == 200
     assert "Nothing is waiting for you" in page.text
+    assert 'id="approval-credentials"' in page.text
+    assert "only needed to approve or reject actions" in page.text
 
 
 # -- the case it exists for --------------------------------------------------

@@ -43,6 +43,7 @@ log = get_logger(__name__)
 router = APIRouter(tags=["console"])
 
 EMPTY = Dashboard(
+    checks_unreadable=True,
     stopped=False,
     environment="unknown",
     tools_enabled=False,
@@ -143,19 +144,17 @@ def console(
         alive = [seconds for seconds in left if seconds is not None]
         remaining[run.id] = min(alive) if left and len(alive) == len(left) else None
 
-    # A count, and deliberately not the content. `auth.py` allows the diary
-    # cookie to render this page only while what it shows is "status and
-    # pending actions, never memories" - and a preference *is* a memory. How
-    # many things are waiting is status; what they say is not, so the page
-    # fetches those with the real token.
+    # A count, and deliberately not the content in server-rendered HTML. The
+    # signed-in browser loads observed records through the explicit read-only
+    # cookie route; confirmation and deletion still require the API token.
     noticed = _guard(
         "noticed",
         lambda: len(state.memory.observed(kind=MemoryKind.PREFERENCE, limit=50)),
         0,
     )
 
-    # Same rule, one rung up: how many are ready is status, which preference it
-    # is and which conversations produced it are memories.
+    # Same split one rung up: the count is rendered here, while the signed-in
+    # browser fetches the candidate text through the read-only cookie route.
     candidates = _guard("candidates", lambda: len(state.memory.candidates(limit=50)), 0)
 
     # Reads recorded history; runs no check and no model, so it is cheap enough

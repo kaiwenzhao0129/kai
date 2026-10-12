@@ -163,6 +163,7 @@ def test_say_returns_wav(speaking) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"] == "audio/wav"
     assert response.headers["cache-control"] == "no-store"
+    assert float(response.headers["x-kai-synthesis-ms"]) >= 0
     assert response.content == b"RIFFMorning, you."
     assert fake.said == ["Morning, you."]
 

@@ -15,11 +15,12 @@
 import * as THREE from "three";
 
 export const GESTURES = [
-  "wave", "point", "clap", "heart", "shrug", "stretch", "pickup", "putdown", "drink",
+  "wave", "point", "clap", "heart", "shrug", "stretch", "pickup", "putdown", "drink", "feed", "hug",
 ];
 export const LABELS = {
   wave: "Wave", point: "Point", clap: "Clap", heart: "Heart", shrug: "Shrug",
   stretch: "Stretch", pickup: "Pick up", putdown: "Put down", drink: "Drink",
+  feed: "Feed Kai", hug: "Hug",
 };
 
 const IN = 0.35; // seconds to blend into a gesture
@@ -55,7 +56,12 @@ function fingers(p, side, curl, { index = curl, thumb = curl * 0.6 } = {}) {
 
 // The held pose: forearm up, the thing at her chest. Also where pickup ends,
 // putdown and drink start, and what her right arm does while she walks.
-function holding(p) {
+function holding(p, kind = null) {
+  if (kind === "cup") {
+    arm(p, "right", [0, 0.42, -1.02], [0, 1.68, 0.18], [0, 0, 0]);
+    fingers(p, "right", 0.62, { index: 0.48, thumb: 1.05 });
+    return p;
+  }
   arm(p, "right", [0, 0.42, -1.02], [0, 1.72, 0.18], [0, 0.0, 0.0]);
   fingers(p, "right", 0.95, { thumb: 0.7 });
   return p;
@@ -158,14 +164,40 @@ const DEFS = {
   drink: {
     seconds: 3.0,
     at(t, p, body) {
-      const held = holding({});
-      const sip = holding({});
+      const held = holding({}, "cup");
+      const sip = holding({}, "cup");
       arm(sip, "right", [0, 0.55, -0.62], [0, 2.3, 0.3], [0.35, 0, 0]);
-      fingers(sip, "right", 0.95, { thumb: 0.7 });
+      fingers(sip, "right", 0.62, { index: 0.48, thumb: 1.05 });
       const up = t < 1.0 ? smooth(t / 1.0) : t < 2.0 ? 1 : 1 - smooth((t - 2.0) / 1.0);
       blendInto(p, held, 1);
       blendInto(p, sip, up);
       body.headTilt = -0.18 * up;
+    },
+  },
+  feed: {
+    seconds: 2.9,
+    at(t, p, body) {
+      const held = holding({}, "apple");
+      const eat = {};
+      arm(eat, "right", [0, 0.58, -0.7], [0, 2.3, 0.34], [0.3, 0, 0]);
+      fingers(eat, "right", 0.78, { thumb: 0.72 });
+      const up = t < 0.8 ? smooth(t / 0.8) : t < 2.1 ? 1 : 1 - smooth((t - 2.1) / 0.8);
+      blendInto(p, held, 1);
+      blendInto(p, eat, up);
+      body.headTilt = -0.08 * up;
+      if (t >= 2.2) body.consumeAt = 2.2;
+    },
+  },
+  hug: {
+    seconds: 2.8,
+    at(t, p, body) {
+      const k = smooth(Math.min(t / 0.5, (2.8 - t) / 0.5));
+      for (const side of ["right", "left"]) {
+        arm(p, side, [0, 0.42, -0.52], [0, 2.15, -0.72], [0, 0, 0.12]);
+        fingers(p, side, 0.28, { thumb: 0.35 });
+      }
+      body.shoulders = 0.035 * k;
+      body.headTilt = -0.04 * k;
     },
   },
 };
@@ -272,6 +304,17 @@ export function createGestures({ avatar, flip }) {
       next();
       return true;
     }
+    if (name === "feed" && g.holding?.userData.kind !== "apple") {
+      if (g.holding) g.queue.push(["putdown"]);
+      g.queue.push(["pickup", "apple"], ["feed"]);
+      next();
+      return true;
+    }
+    if (name === "hug" && g.holding) {
+      g.queue.push(["putdown"], ["hug"]);
+      next();
+      return true;
+    }
     start(name, kind);
     return true;
   }
@@ -297,6 +340,9 @@ export function createGestures({ avatar, flip }) {
 
   // Reloaded mid-hold: hold it again, without the pickup.
   function holdNow(kind = PROPS[0]) {
+    if (!avatar.vrm) return;
+    if (avatar.vrm.scene !== g.root) capture();
+    dropProp(false);
     const prop = makeProp(kind);
     attach(prop);
   }
@@ -386,6 +432,12 @@ export function createGestures({ avatar, flip }) {
     g.root.getWorldQuaternion(facing);
     hand.getWorldQuaternion(handQ).invert();
     prop.quaternion.copy(handQ.multiply(facing));
+    // A drink should tilt a little as it reaches her lips and settle level as
+    // she lowers it, instead of hovering at her mouth like a rigid prop.
+    if (prop.userData.kind === "cup" && g.name === "drink") {
+      const sip = smooth(Math.min((g.t - 0.7) / 0.35, (2.35 - g.t) / 0.35));
+      prop.rotateX(-0.22 * sip);
+    }
     prop.position.copy(hand.worldToLocal(grip));
   }
 
@@ -400,6 +452,20 @@ export function createGestures({ avatar, flip }) {
     g.prop = prop;
     g.table.add(prop);
     placeTable();
+  }
+
+  function consume() {
+    const prop = g.holding;
+    g.holding = null;
+    if (!prop) return;
+    prop.traverse((child) => {
+      if (!child.isMesh) return;
+      child.geometry.dispose();
+      const materials = Array.isArray(child.material) ? child.material : [child.material];
+      materials.forEach((material) => material.dispose());
+    });
+    prop.removeFromParent();
+    g.tableWanted = 0;
   }
 
   function dropProp(now) {
@@ -422,7 +488,7 @@ export function createGestures({ avatar, flip }) {
     const target = {};
     let k = 0;
 
-    if (g.holding) holding(target);
+    if (g.holding) holding(target, g.holding.userData.kind);
     if (g.def) {
       g.t += dt;
       const p = {};
@@ -443,6 +509,10 @@ export function createGestures({ avatar, flip }) {
       if (body.releaseAt !== null && !g.released && g.t >= body.releaseAt) {
         g.released = true;
         release();
+      }
+      if (body.consumeAt !== undefined && !g.released && g.t >= body.consumeAt) {
+        g.released = true;
+        consume();
       }
       if (g.t >= end) {
         if (g.name === "putdown") g.tableWanted = 0;

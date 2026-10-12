@@ -122,7 +122,9 @@ def test_it_never_raises(client) -> None:
 
     body = client.get("/health").json()
 
-    assert body["status"] == "ok"  # components are still fine
+    assert body["status"] == "degraded"
+    assert body["checks_state"] == "unavailable"
+    assert body["checks_error"] == "Could not read recorded checks"
     assert body["checks_failing"] == []
 
 
@@ -187,3 +189,30 @@ def test_stale_checks_degrade_health(client) -> None:
 
     assert body["status"] == "degraded"
     assert body["stale"] is not None
+
+
+def test_a_fresh_check_does_not_hide_an_old_one():
+    assert (
+        _stale(
+            request_with(30),
+            {
+                "last_run": datetime.now(UTC),
+                "oldest_run": datetime.now(UTC) - timedelta(days=1),
+            },
+        )
+        is not None
+    )
+
+
+def test_skipped_and_unmeasured_checks_are_not_reported_as_passing(client):
+    assert client.get("/health").json()["checks_state"] == "unknown"
+    client.app.state.recorder._store.add_check(
+        name="brain-answers-quickly",
+        verdict=Verdict.SKIPPED,
+        expected="recent speed",
+        observed="no generations",
+    )
+    body = client.get("/health").json()
+    assert body["checks_state"] == "skipped"
+    assert body["checks_skipped"] == 1
+    assert body["checks_last_run"] is not None

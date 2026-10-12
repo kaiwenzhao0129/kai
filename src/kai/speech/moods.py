@@ -60,7 +60,7 @@ class MoodClips:
                 if lang_file.is_file()
                 else ""
             ) or self._language
-        except OSError:
+        except (OSError, UnicodeError):
             return None
         if not text:
             return None
@@ -75,5 +75,5 @@ class MoodClips:
         return sorted(
             p.stem
             for p in self._dir.glob("*.wav")
-            if (self._dir / f"{p.stem}.txt").is_file()
+            if self.reference_for(p.stem) is not None
         )

@@ -103,7 +103,7 @@ def test_the_splitter_breaks_where_it_should() -> None:
         [NODE, "-e", _splitter() + HARNESS],
         input=json.dumps([text for text, _ in CASES]),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
         timeout=30,
     )

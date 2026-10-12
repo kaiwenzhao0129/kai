@@ -52,6 +52,15 @@ def test_the_page_and_scripts_are_served(client):
     assert "KAI_CATALOG" in catalog.text
 
 
+def test_the_character_screen_has_touch_layout_and_control_buttons(client):
+    page = client.get("/avatar/")
+    assert page.status_code == 200
+    assert 'id="show-hud"' in page.text
+    assert 'id="hide-hud"' in page.text
+    assert 'href="/" aria-label="Switch to chat and status layout"' in page.text
+    assert "min-height: 48px" in page.text
+
+
 def test_models_come_from_the_asset_dir_not_the_package(
     monkeypatch, tmp_path, config, adapter, memory, personality, planner, diary
 ):

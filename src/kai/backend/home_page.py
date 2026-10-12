@@ -112,7 +112,7 @@ body::after {
 
 .shell {
   height: 100%; display: grid; grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr);
-  gap: 1.15rem; padding: 1.15rem; max-width: 1500px; margin: 0 auto;
+  width: 100%; gap: 1.15rem; padding: 1.15rem; margin: 0;
 }
 .glass {
   background: var(--panel); border: 1px solid var(--edge); border-radius: 22px;
@@ -166,9 +166,17 @@ body::after {
 .tile b { color: var(--ink); font-weight: 500; }
 .tile.warn b { color: var(--warn); }
 .tile.bad  b { color: var(--dead); }
-.links { margin-top: 1rem; display: flex; gap: 1rem; font-size: .76rem; }
-.links a { color: var(--faint); text-decoration: none; }
-.links a:hover { color: var(--ink); }
+.links { margin-top: 1rem; display: flex; flex-wrap: wrap;
+  justify-content: center; gap: .55rem; }
+.links a {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 48px; min-height: 48px; padding: .65rem .9rem;
+  color: var(--ink); text-decoration: none; font-size: .9rem;
+  border: 1px solid var(--edge); border-radius: 14px;
+  background: rgba(127,127,127,.08); touch-action: manipulation;
+}
+.links a:hover, .links a:focus-visible { background: hsl(var(--mood) / .18);
+  outline: 2px solid hsl(var(--mood) / .55); }
 
 /* -- right: the conversation ---------------------------------------------- */
 .talk { display: flex; flex-direction: column; min-height: 0; padding: .5rem; }
@@ -210,20 +218,28 @@ body::after {
 .compose { display: flex; gap: .55rem; padding: .7rem .8rem; align-items: flex-end;
   border-top: 1px solid var(--edge); }
 #say {
-  flex: 1; resize: none; max-height: 8.5rem; padding: .62rem .85rem;
+  flex: 1; resize: none; min-height: 48px; max-height: 8.5rem; padding: .62rem .85rem;
   border-radius: 14px; border: 1px solid var(--edge);
   background: rgba(127,127,127,.07); color: var(--ink);
   font: inherit; line-height: 1.45;
 }
 #say:focus { outline: 2px solid hsl(var(--mood) / .55); outline-offset: 1px; }
 #send {
-  border: none; border-radius: 14px; padding: .62rem 1rem; cursor: pointer;
+  border: none; border-radius: 14px; min-width: 64px; min-height: 48px;
+  padding: .62rem 1rem; cursor: pointer;
   background: hsl(var(--mood) / .92); color: #fff; font: inherit;
   font-weight: 500; transition: background 1.2s ease, opacity .2s ease;
 }
 #send:disabled { opacity: .45; cursor: default; }
+#new-chat {
+  border: 1px solid var(--edge); border-radius: 14px; min-height: 48px;
+  padding: .55rem .8rem; cursor: pointer; background: rgba(127,127,127,.1);
+  color: var(--ink); font: inherit; touch-action: manipulation;
+}
+#new-chat:hover, #new-chat:focus-visible { background: hsl(var(--mood) / .18); }
 #mic {
-  border: none; border-radius: 14px; padding: .62rem .72rem; cursor: pointer;
+  border: none; border-radius: 14px; min-width: 48px; min-height: 48px;
+  padding: .62rem .72rem; cursor: pointer;
   background: rgba(127,127,127,.12); color: var(--ink);
   display: grid; place-items: center; transition: background .2s ease;
 }
@@ -237,13 +253,25 @@ body::after {
   50% { box-shadow: 0 0 0 .4rem hsl(var(--mood) / 0); }
 }
 .lets {
-  display: flex; align-items: center; gap: .3rem; padding: 0 .85rem .6rem;
-  font-size: .76rem; color: var(--muted);
+  display: flex; align-items: center; gap: .55rem; min-height: 48px;
+  padding: .35rem .85rem;
+  font-size: .92rem; color: var(--muted); touch-action: manipulation;
 }
-.lets input { accent-color: hsl(var(--mood) / .92); }
+.lets input { width: 24px; height: 24px; accent-color: hsl(var(--mood) / .92); }
+.lets select { min-height: 44px; padding: .3rem .5rem; }
 .lets input:disabled + span { opacity: .5; }
 .lets-row { display: flex; flex-wrap: wrap; }
 .lets[hidden] { display: none; }
+.followup-card { margin: .55rem 0; padding: .7rem; border: 1px solid var(--edge);
+  border-radius: 14px; background: hsl(var(--mood) / .10); }
+.followup-card[hidden] { display: none; }
+.followup-card p { margin: .2rem 0 .6rem; }
+.followup-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.followup-actions button, #followup-form button { min-height: 44px; min-width: 44px;
+  padding: .4rem .7rem; touch-action: manipulation; }
+.followup-actions input { min-height: 44px; }
+#followup-form { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+#followup-form input { min-height: 44px; min-width: 10rem; flex: 1; }
 /* Uncensored stays ticked across reloads; say so, so it is never on unnoticed. */
 #adult-row:has(input:checked) {
   background: hsl(345 75% 55% / .14); border-radius: 6px; padding: 0 .4rem;
@@ -256,6 +284,15 @@ body::after {
   #stage { width: min(70%, 260px); height: 42vh; }
   #stage.has-board { width: 100%; }
   .talk { height: 74vh; }
+  .compose { flex-wrap: wrap; }
+  #say { flex-basis: 100%; min-width: 0; }
+}
+@media (orientation: portrait) and (min-width: 861px) {
+  .shell { grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .stage, .talk { min-height: 0; }
+  #stage { width: min(56vw, 620px); height: min(42vh, 760px); }
+  .talk { padding: .7rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
@@ -277,14 +314,25 @@ _BODY: Final[str] = """
       <span class="tile" id="t-model">model <b>-</b></span>
     </div>
     <div class="links">
-      <a href="/console">console</a>
-      <a href="/diary">diary</a>
-      <a href="#" id="framing">full body</a>
-      <a href="/avatar/">full screen</a>
+      <a href="/console">System status</a>
+      <a href="/diary">Diary</a>
+      <a href="#" id="framing">Full body</a>
+      <a href="/avatar/" id="layout-switch">Character only</a>
     </div>
   </section>
 
   <section class="glass talk">
+    <div class="followup-card" id="followup-card" hidden aria-live="polite">
+      <strong id="followup-topic"></strong>
+      <p id="followup-reason"></p>
+      <p id="followup-opener"></p>
+      <div class="followup-actions">
+        <button type="button" data-followup-choice="talk">Talk now</button>
+        <button type="button" data-followup-choice="snooze">Snooze</button>
+        <button type="button" data-followup-choice="dismiss">Dismiss</button>
+        <button type="button" data-followup-choice="disable">Don't bring this up again</button>
+      </div>
+    </div>
     <div id="log"><p class="empty">Say something to Kai.</p></div>
     <form class="compose" id="compose">
       <textarea id="say" rows="1" placeholder="Talk to Kai&#8230;"
@@ -298,9 +346,21 @@ _BODY: Final[str] = """
           <path d="M19 10a7 7 0 0 1-14 0"/>
           <line x1="12" y1="17" x2="12" y2="21"/></svg>
       </button>
+      <button id="new-chat" type="button"
+        title="Start a separate conversation">New chat</button>
       <button id="send" type="submit">Send</button>
     </form>
     <div class="lets-row">
+      <label class="lets"><input type="checkbox" id="followups-enabled">
+        <span>Let Kai offer follow-ups</span></label>
+      <label class="lets">I'm
+        <select id="followup-activity" aria-label="Follow-up availability">
+          <option value="available">available</option>
+          <option value="gaming">gaming</option>
+          <option value="editing">editing</option>
+          <option value="call">on a call</option>
+        </select>
+      </label>
       <label class="lets">
         <input type="checkbox" id="tools" disabled>
         <span id="tools-note">Let Kai use tools</span>
@@ -314,6 +374,20 @@ _BODY: Final[str] = """
         <span>Kai speaks aloud</span>
       </label>
     </div>
+    <form id="followup-form">
+      <input id="followup-text" placeholder="Something to revisit" aria-label="Follow-up topic">
+      <input id="followup-when" type="datetime-local" aria-label="Follow-up time">
+      <button type="submit">Remind me</button>
+    </form>
+    <details><summary>Review follow-ups and quiet hours</summary>
+      <div class="followup-actions">
+        <label>Quiet from <input id="followup-quiet-start" type="time"></label>
+        <label>until <input id="followup-quiet-end" type="time"></label>
+        <label>Hours between offers <input id="followup-min-hours" type="number"
+          min="0" max="168" step="1"></label>
+      </div>
+      <div id="followup-list"></div>
+    </details>
   </section>
 </div>
 """
@@ -334,7 +408,9 @@ const MOOD_HUE = {
 };
 
 // The face draws itself; this is everything else the frame is good for.
+let currentActivity = "idle";
 window.onKaiState = (state) => {
+  currentActivity = state.activity || "idle";
   const hue = MOOD_HUE[state.emotion] || MOOD_HUE.neutral;
   document.documentElement.style.setProperty("--mood", hue);
   const mood = document.getElementById("mood");
@@ -363,8 +439,6 @@ async function refreshStatus() {
     const status = await (await fetch("/status")).json();
     const nodes = `${status.nodes_present}/${status.nodes}`;
     tile("t-nodes", nodes, status.nodes_present < status.nodes ? "warn" : "");
-    tile("t-checks", status.checks_failing,
-         status.checks_failing > 0 ? "bad" : "");
     tile("t-memories", status.memories);
     tile("t-model", status.brain_model || "-",
          status.brain_available ? "" : "bad");
@@ -391,30 +465,124 @@ async function refreshStatus() {
 refreshStatus();
 setInterval(refreshStatus, 30000);
 
+// Read evidence independently: /status can be slow while a model is offline.
+async function refreshHealth() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch("/health", { signal: controller.signal });
+    if (!response.ok) throw new Error("health unavailable");
+    const health = await response.json();
+    const state = health.checks_state || "unknown";
+    const tone = ["failing", "unavailable"].includes(state) ? "bad" : "warn";
+    tile("t-checks", state, state === "passing" ? "" : tone);
+  } catch (_) {
+    tile("t-checks", "unavailable", "bad");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+refreshHealth();
+setInterval(refreshHealth, 30000);
+
 // -- talking ---------------------------------------------------------------
-// One conversation per page load, created lazily. Without it the turns are
-// never recorded and the day teaches Kai nothing - see specs/phase-5.md step 4.
+// One persistent conversation for the local calendar day. Reloads reopen it;
+// New chat deliberately starts another one.
+const CHAT_ID_KEY = "kai.active-conversation";
+const CHAT_DAY_KEY = "kai.active-conversation-day";
+const log = document.getElementById("log");
 let conversation = null;
+let historyRevision = 0;
+function localDay() {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0")].join("-");
+}
+function rememberConversation(id) {
+  historyRevision++;
+  conversation = Number(id);
+  try {
+    localStorage.setItem(CHAT_ID_KEY, String(conversation));
+    localStorage.setItem(CHAT_DAY_KEY, localDay());
+  } catch (_) {}
+}
+function emptyLog() {
+  const p = document.createElement("p");
+  p.className = "empty";
+  p.textContent = "Say something to Kai.";
+  log.replaceChildren(p);
+}
+async function restoreConversation() {
+  const revision = historyRevision;
+  const day = localDay();
+  try {
+    const id = Number(localStorage.getItem(CHAT_ID_KEY));
+    if (!Number.isSafeInteger(id) || id <= 0
+        || localStorage.getItem(CHAT_DAY_KEY) !== day) {
+      localStorage.removeItem(CHAT_ID_KEY);
+      return;
+    }
+    conversation = id;
+    const response = await fetch(`/memory/conversations/${id}/turns`, {
+      credentials: "same-origin",
+    });
+    if (revision !== historyRevision || day !== localDay()) return;
+    if (!response.ok) {
+      // A temporary outage must not silently abandon a remembered conversation.
+      if (response.status === 404) {
+        conversation = null;
+        localStorage.removeItem(CHAT_ID_KEY);
+      }
+      throw new Error(`history ${response.status}`);
+    }
+    const turns = await response.json();
+    if (revision !== historyRevision || day !== localDay()) return;
+    rememberConversation(id);
+    log.replaceChildren();
+    for (const turn of turns) {
+      bubble(turn.role === "user" ? "you" : "kai", turn.content);
+    }
+    if (!turns.length) emptyLog();
+    log.scrollTop = log.scrollHeight;
+  } catch (_) {
+    if (revision !== historyRevision) return;
+    bubble("kai", "Chat history could not load. Reload to retry, or choose New chat.");
+  }
+}
+const historyReady = restoreConversation();
 async function conversationId() {
+  await historyReady;
   if (conversation !== null) return conversation;
   const made = await fetch("/memory/conversations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: "{}",
   });
-  conversation = (await made.json()).id;
+  if (!made.ok) throw new Error("Could not start a conversation");
+  rememberConversation((await made.json()).id);
   return conversation;
 }
 
-const log = document.getElementById("log");
 const say = document.getElementById("say");
 const send = document.getElementById("send");
+document.getElementById("new-chat").addEventListener("click", () => {
+  if (send.disabled || recording) return;
+  historyRevision++;
+  conversation = null;
+  voice.stop();
+  try {
+    localStorage.removeItem(CHAT_ID_KEY);
+    localStorage.setItem(CHAT_DAY_KEY, localDay());
+  } catch (_) {}
+  emptyLog();
+  say.focus();
+});
 
 // A persona switch, however it happened: send the next message to the fresh
 // conversation it opened, and mark the change in the log. The body follows
 // through the avatar (window.KaiPersonas); the greeting arrives as the reply.
 function followPersona(swap, before) {
-  conversation = swap.conversation_id;
+  rememberConversation(swap.conversation_id);
   const line = bubble("kai", "— now talking to " + swap.display_name + " —");
   line.classList.add("divider");
   // Above the reply that is already on screen waiting for its words, so the
@@ -463,7 +631,7 @@ window.addEventListener("kai-said", async (e) => {
   try {
     const line = await (await fetch("/device/said")).json();
     if (!line.text) return;
-    if (line.conversation_id) conversation = line.conversation_id;
+    if (line.conversation_id) rememberConversation(line.conversation_id);
     bubble("kai", line.text);
     voice.say(line.text);
   } catch (_) { /* a missed line is not worth an error on the page */ }
@@ -479,6 +647,146 @@ function bubble(cls, text) {
   log.scrollTop = log.scrollHeight;
   return node;
 }
+
+// The task clock owns due dates. This page only claims an eligible offer and
+// displays the stored reason; a reload sees the same offer, never a duplicate.
+const followupCard = document.getElementById("followup-card");
+const followupEnabled = document.getElementById("followups-enabled");
+const followupActivity = document.getElementById("followup-activity");
+let followupSettings = null;
+let visibleFollowup = null;
+function showFollowup(row) {
+  visibleFollowup = row;
+  followupCard.hidden = !row;
+  if (!row) return;
+  document.getElementById("followup-topic").textContent = row.topic;
+  document.getElementById("followup-reason").textContent = "Why: " + row.reason;
+  document.getElementById("followup-opener").textContent = row.opener;
+}
+async function refreshFollowups() {
+  try {
+    const list = await (await fetch("/followups")).json();
+    followupSettings = list.settings;
+    followupEnabled.checked = Boolean(list.settings.enabled);
+    followupActivity.value = list.settings.activity;
+    document.getElementById("followup-quiet-start").value = list.settings.quiet_start;
+    document.getElementById("followup-quiet-end").value = list.settings.quiet_end;
+    document.getElementById("followup-min-hours").value = list.settings.min_hours;
+    const review = document.getElementById("followup-list");
+    review.replaceChildren();
+    for (const item of list.followups) {
+      const line = document.createElement("div");
+      line.textContent = `${item.topic} · ${item.state} · ${new Date(item.due_at).toLocaleString()} `;
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.textContent = "Clear";
+      clear.addEventListener("click", async () => {
+        const response = await fetch(`/followups/${item.id}`, { method: "DELETE" });
+        if (response.ok) { if (visibleFollowup?.id === item.id) showFollowup(null);
+          refreshFollowups(); }
+      });
+      line.appendChild(clear);
+      review.appendChild(line);
+    }
+    if (!list.settings.enabled || document.hidden || currentActivity !== "idle"
+        || send.disabled) {
+      showFollowup(null);
+      return;
+    }
+    const current = await (await fetch("/followups/current")).json();
+    if (current) { showFollowup(current); return; }
+    if (visibleFollowup) showFollowup(null);
+    const response = await fetch("/followups/claim", { method: "POST" });
+    if (response.ok) showFollowup(await response.json());
+  } catch (_) { /* ordinary chat remains available */ }
+}
+followupEnabled.addEventListener("change", async () => {
+  if (!followupSettings) return;
+  try {
+    const response = await fetch("/followups/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...followupSettings, enabled: followupEnabled.checked }),
+    });
+    if (!response.ok) throw new Error("settings failed");
+    followupSettings = await response.json();
+    if (!followupSettings.enabled) showFollowup(null);
+    else refreshFollowups();
+  } catch (_) { followupEnabled.checked = !followupEnabled.checked; }
+});
+followupActivity.addEventListener("change", async () => {
+  if (!followupSettings) return;
+  try {
+    const response = await fetch("/followups/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...followupSettings, activity: followupActivity.value }),
+    });
+    if (!response.ok) throw new Error("settings failed");
+    followupSettings = await response.json();
+    if (followupSettings.activity !== "available") showFollowup(null);
+    else refreshFollowups();
+  } catch (_) { followupActivity.value = followupSettings.activity; }
+});
+for (const id of ["followup-quiet-start", "followup-quiet-end", "followup-min-hours"]) {
+  document.getElementById(id).addEventListener("change", async () => {
+    if (!followupSettings) return;
+    const start = document.getElementById("followup-quiet-start").value;
+    const end = document.getElementById("followup-quiet-end").value;
+    const hours = Number(document.getElementById("followup-min-hours").value);
+    if (!start || !end || !Number.isFinite(hours)) return;
+    const response = await fetch("/followups/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...followupSettings, quiet_start: start,
+        quiet_end: end, min_hours: hours }),
+    });
+    if (response.ok) { followupSettings = await response.json(); refreshFollowups(); }
+  });
+}
+document.querySelectorAll("[data-followup-choice]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    if (!visibleFollowup) return;
+    const choice = button.dataset.followupChoice;
+    const response = await fetch(`/followups/${visibleFollowup.id}/choice`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ choice }),
+    });
+    if (!response.ok) return;
+    const row = await response.json();
+    showFollowup(null);
+    if (choice === "talk" && row.conversation_id) {
+      historyRevision++;
+      rememberConversation(row.conversation_id);
+      log.replaceChildren();
+      bubble("kai", row.opener);
+      say.focus();
+    }
+  });
+});
+const followupForm = document.getElementById("followup-form");
+const followupWhen = document.getElementById("followup-when");
+const tomorrow = new Date();
+tomorrow.setDate(tomorrow.getDate() + 1);
+tomorrow.setHours(9, 0, 0, 0);
+followupWhen.value = [tomorrow.getFullYear(), String(tomorrow.getMonth() + 1).padStart(2,"0"),
+  String(tomorrow.getDate()).padStart(2,"0")].join("-") + "T09:00";
+followupForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const topic = document.getElementById("followup-text").value.trim();
+  const due = new Date(followupWhen.value);
+  if (!topic || !Number.isFinite(due.getTime())) return;
+  const response = await fetch("/followups", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic, reason: "You asked Kai to revisit this",
+      opener: `You asked me to remind you to ${topic}. Want to talk about it?`,
+      due_at: due.toISOString() }),
+  });
+  if (response.ok) {
+    document.getElementById("followup-text").value = "";
+    bubble("kai", `I'll revisit ${topic} at ${due.toLocaleString()}.`);
+  }
+});
+refreshFollowups();
+setInterval(refreshFollowups, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFollowups(); });
 
 window.addEventListener("kai-speech-interrupt", () => voice.stop({ notify: false }));
 window.addEventListener("kai-audio-output", (event) => {
@@ -528,6 +836,7 @@ say.addEventListener("keydown", (event) => {
 // tenth the bytes over the dorm wifi.
 const mic = document.getElementById("mic");
 let recorder = null, chunks = [], recording = false, mediaStream = null;
+let recordingEndedAt = null;
 let vadCtx = null, vadRAF = null, hardCap = null, heardSpeech = false;
 
 // Over plain HTTP `navigator.mediaDevices` is undefined; hide the button rather
@@ -590,6 +899,7 @@ function teardownStream() {
 }
 
 function stopRecording() {
+  if (recording) recordingEndedAt = performance.now();
   if (recorder && recording && recorder.state !== "inactive") {
     try { recorder.stop(); } catch (_) { /* already stopping */ }
   }
@@ -618,7 +928,9 @@ function startVAD() {
     let savedSpeak = NaN;
     try {
       const savedValue = localStorage.getItem("kai-vad-speak");
-      if (savedValue !== null && savedValue.trim() !== "") savedSpeak = Number(savedValue);
+      if (savedValue !== null && savedValue.trim() !== "") {
+        savedSpeak = Number(savedValue);
+      }
     } catch (_) { /* private browsing keeps the default threshold */ }
     const SPEAK = Number.isFinite(savedSpeak)
       ? Math.max(0.003, Math.min(0.05, savedSpeak)) : 0.012;
@@ -706,14 +1018,18 @@ function encodeWav(samples, rate) {
 }
 
 async function sendVoice(blob, type) {
+  if (send.disabled) return;
+  send.disabled = true; mic.disabled = true;
+  voice.beginTurn("voice", recordingEndedAt ?? performance.now());
+  await historyReady;
   const heard = bubble("you", "");
   heard.innerHTML =
     '<span class="dots"><span></span><span></span><span></span></span>';
   const answer = bubble("kai", "");
   answer.innerHTML =
     '<span class="dots"><span></span><span></span><span></span></span>';
-  send.disabled = true; mic.disabled = true;
   try {
+    const chatStarted = performance.now();
     const ext = type === "audio/wav" ? "wav"
               : type.includes("mp4") ? "mp4"
               : type.includes("ogg") ? "ogg" : "webm";
@@ -725,11 +1041,13 @@ async function sendVoice(blob, type) {
     if (res.status === 501) throw new Error("no-speech");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
+    voice.heard(data, performance.now() - chatStarted);
     if (data.persona) followPersona(data.persona, answer);
     heard.textContent = (data.heard && data.heard.text) || "(couldn't make that out)";
     if (data.text) { answer.textContent = data.text; talkFor(data.text); }
-    else { answer.remove(); }
+    else { answer.remove(); voice.endTurn(); }
   } catch (err) {
+    voice.endTurn();
     answer.remove();
     heard.textContent = err.message === "no-speech"
       ? "Voice isn't set up on this machine."
@@ -777,7 +1095,42 @@ function speaking() {
 const voice = (() => {
   let ctx = null, analyser = null, timeBuf = null, freqBuf = null;
   let generation = 0, chain = Promise.resolve(), source = null, raf = null;
+  let cancelBarrier = Promise.resolve(), pending = 0, turn = null;
   const requests = new Set();
+  const samples = [];
+  const clock = () => performance.now();
+  function beginTurn(kind, endedAt = clock()) {
+    turn = { kind, endedAt, firstPlaybackMs: null, finalPlaybackMs: null,
+      synthesis: [], recognitionMs: null, modelGenerationMs: null,
+      chatRoundTripMs: null, interruptionStopCallMs: null };
+  }
+  function heard(data, roundTripMs) {
+    if (!turn) return;
+    turn.chatRoundTripMs = roundTripMs;
+    if (Number.isFinite(data.heard?.latency_s)) {
+      turn.recognitionMs = data.heard.latency_s * 1000;
+    }
+    if (Number.isFinite(data.duration_s)) {
+      turn.modelGenerationMs = data.duration_s * 1000;
+    }
+  }
+  function exportTimings() {
+    return samples.map((sample) => ({ ...sample,
+      synthesis: sample.synthesis.map((item) => ({ ...item })) }));
+  }
+  // Local browser evidence only. Playback start/end are Web Audio scheduling
+  // proxies; physical speaker latency and silence need a loopback measurement.
+  window.KaiVoiceTimings = { export: exportTimings };
+  function finishTurn() {
+    if (!turn) return;
+    samples.push(turn);
+    if (samples.length > 100) samples.shift();
+    turn = null;
+  }
+  function endTurn() {
+    const measured = turn;
+    chain.finally(() => { if (turn === measured) finishTurn(); });
+  }
 
   // Browsers start audio only from a gesture, so this runs on Send and on the
   // mic tap. Everything after - including a reply that arrives seconds later -
@@ -801,23 +1154,34 @@ const voice = (() => {
   function say(text) {
     if (!ctx || !speaking() || !/[\\p{L}\\p{N}]/u.test(text)) return;
     const gen = generation;
+    const measured = turn;
     const controller = new AbortController();
     requests.add(controller);
+    pending++;
     // Fetched now, in parallel with whatever is playing; played in turn.
-    const audio = fetch("/speech/say", {
+    const audio = cancelBarrier.then(() => {
+      if (gen !== generation) return null;
+      const started = clock();
+      return fetch("/speech/say", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
       signal: controller.signal,
-    })
-      .then(async (r) => {
+      }).then(async (r) => {
         if (!r.ok) return null;
         // Her voice just fell back (the server hands this out once, ever):
         // say why before the sentence that sounds different.
         const notice = r.headers.get("X-Kai-Voice-Notice");
         const bytes = await r.arrayBuffer();
-        return { bytes, notice: notice ? fetchVoice(notice) : null };
-      })
+        const serverMs = r.headers.get("X-Kai-Synthesis-Ms");
+        if (measured) measured.synthesis.push({
+          requestMs: clock() - started,
+          serverMs: serverMs !== null && Number.isFinite(Number(serverMs))
+            ? Number(serverMs) : null,
+        });
+        return { bytes, notice: notice ? fetchVoice(notice, controller.signal) : null };
+      });
+    })
       .then(async (got) => {
         if (!got || gen !== generation) return null;
         return { main: await ctx.decodeAudioData(got.bytes), notice: got.notice };
@@ -828,33 +1192,40 @@ const voice = (() => {
       const got = await audio;
       if (!got || gen !== generation) return;
       const notice = got.notice ? await got.notice : null;
-      if (notice && gen === generation) await play(notice);
-      if (gen === generation) await play(got.main);
-    });
+      if (notice && gen === generation) await play(notice, measured);
+      if (gen === generation) await play(got.main, measured);
+    }).finally(() => { pending--; });
   }
 
-  function fetchVoice(text) {
+  function fetchVoice(text, signal) {
     return fetch("/speech/say", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
+      signal,
     })
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((b) => (b ? ctx.decodeAudioData(b) : null))
       .catch(() => null);
   }
 
-  function play(buffer) {
+  function play(buffer, measured) {
     return new Promise((resolve) => {
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       src.connect(analyser);
       src.onended = () => {
+        if (measured && measured.interruptionStopCallMs === null) {
+          measured.finalPlaybackMs = clock() - measured.endedAt;
+        }
         if (source === src) { source = null; mouth(null); }
         resolve();
       };
       source = src;
       src.start();
+      if (measured && measured.firstPlaybackMs === null) {
+        measured.firstPlaybackMs = clock() - measured.endedAt;
+      }
       if (!raf) raf = requestAnimationFrame(frame);
     });
   }
@@ -862,13 +1233,27 @@ const voice = (() => {
   // Barge-in: a new message or a mic tap silences her at once, and anything
   // still queued or in flight from the old reply is dropped by generation.
   function stop({ notify = true } = {}) {
+    const active = pending > 0 || source !== null;
+    const signalledAt = clock();
+    const interrupted = turn;
+    if (active && interrupted) interrupted.interruptionStopCallMs = 0;
+    if (interrupted) finishTurn();
     generation++;
     chain = Promise.resolve();
     for (const request of requests) request.abort();
     requests.clear();
     if (source) { try { source.stop(); } catch (_) {} }
+    if (active && interrupted) {
+      interrupted.interruptionStopCallMs = clock() - signalledAt;
+    }
     mouth(null);
-    if (notify) fetch("/speech/cancel", { method: "POST" }).catch(() => {});
+    // Wait for the server to acknowledge cancellation before sending the next
+    // sentence. Otherwise a delayed cancel can kill the *new* turn's synthesis.
+    if (notify && active) {
+      cancelBarrier = cancelBarrier.then(() =>
+        fetch("/speech/cancel", { method: "POST" }))
+        .catch(() => {});
+    }
   }
 
   function mouth(shape, level) {
@@ -912,7 +1297,7 @@ const voice = (() => {
     raf = requestAnimationFrame(frame);
   }
 
-  return { unlock, say, stop };
+  return { unlock, say, stop, beginTurn, heard, endTurn };
 })();
 
 speakBox.addEventListener("change", () => {
@@ -1032,8 +1417,10 @@ function talkFor(text) {
   if (speaking()) {
     const s = sentences((line) => voice.say(line));
     s.push(text || ""); s.flush();
+    voice.endTurn();
     return;
   }
+  voice.endTurn();
   startTalking();
   talkStop = setTimeout(stopTalking, Math.min(7000, 700 + (text || "").length * 45));
 }
@@ -1042,13 +1429,34 @@ function talkFor(text) {
 document.getElementById("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = say.value.trim();
-  if (!prompt) return;
+  if (!prompt || send.disabled || recording) return;
+
+  send.disabled = true; mic.disabled = true;
+  voice.unlock();                   // keep audio unlock in the submit gesture
+  voice.stop();
+  voice.beginTurn("text");
+  await historyReady;
 
   bubble("you", prompt);
   say.value = ""; say.style.height = "auto";
-  send.disabled = true;
-  voice.unlock();                   // this submit is the gesture audio needs
-  voice.stop();                     // and a new message interrupts the old reply
+  const reminder = /^remind me tomorrow to (.+?)[.!?]?$/i.exec(prompt);
+  if (reminder) {
+    const topic = reminder[1].trim();
+    const due = new Date();
+    due.setDate(due.getDate() + 1);
+    due.setHours(9, 0, 0, 0);
+    try {
+      const saved = await fetch("/followups", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic, reason: "You asked Kai to remind you",
+          opener: `You asked me to remind you to ${topic}. Want to talk about it?`,
+          due_at: due.toISOString(), conversation_id: await conversationId() }),
+      });
+      if (saved.ok) bubble("kai", `Reminder set for ${due.toLocaleString()}. ` +
+        (followupEnabled.checked ? "I'll offer it when you're available." :
+          "Turn on follow-ups above for an interactive prompt."));
+    } catch (_) { /* the model can still answer; no claim of a saved reminder */ }
+  }
   const spoken = sentences((line) => voice.say(line));
 
   const answer = bubble("kai", "");
@@ -1104,13 +1512,15 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
       }
     }
     spoken.flush();
+    voice.endTurn();
     if (first) answer.remove();
   } catch (err) {
+    voice.endTurn();
     answer.remove();
     bubble("err", "Kai did not answer: " + err.message);
   } finally {
     stopTalking();
-    send.disabled = false;
+    send.disabled = false; mic.disabled = false;
     say.focus();
   }
 });

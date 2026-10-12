@@ -38,6 +38,7 @@ from kai.backend.routes import console as console_routes
 from kai.backend.routes import device as device_routes
 from kai.backend.routes import diary as diary_routes
 from kai.backend.routes import events as event_routes
+from kai.backend.routes import followups as followup_routes
 from kai.backend.routes import governance as governance_routes
 from kai.backend.routes import knowledge as knowledge_routes
 from kai.backend.routes import login as login_routes
@@ -818,6 +819,7 @@ def create_app(
     app.include_router(governance_routes.router)
     app.include_router(observability_routes.router)
     app.include_router(task_routes.router)
+    app.include_router(followup_routes.router)
     app.include_router(skill_routes.router)
     app.include_router(knowledge_routes.router)
     app.include_router(event_routes.router)

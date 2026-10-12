@@ -901,6 +901,15 @@ def test_a_skipped_check_is_unavailable_and_not_a_pass(recorder):
     assert "could not run" in " ".join(condition.faults())
 
 
+def test_a_new_result_does_not_hide_another_stale_result(recorder):
+    from datetime import UTC, datetime, timedelta
+
+    _ran(recorder, "old", Verdict.PASS, at=datetime.now(UTC) - timedelta(days=1))
+    _ran(recorder, "new", Verdict.PASS)
+    assert recorder.condition().stale
+    assert not recorder.condition().healthy
+
+
 def test_a_failing_check_carries_how_long(recorder):
     _ran(recorder, "backup-recent", Verdict.FAIL, "/srv/ai/backups does not exist")
     condition = recorder.condition()
@@ -995,6 +1004,23 @@ def test_a_node_with_no_completion_model_has_nothing_to_probe():
     from kai.observability.checks import _probe_model
 
     assert _probe_model(_node_with(Model("embeddinggemma", ("embedding",)))) is None
+
+
+@pytest.mark.parametrize("loaded", [False, True])
+def test_scoped_satellite_probe_never_loads_chat_or_unloaded_vision(loaded):
+    from dataclasses import replace
+
+    from kai.nodes.models import Model
+    from kai.observability.checks import _probe_model
+
+    node = replace(
+        _node_with(
+            Model("qwen3:14b", ("completion",), loaded=True),
+            Model("qwen2.5vl:7b", ("completion", "vision"), loaded=loaded),
+        ),
+        role="vision-only",
+    )
+    assert _probe_model(node) == ("qwen2.5vl:7b" if loaded else None)
 
 
 def test_the_probe_asks_for_the_context_the_model_is_loaded_with():

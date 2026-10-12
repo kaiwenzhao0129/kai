@@ -328,6 +328,7 @@ def build_context(app_state: Any) -> Context:
             "device",
             "mood",
             "said",
+            "tasks",
             # For `consolidate_memory` while the uncensored model is loaded:
             # it distils with that model rather than waiting (nightly.py).
             "brains",

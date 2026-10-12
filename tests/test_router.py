@@ -459,3 +459,43 @@ def test_vision_work_still_goes_to_the_vision_model():
     router = Router(_registry(venus=(10.0, [QWEN, VL])))
 
     assert router.route(TaskKind.VISION).model.name == "qwen2.5vl:7b"
+
+
+def test_vision_only_node_is_never_a_chat_candidate():
+    from kai.nodes import NodeStatus
+
+    venus = Node(
+        name="venus",
+        base_url="venus",
+        runtime=Runtime.OLLAMA,
+        status=NodeStatus.ONLINE,
+        models=(QWEN,),
+    )
+    gaming = Node(
+        name="gaming-pc",
+        base_url="gaming",
+        runtime=Runtime.OLLAMA,
+        role="vision-only",
+        status=NodeStatus.ONLINE,
+        models=(QWEN, _model("qwen2.5vl:7b", "vision", "completion")),
+    )
+    router = Router(Registry((venus, gaming)))
+
+    assert router.route(TaskKind.CHAT).node.name == "venus"
+    assert router.route(TaskKind.VISION).node.name == "gaming-pc"
+
+
+@pytest.mark.parametrize("kind", [kind for kind in TaskKind if kind != TaskKind.VISION])
+@pytest.mark.parametrize("priority", list(Priority))
+def test_a_pinned_model_cannot_bypass_the_satellite_scope(kind, priority):
+    from kai.nodes import NodeStatus
+
+    gaming = Node(
+        name="gaming-pc",
+        base_url="gaming",
+        runtime=Runtime.OLLAMA,
+        role="vision-only",
+        status=NodeStatus.ONLINE,
+        models=(_model("test", "completion", "vision", "embedding", "tools"),),
+    )
+    assert Router(Registry((gaming,))).route(Task(kind, priority, model="test")) is None

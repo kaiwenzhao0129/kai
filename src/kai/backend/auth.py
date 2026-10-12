@@ -22,11 +22,11 @@ deployment that could not open it.
 The cookie closes that gap under three constraints, each of which is the reason
 this is not simply "the token in a cookie":
 
-**It is scoped to reading the diary.** `COOKIE_PATHS` and `SAFE_METHODS` are
-checked before the value is even looked at, so a stolen cookie reads entries and
-cannot chat, execute a tool, write a memory or delete a day. Header auth is
-unchanged and still opens everything; the cookie is a strictly smaller
-credential, which is the whole point of introducing a second one.
+**It is scoped to the signed-in interface.** `COOKIE_PATHS` and narrow method
+allowlists are checked before the value is even looked at. The cookie can load
+the UI, restore its current conversation, chat, and use explicitly safe
+controls; it cannot approve an action or perform arbitrary memory writes.
+Header auth is unchanged and still opens the full API.
 
 **It is not the token.** The cookie holds an HMAC of the token under a fixed
 label, so the value in the browser's cookie jar cannot be replayed as a Bearer
@@ -93,11 +93,14 @@ COOKIE_PATHS = frozenset(
         # is on the screen already, and the cookie can already ask Kai anything
         # through `/chat/stream`, so reading the board widens nothing.
         "/canvas",
+        "/memory/observed",
+        "/memory/candidates",
+        "/followups",
+        "/followups/current",
     }
 )
-"""Exactly the pages. Not `/diary/entries` and not `/runs`: both are
-server-rendered and fetch nothing on load, so the JSON endpoints have no browser
-to serve and no reason to accept the weaker credential.
+"""The signed-in pages and the specific read endpoints those pages need.
+Mutation and action approval remain token-only.
 
 `/console` was added by Module 32, and it is a real widening stated as one: a
 stolen cookie can now *see* what Kai is doing and what it is asking to change.
@@ -106,10 +109,8 @@ It still cannot approve any of it, because `SAFE_METHODS` keeps the cookie to
 cookie does not cover, under a method it does not allow. The console asks for
 the token itself to do that, and keeps it for the browser session only.
 
-The bound that makes the widening defensible is what the console renders:
-status and pending actions, never memories, knowledge, the diary or a
-transcript. A console that showed those would turn this deliberately small
-credential into a general-purpose read one.
+The console also displays observed-memory records and generated read-only
+advice. Its mutation and action-approval endpoints remain token-only.
 
 `/companion`, `/device/view` and `/device/stream` were added 2026-09-17, and
 this is the smallest widening of the three. They expose what the device bus
@@ -124,15 +125,10 @@ discovered.
 token-only operation, because `SAFE_METHODS` is `GET` and `HEAD` - so a stolen
 cookie can watch Kai's mood and cannot set it.
 
-`/chat` is here on the same footing and by the same test. `GET /chat` is the
-page; `POST /chat` is how you say something, and the cookie cannot reach it
-because `SAFE_METHODS` does not include `POST`. So the cookie opens a chat
-window and cannot chat - which is only true because the page is served
-*empty*. It renders no transcript, holds nothing from memory, and fetches every
-word with the real token afterwards. Were that to change, this entry would have
-to go: a page that showed a conversation would hand the small credential the
-most personal thing here, and there would be no argument left for scoping
-it."""
+`/chat/stream` and `/chat/voice` let the signed-in person talk to Kai. The
+browser also reads back the active conversation's turns so a refresh preserves
+the current day's transcript. Both are explicit UI capabilities; arbitrary
+memory writes, forget operations, and approvals remain token-only."""
 
 AVATAR_PREFIX = "/avatar/"
 """The 3D companion's static assets, opened to the cookie 2026-09-25.
@@ -179,6 +175,8 @@ def _cookie_readable(path: str) -> bool:
     """
     return (
         path in COOKIE_PATHS
+        or bool(re.fullmatch(r"/memory/conversations/\d+/turns", path))
+        or bool(re.fullmatch(r"/followups/\d+", path))
         or path == AVATAR_PREFIX.rstrip("/")
         or path.startswith(AVATAR_PREFIX)
     )
@@ -194,9 +192,12 @@ COOKIE_POSTS = frozenset(
         # A pat on the head from the page (Phase 6). It makes her happy and
         # nothing else - less than the cookie can do by typing "good girl".
         "/device/touch",
+        "/observability/advice",
+        "/followups",
+        "/followups/claim",
     }
 )
-"""The POSTs the cookie may make, added 2026-09-17, 2026-09-24 and 2026-09-27.
+"""The POSTs the cookie may make, added 2026-09-17 through 2026-10-09.
 
 `/chat/voice` joined `/chat/stream` for the same reason and on the same
 terms: it is talking, not writing. It transcribes and answers but takes
@@ -210,24 +211,16 @@ touches no state at all - not memory, not the model, not a conversation. It
 is POST only because a sentence does not belong in a URL. The worst a stolen
 cookie does with it is make Venus's CPU read aloud.
 
-Everything above this argues that the cookie reads and never writes, and that
-rule bought something real: a stolen cookie could see Kai and not act as Kai.
-This is the single exception, and the reason is that the alternative was worse
-in practice.
-
-`GET /chat` is a page the cookie opens and `POST /chat/stream` is how a person
-says something, so signing in produced a chat window that could not chat. The
-page's answer was a second box asking for the token itself - and a token box
-beside a message box is the arrangement that caused #107, where a credential was
-pasted into the wrong one, stored as a chat turn, recalled into a prompt, and had
-to be rotated. Removing that box removes that mistake.
+The cookie can chat and read its current conversation. It cannot approve a
+proposed action or perform arbitrary memory writes. That keeps ordinary
+conversation usable while preserving the confirmation boundary for actions.
 
 What the exception does **not** open, and why it stays defensible:
 
 - Every write tool still needs a confirmation token, which is issued per call and
   bound to its arguments (`docs/tools.md`).
 - Approving a proposed action is `POST /runs/{id}/approve`, which is not here.
-- Memory, knowledge, the diary and every other mutation are not here either.
+- Arbitrary memory, knowledge, and diary mutations are not here either.
 
 `POST /memory/conversations` is the second entry and creates an empty row and
 nothing else. It is here because without it a signed-in page cannot record what
@@ -237,7 +230,8 @@ day that teaches it nothing. That is the difference between the growth ladder
 having an input and not (`specs/phase-5.md` step 4).
 
 `/` and `/status` joined the read list at the same time: the unified surface is
-a page like the others, and it shows the same counts the console does.
+a page like the others, and it shows the same counts the console does. The
+active conversation's turns are readable so a reload can restore today's chat.
 
 So a stolen cookie can now hold a conversation and run the read-only tools the
 agent loop runs unattended. That is a real widening, stated as one, and it is
@@ -329,7 +323,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
         relating = request.method in ("GET", "PUT") and bool(
             RELATIONSHIP.match(request.url.path)
         )
-        return reading or talking or switching or tidying or dressing or relating
+        followup_control = (
+            request.method == "PUT" and request.url.path == "/followups/settings"
+        ) or (
+            request.method == "POST" and bool(re.fullmatch(
+                r"/followups/\d+/choice", request.url.path
+            ))
+        ) or (
+            request.method == "DELETE" and bool(re.fullmatch(
+                r"/followups/\d+", request.url.path
+            ))
+        )
+        return (reading or talking or switching or tidying or dressing
+                or relating or followup_control)
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

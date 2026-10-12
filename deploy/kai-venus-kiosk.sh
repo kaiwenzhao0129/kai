@@ -53,7 +53,17 @@ fi
 case "$BROWSER" in
   firefox)
     command -v firefox >/dev/null
-    profile="$HOME/.local/share/kai/firefox-kiosk-profile"
+    # Firefox on Venus is installed as a Snap. Snap confinement allows the
+    # browser to write its own profile under ~/snap/firefox/common, but not
+    # arbitrary hidden directories such as ~/.local/share/kai. Keep an
+    # override for non-Snap installs and custom deployments.
+    if [[ -n "${KAI_FIREFOX_PROFILE:-}" ]]; then
+      profile="$KAI_FIREFOX_PROFILE"
+    elif [[ -d "$HOME/snap/firefox/common/.mozilla/firefox" ]]; then
+      profile="$HOME/snap/firefox/common/.mozilla/firefox/kai-kiosk-profile"
+    else
+      profile="$HOME/.local/share/kai/firefox-kiosk-profile"
+    fi
     mkdir -p "$profile"
     cat > "$profile/user.js" <<'PREFS'
 user_pref("layers.acceleration.force-enabled", true);
@@ -63,7 +73,7 @@ user_pref("media.ffmpeg.vaapi.enabled", true);
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.aboutwelcome.enabled", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
-user_pref("browser.fullscreen.autohide", false);
+user_pref("browser.fullscreen.autohide", true);
 user_pref("toolkit.cosmeticAnimations.enabled", false);
 PREFS
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then

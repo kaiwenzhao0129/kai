@@ -1,0 +1,199 @@
+# Phases 14–19 — Trustworthy daily use
+
+Planning baseline: 2026-10-09, following the owner's roadmap and the
+[Phase 13 local handoff](../docs/phase-13-handoff.md). This is a plan, not a
+claim that the work is implemented or verified live. Preserve the uncommitted
+Phase 13 work. No additional subsystem is proposed.
+
+Priority: **reliability → voice → cross-day memory → ambient vision → routines
+→ richer embodiment**. Local inspection, small fixes, and focused tests may
+prepare later phases, but live acceptance proceeds in this order. Phase 13's
+physical touch/avatar checks are still open.
+
+## Standing boundaries
+
+- This session remains local-only. Disk mounts, admin-access repairs,
+  deployment, model loads, service restarts, network/firewall changes, and live
+  benchmarks wait for a separately authorized machine session. The roadmap
+  itself does not authorize those operations.
+- Venus must remain useful without the Gaming PC. Keep the PC explicitly
+  vision-only; do not reload chat models there. Its only resident model in the
+  prior-session report was `qwen2.5vl:7b`, not a new measurement here.
+- Action approval and memory mutations retain the existing bearer-token
+  boundary. Routines may prepare proposals, never approve themselves.
+- Do not invent or synthesize personal voice-reference recordings. Frames
+  remain transient by default. Reuse existing memory, scheduling, routing,
+  observability, voice, and companion paths.
+- End each phase with a real user scenario, measured evidence, and a tested
+  recovery path. Record test time, revision, configuration, sample count,
+  failures, and unresolved limits; distinguish local tests from live results.
+
+## Phase 14 — Reliability you can trust
+
+**Outcome:** health reflects actual state, and each operational failure has a
+usable recovery path.
+
+Start by reconciling existing health behavior with its tests: passing, failing,
+stale, skipped, and unavailable must remain distinguishable, with measurement
+age and reason visible. API presence must not imply generation ability or
+correct GPU placement. A scoped satellite probe must not undo workload gating.
+
+The first authorized machine session should restore reliable Venus admin
+access, then identify and mount the real Kai backup disk before running
+`~/kai/deploy/kai-backup.sh`. Verify the destination is a separate filesystem;
+never substitute a root-disk directory. Restore a backup into an isolated
+scratch location, check SQLite integrity and representative records, and leave
+the live data untouched. The separate Jellyfin disk remains out of scope.
+
+Known blockers, carried forward rather than re-probed: Venus `/health` reported
+only `backup-recent` failing; `/srv/ai` lacked the real backup mount; Tailscale
+ping answered through DERP while SSH port 22 timed out.
+
+**Acceptance scenario:** ask for health, inspect its evidence, complete the
+backup/isolated-restore exercise, and chat while the satellite is unavailable.
+Record archive age, restore verification, connection success, serving node,
+model residency/placement, and measured warm generation speed. Use injected
+failure tests locally; do not disconnect hardware as an unapproved test.
+
+**Recovery:** document a verified alternative admin path, preserve original
+mount/config state, and ensure a missing backup disk causes an explicit failure
+without writing to the system disk. Satellite loss leaves Venus chat usable.
+
+References: [observability](../docs/observability.md),
+[machines](../docs/machines.md), [nodes](../docs/nodes.md),
+[backup operations](../deploy/README.md).
+
+## Phase 15 — More natural, interruptible voice
+
+**Outcome:** responsive speech, reliable interruption, and mood expression when
+the required recordings exist.
+
+Instrument the existing route before optimizing it. Distinguish submit/end of
+user speech → first audible sample, submit → final audible sample, and
+interruption signal → silence. Separately record recognition, text generation,
+synthesis, and playback delay; report warm/cold samples and p50/p95 with sample
+counts. Confirm what the live browser actually plays. Submitting complete
+clauses while text streams is not proof of incremental audio playback within
+one synthesis request.
+
+Reuse the current splitter, playback queue, cancellation, and fallback. Obtain
+owner-provided happy/sad/angry WAVs, 3–10 seconds each, with exact UTF-8
+transcripts and language sidecars where needed. Verify mount paths and persona
+precedence. Test the upcoming microphone/speakers for echo, recognition errors,
+false interruptions, and speech overlap when the hardware is available.
+
+**Acceptance scenario:** ask a multi-sentence question, interrupt during speech,
+then ask another. The old reply must not resume from queued audio. Measure the
+three timings independently and compare proposed changes against the same
+baseline utterances. A missing mood clip retains the default voice; SoVITS
+failure uses Piper only for a supported language, otherwise text remains usable.
+
+**Recovery:** retain the known working voice configuration, cancellation and
+text path; revert a tuning change if recognition, intelligibility, latency, or
+chat placement regresses. See [speech](../docs/speech.md).
+
+## Phase 16 — Memory that carries across days
+
+Local implementation (2026-10-11): provenance-labelled cross-day context,
+correction/forget/export, source tombstones for automatic recall, and opt-in
+task-backed interactive follow-ups are in review. Live acceptance, real
+backup/restore, and device calibration remain open; see
+[`docs/phase-16-local-handoff.md`](../docs/phase-16-local-handoff.md).
+
+**Outcome:** useful continuity with visible provenance and user control.
+
+Recent summaries already reach `ContextBuilder.recent`: the documented path
+includes the last two other conversations within 48 hours. Build a compact,
+inspectable new-day summary on that existing store, without replaying an entire
+transcript or adding a second summary system. Label stale or absent summaries.
+
+Expose source conversations, explicit versus inferred status, and last-use
+information only where recorded reliably; show unknown rather than inventing a
+timestamp. Make correction, forgetting, and export discoverable, preserving
+confirmation and approval boundaries. Verify forgotten sources are not
+re-distilled into memory. Exports are deliberate user actions with clear scope.
+
+**Acceptance scenario:** resume yesterday's topic, inspect one recalled fact,
+correct it, forget another, export the chosen records, and ask an unrelated
+question. Evaluate relevant recall, incorrect recall, and inappropriate recall
+using representative user-approved questions, including negative cases.
+
+**Recovery:** missing summaries do not block a new conversation; disable a
+faulty summary presentation without losing stored turns. Any schema change
+requires a verified backup and migration/recovery plan before live use. See
+[memory](../docs/memory.md).
+
+## Phase 17 — Useful ambient vision
+
+**Outcome:** relevant environmental observations without a silent video archive.
+
+Build on the existing PC-only camera workload gate and transient frames. Show
+whether observation is enabled, paused, busy, stale, or unavailable, with its
+last observation time and reason. Provide obvious touch controls for pause and
+disable. Favor short observations of useful changes over repetitive narration.
+
+**Acceptance scenario:** observe a relevant scene change, pause observation,
+then exercise busy-PC and unavailable-PC cases. Record observation latency,
+duplicate/noisy descriptions, pause behavior, and continued Venus chat
+availability. Verify no frames are persisted by default and no paused work is
+silently replayed after recovery.
+
+**Recovery:** fail closed on unknown workload state, retain manual pause, and
+leave chat unaffected. Do not load a chat model to repair vision. See
+[vision](../docs/vision.md).
+
+## Phase 18 — Bounded personal routines
+
+**Outcome:** dependable preparation without unreviewed external changes.
+
+Start with read-only health/calendar/reminder briefings using existing
+connections and scheduler. Inspect existing routine and run history before
+adding anything. Show what ran, its data sources/freshness, what it proposed,
+and what the user approved. A source outage must not become invented news.
+
+**Acceptance scenario:** run one morning briefing, then test a missed schedule,
+stale data, an offline service, and duplicate triggers. Verify one intended run
+or an explicit skipped/missed record, no duplicate side effects, and no mutation
+without the existing valid approval. Define catch-up behavior per routine;
+never replay a stale approved action merely because connectivity returned.
+
+**Recovery:** disable the affected routine, preserve its run evidence, and allow
+an explicit safe retry. Do not add a second scheduler or independent approval
+system. See [tools](../docs/tools.md).
+
+## Phase 19 — A more convincing companion
+
+**Outcome:** gestures, gaze, posture, and expression match what Kai says.
+
+Tune on the actual character and touch monitor: hand/object contact, cup scale,
+mouth alignment, seated/standing poses, gaze, timing, and interruptions. Add
+tested animation clips only where procedural motion remains inadequate.
+Speech/mood express intent; the companion layer continues to own raw animation.
+Touch is primary on Venus, while keyboard and mouse remain usable.
+
+**Acceptance scenario:** pet, feed, hug, drink, change posture, interrupt speech,
+and switch layouts in portrait and landscape. Observe transitions, clipping,
+prop ownership, frame time, and input responsiveness on the real rig; numerical
+pose tests alone cannot certify naturalness.
+
+**Recovery:** retain procedural fallbacks and the prior asset/config set. A
+missing or invalid clip must not break the avatar or chat. See
+[embodiment](../docs/embodiment.md).
+
+## Model and VRAM experiments
+
+Spare VRAM is not a utilization target. The recorded Qwen3:14B baseline is
+about 65.7 tok/s at 16K with FlashAttention and q8 KV; the documented 32K run
+fell to 10.2 tok/s. These remain historical evidence, not current live results.
+
+Only in an authorized machine session, compare Rocinante/quantization or GPU
+voice one variable at a time. Measure useful response quality, first response,
+steady generation, placement, and voice latency together, including cold start
+and both voice/chat loading orders. Keep a change only if it improves daily
+use without displacing chat onto the CPU. Preserve the previous configuration
+and resident-model policy for rollback. See [brain](../docs/brain.md) and
+[speech](../docs/speech.md).
+
+The next implementation slice is Phase 14's **local health-state review**;
+its live access, mount, restore, and placement acceptance remains blocked until
+a machine session is authorized and accessible.

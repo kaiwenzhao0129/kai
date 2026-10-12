@@ -27,7 +27,7 @@ Specification: `specs/32-console.md`
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from html import escape
 from typing import Any
 
@@ -92,6 +92,7 @@ ul.writes input { margin-top: .3rem; flex: none; width: 1rem; height: 1rem; }
 .conflict { color: var(--waiting); font-size: .82rem; }
 .actions { margin-top: .9rem; display: flex; gap: .5rem; align-items: center; }
 button {
+  min-height: 48px; min-width: 48px; touch-action: manipulation;
   font: inherit; font-weight: 600; padding: .45rem .9rem; border-radius: 7px;
   border: 1px solid var(--rule); background: var(--card); color: var(--ink);
   cursor: pointer;
@@ -155,10 +156,12 @@ footer { color: var(--muted); font-size: .8rem; margin-top: 3rem; }
 .noticed .item p { margin: 0 0 0.45rem; overflow-wrap: anywhere; }
 .noticed .item .when { color: var(--muted); font-size: 0.78rem; }
 
-label.token {
+details.token {
   display: block; margin: .6rem 0 0; font-size: .85rem; color: var(--muted);
 }
-label.token input {
+details.token summary { cursor: pointer; }
+details.token label { display: block; margin-top: .5rem; }
+details.token input {
   display: block; width: 100%; margin-top: .3rem; padding: .45rem .6rem;
   border: 1px solid var(--rule); border-radius: 7px;
   background: var(--bg); color: var(--ink); font: inherit;
@@ -207,19 +210,16 @@ function token() {
 // list refuses everything - a button saying approve doing the opposite of what
 // it says. So it stays disabled until something is chosen, and refusing is its
 // own button that says so.
-// What Kai worked out and nobody agreed to. Fetched rather than rendered: the
-// count is status and may ride on the diary cookie; the sentences are memories
-// and need the real token. Same split the approve buttons make.
+// What Kai worked out and nobody agreed to. Fetched with the signed-in cookie;
+// the state-changing agree/forget controls still require the API token.
 async function showNoticed() {
   const said = document.getElementById('noticed-said');
   const list = document.getElementById('noticed-list');
-  const t = token();
-  if (!t) { said.textContent = ' paste your token first'; return; }
   said.textContent = ' loading...';
   let rows;
   try {
     const response = await fetch('/memory/observed?kind=preference', {
-      headers: {'authorization': 'Bearer ' + t},
+      credentials: 'same-origin',
     });
     if (!response.ok) {
       said.textContent = response.status === 401
@@ -280,18 +280,16 @@ function noticedItem(row) {
   return item;
 }
 
-// The rung above. Same split for the same reason: the count rode on the
-// cookie, the sentences need the real token.
+// The rung above. Reading candidates uses the signed-in cookie; turning one
+// into a personality trait still requires the API token.
 async function showCandidates() {
   const said = document.getElementById('candidates-said');
   const list = document.getElementById('candidates-list');
-  const t = token();
-  if (!t) { said.textContent = ' paste your token first'; return; }
   said.textContent = ' loading...';
   let rows;
   try {
     const response = await fetch('/memory/candidates', {
-      headers: {'authorization': 'Bearer ' + t},
+      credentials: 'same-origin',
     });
     if (!response.ok) {
       said.textContent = response.status === 401
@@ -372,14 +370,12 @@ async function showAdvice() {
   const said = document.getElementById('advice-said');
   const list = document.getElementById('advice-list');
   const button = document.getElementById('show-advice');
-  const t = token();
-  if (!t) { said.textContent = ' paste your token first'; return; }
   button.disabled = true;
   said.textContent = ' thinking, this takes a few seconds...';
   let rows;
   try {
     const response = await fetch('/observability/advice', {
-      method: 'POST', headers: {'authorization': 'Bearer ' + t},
+      method: 'POST', credentials: 'same-origin',
     });
     if (!response.ok) {
       said.textContent = response.status === 401
@@ -437,7 +433,11 @@ document.addEventListener('submit', async (event) => {
   event.preventDefault();
   const said = form.querySelector('.said');
   const t = token();
-  if (!t) { said.textContent = 'paste your token first'; return; }
+  if (!t) {
+    document.getElementById('approval-credentials').open = true;
+    said.textContent = 'open approval credentials below';
+    return;
+  }
   const refusing = form.dataset.refuse === '1';
   delete form.dataset.refuse;
   const approved = refusing ? [] : [...form.querySelectorAll(
@@ -666,11 +666,8 @@ def _candidates(count: int) -> str:
 def _critique(findings: list[Any]) -> str:
     """What Kai has noticed about itself.
 
-    Server-rendered in full, unlike `_noticed` and `_candidates` above, and the
-    difference is not an inconsistency. Those two are *memories* - sentences
-    about the person - and `auth.py` lets the diary cookie render this page only
-    while it shows "status and pending actions, never memories". A finding is a
-    statement about Kai's own machinery, which is exactly what this page is for.
+    Server-rendered in full. These findings describe Kai's own machinery rather
+    than a personal memory, and are useful alongside live health status.
 
     Nothing here is actionable, and there is deliberately no button.
     `specs/phase-4.md` §14 ends "it generates findings, it changes nothing", and
@@ -789,14 +786,35 @@ def _usage(models: list[Any]) -> str:
 
 
 def _health(dash: Any) -> str:
-    checks = (
-        f'<span class="pill bad">{dash.checks_failing} failing</span>'
-        if dash.checks_failing
-        else '<span class="pill ok">all passing</span>'
-    )
-    failures = "".join(
-        f"<dt>{escape(f.name)}</dt><dd>{escape(f.observed)}</dd>" for f in dash.failures
-    )
+    now = datetime.now(UTC)
+    rows = []
+    counts: dict[str, int] = {}
+    failing_since = {f.name: f.since for f in dash.failures}
+    for check in dash.checks:
+        stale = now - check.at > timedelta(minutes=dash.checks_stale_after_minutes)
+        label = f"stale (last {check.verdict})" if stale else check.verdict
+        key = "stale" if stale else check.verdict
+        counts[key] = counts.get(key, 0) + 1
+        since = failing_since.get(check.name)
+        duration = f"; failing since {_when(since)}" if since else ""
+        rows.append(
+            f"<dt>{escape(check.name)}</dt><dd>{escape(label)} — "
+            f"{escape(check.observed)} "
+            f'<span class="target">checked {_when(check.at)}{duration}</span></dd>'
+        )
+    if dash.checks_unreadable:
+        checks = '<span class="pill bad">checks unavailable</span>'
+    elif not counts:
+        checks = '<span class="pill">not yet checked</span>'
+    elif set(counts) == {"pass"}:
+        checks = f'<span class="pill ok">{counts["pass"]} passing</span>'
+    else:
+        checks = " ".join(
+            f'<span class="pill{" bad" if key == "fail" else ""}">'
+            f"{count} {escape(key)}</span>"
+            for key, count in counts.items()
+        )
+    failures = "".join(rows)
     nodes = (
         ", ".join(
             f"{escape(n.name)} {escape(n.status)}"
@@ -866,10 +884,13 @@ def render(
         f"{_noticed(noticed)}"
         "<h2>Ready to become part of who Kai is</h2>"
         f"{_candidates(candidates)}"
-        '<label class="token" for="token">Your token, to approve anything. '
-        "Held for this browser session only, never stored on the server."
+        '<details class="token" id="approval-credentials">'
+        "<summary>Approval credentials "
+        "(only needed to approve or reject actions)</summary>"
+        '<label for="token">API bearer token. Held in this browser tab only; '
+        "never stored on the server."
         '<input id="token" type="password" autocomplete="off" '
-        'placeholder="Bearer token"></label>'
+        'placeholder="Bearer token"></label></details>'
         "<h2>In flight</h2>"
         f"{_in_flight(running, plans, activity)}"
         "<h2>What the models did</h2>"
@@ -878,9 +899,9 @@ def render(
         f"{_health(dashboard)}"
         "<h2>What Kai has noticed about itself</h2>"
         f"{_critique(findings or [])}"
-        f"<footer>Kai {escape(version)} &middot; this page shows status and "
-        "pending actions only &mdash; never memories, knowledge or the diary. "
-        "What Kai has noticed is a count here; the sentences need your token."
+        f"<footer>Kai {escape(version)} &middot; browsing uses your signed-in "
+        "session. The API token is reserved for approving or rejecting actions. "
+        "Read-only observations and advice are available without it."
         "</footer>"
         f"</main><script>{SCRIPT}</script></body></html>"
     )

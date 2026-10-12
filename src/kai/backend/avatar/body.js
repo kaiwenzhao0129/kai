@@ -4,7 +4,7 @@
 //           click that lands is a pat: she smiles at once, hearts rise, and
 //           POST /device/touch tells Kai it happened - no words involved.
 //   hands   wave, point, thumbs up, clap, heart, shrug, stretch, pick up, put
-//           down, drink - gestures.js, asked for the same way as a motion.
+//           down, drink, feed and hug - gestures.js, asked like a motion.
 //   motion  walk, sit, stand, come closer, step back. Asked for by a movement
 //           marker in a reply (<walk>, <sit>), which reaches the page as the
 //           device state's `motion` + `moved`, or by the Move row in the
@@ -384,6 +384,10 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   }
 
   function pat() {
+    const head = avatar._bone("head");
+    if (!head) return;
+    head.getWorldPosition(sphere.center);
+    sphere.center.y += 0.07;
     s.pat = PAT_SECONDS;
     avatar.setKaiState("happy"); // at once; the feed confirms it a moment later
     heartMap ??= heartTexture();
@@ -437,14 +441,22 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       // The first frame after the page opened: be where she already was.
       s.moved = moved;
       if (motion === "sit") s.sit = s.sitTarget = 1;
-      // She was holding something when the page was last open.
-      if (motion === "pickup" || motion === "drink") hands.holdNow();
+      // Reconstruct the two gestures that leave a prop in her hand. Feed
+      // consumes its apple and must not restore an invisible held prop.
+      if (motion === "pickup") hands.holdNow();
+      else if (motion === "drink") hands.holdNow("cup");
       return;
     }
     if (moved !== s.moved) {
       s.moved = moved;
       act(motion);
     }
+  });
+
+  window.addEventListener("kai-touch-action", (e) => {
+    const action = e.detail?.action;
+    if (action === "pat") pat();
+    else if (GESTURES.includes(action)) hands.play(action);
   });
 
   async function ask(action) {

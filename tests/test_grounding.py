@@ -75,6 +75,17 @@ def test_an_old_entry_is_not_on_her_mind() -> None:
     assert Grounding(diary=_Diary(), now=lambda: NOON).recent_diary() == ""
 
 
+def test_diary_day_with_forgotten_conversation_is_not_injected() -> None:
+    diary = _Diary(_Entry(date(2026, 9, 29), None, "A forgotten detail."))
+
+    class Forgotten:
+        def forgotten_turn_dates(self):
+            return {date(2026, 9, 29)}
+
+    grounding = Grounding(diary=diary, memory=Forgotten(), now=lambda: NOON)
+    assert grounding.recent_diary() == ""
+
+
 def test_the_block_leads_with_the_clock_and_carries_the_diary() -> None:
     diary = _Diary(_Entry(date(2026, 9, 29), None, "A quiet morning."))
     grounding = Grounding(location="San Diego, CA", diary=diary, now=lambda: NOON)

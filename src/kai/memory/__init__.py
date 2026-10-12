@@ -833,6 +833,26 @@ class Memory:
             raise MemoryNotFoundError(f"no memory with id {memory_id}")
         log.info("forgot memory #%s", memory_id)
 
+    def correct(self, memory_id: int, content: str) -> Record:
+        """Replace a recollection with the user's explicit correction."""
+        content = content.strip()
+        if len(content) < MIN_CONTENT_LENGTH:
+            raise ValueError("corrected memory is too short")
+        if not self._store.correct_memory(memory_id, content):
+            raise MemoryNotFoundError(f"no memory with id {memory_id}")
+        return self.get(memory_id)
+
+    def export(self) -> list[tuple[Record, list[str]]]:
+        """All retained long-term memory and its inspectable source list."""
+        return [(record, self.evidence_for(record.id))
+                for record in self._store.all_memories()]
+
+    def source_forgotten(self, source: str) -> bool:
+        return self._store.source_forgotten(source)
+
+    def forgotten_turn_dates(self) -> set:
+        return self._store.forgotten_turn_dates()
+
     def count(self) -> int:
         return self._store.count_memories()
 
@@ -916,6 +936,8 @@ class Memory:
         the boundary this module exists to hold - and it is why this can be
         tested with `lambda text: "..."` and no model.
         """
+        if self._store.source_forgotten(f"conversation:{conversation_id}"):
+            raise ValueError("this conversation was forgotten for automatic memory")
         turns = self.history(conversation_id)
         if not turns:
             raise ValueError(f"conversation {conversation_id} has no turns")
@@ -982,6 +1004,8 @@ class Memory:
         near-duplicates when it does not. That is the known consolidation gap,
         not a new one.
         """
+        if self._store.source_forgotten(f"conversation:{conversation_id}"):
+            raise ValueError("this conversation was forgotten for automatic memory")
         turns = self.history(conversation_id)
         if not turns:
             raise ValueError(f"conversation {conversation_id} has no turns")
@@ -1068,10 +1092,10 @@ class Memory:
         )
 
         seen = {record.id for record in found}
-        for record in self.recall(limit=limit, scope=scope):
+        for record in self.recall(kind=Kind.PREFERENCE, limit=limit, scope=scope):
             if len(found) >= limit:
                 break
-            if record.id not in seen:
+            if record.confirmed and record.id not in seen:
                 found.append(record)
         return found[:limit]
 

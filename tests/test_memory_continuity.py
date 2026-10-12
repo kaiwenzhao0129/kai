@@ -130,6 +130,16 @@ def test_a_new_conversation_knows_what_the_last_one_was_about(memory) -> None:
     assert degraded == ()
 
 
+def test_unrelated_question_does_not_import_recent_personal_summary(memory) -> None:
+    earlier = talk(memory, "plan the move", "sure")
+    summarise(memory, earlier, "Private plan to move house next month.")
+    now = talk(memory, "How do I boil rice?")
+    block, _, _ = ContextBuilder(memory=memory).recall(
+        "How do I boil rice?", conversation_id=now
+    )
+    assert not block or "Private plan to move house" not in block
+
+
 def test_the_current_conversation_is_not_its_own_recent_past(memory) -> None:
     current = talk(memory, "hello")
     summarise(memory, current, "Only this one.")
@@ -207,6 +217,8 @@ def test_it_distils_a_finished_conversation_when_kai_is_quiet(memory) -> None:
 
 
 def test_the_action_reports_what_it_did(memory, monkeypatch) -> None:
+    from kai.backend import memory_worker
+
     talk(memory, "hi", "hello")
     calls = {}
 
@@ -214,9 +226,11 @@ def test_the_action_reports_what_it_did(memory, monkeypatch) -> None:
         calls.update(kwargs)
         return 2
 
-    monkeypatch.setattr(nightly, "distil_settled", fake)
+    monkeypatch.setattr(memory_worker, "distil_settled", fake)
     parts = Parts(memory, ScriptedBrain(), consolidate_quiet_minutes=0.0).parts
-    assert consolidate_memory({}, Context(parts)) == "distilled 2 conversations"
+    assert consolidate_memory({}, Context(parts)) == (
+        "indexed 0 turns; distilled 2 conversations"
+    )
     assert calls["limit"] == 3
 
 

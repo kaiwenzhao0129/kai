@@ -339,6 +339,22 @@ nothing changes until a clip appears, and a new one needs no restart.
 Checked on a dev copy with the real container: a clip at `moods/sad.wav`
 answered `200` from `sovits` (a rejected reference falls back to Piper), and
 neutral went back to the default.
+
+**Local review, 2026-10-09:** the prior machine session generated valid SoVITS
+audio but found no happy, sad, or angry references in the mood directory. The
+earlier successful sad-clip experiment above is historical evidence, not proof
+that the clip is installed now. This session made no machine probes or changes.
+
+Still needed: owner-provided recordings `happy.wav`, `sad.wav`, and `angry.wav`,
+each 3–10 seconds of the intended voice expressing that mood, with a matching
+UTF-8 `.txt` containing the exact transcript. Add a matching `.lang` when the
+recording language differs from the default `ja` (for example `en`). Do not
+invent or synthesize these personal reference recordings. Confirm the host
+directory and container mount in a later authorized machine session before
+installing anything. Missing, empty, or unreadable transcripts keep the default
+reference; persona packages retain their own reference. SoVITS errors fall back
+to Piper for supported languages, otherwise the reply remains text only.
+
 # Barge-in and avatar lip sync
 
 Starting a new chat turn or microphone recording interrupts browser playback,
@@ -347,3 +363,45 @@ closes the active GPT-SoVITS HTTP connection and publishes a cancellation event
 on `/device/ws`; the avatar page uses it to stop playback immediately. The
 audio analyser sends soft, per-frame vowel viseme weights to the VRM expression
 manager, which cross-fades the `aa`, `ih`, `ou`, `ee`, and `oh` blendshapes.
+
+## Phase 15 local timing and interruption review (2026-10-11)
+
+`/speech/say` still returns one **complete WAV** per request. The browser waits
+for `arrayBuffer()` and `decodeAudioData()` before starting it. Fetching several
+sentences while earlier ones play is sentence-level pipelining, not incremental
+audio within a synthesis request. Voice input through `/chat/voice` also waits
+for the full text answer before it can submit a sentence for synthesis. No local
+code reading or mocked test establishes actual speaker output timing.
+
+The existing page now keeps up to 100 timing records in memory. In the browser
+console, `window.KaiVoiceTimings.export()` returns each turn without recording
+its text or audio. `firstPlaybackMs` and `finalPlaybackMs` start at the user's
+text submission or the recorder stop signal. They end at Web Audio source start
+and end, respectively, so they are **playback proxies**, not first/last audible
+samples at the physical speaker. `interruptionStopCallMs` ends after outstanding
+fetches are aborted and `source.stop()` is called if playback exists; hardware
+output latency and buffered sound still require an
+audio loopback measurement. Voice-input records include Whisper's reported
+`recognitionMs`, the model's reported `modelGenerationMs`, and the total
+`chatRoundTripMs`. Each synthesis entry has browser `requestMs` and the
+server's `X-Kai-Synthesis-Ms` duration. Missing fields mean unmeasured, not zero.
+
+For later live acceptance, capture at least 20 comparable cold and 20 warm
+voice turns, plus 20 interruptions during synthesis and 20 during playback.
+Export records immediately after each set, label the run with revision,
+configuration, engine, microphone/speaker, and utterance list, and compute
+p50/p95 separately for end-of-speech to first audible, end-of-speech to final
+audible, and interruption to silence. Use a loopback recorder at the physical
+output for the three *audible* endpoints; compare its timestamps with the page
+proxies. A first turn after a known service/model cold start is only "cold"
+when the actual service state is verified. This local session had no such
+hardware or machine access, so it has **zero audible samples** and no valid
+warm/cold p50 or p95.
+
+The browser now waits for `/speech/cancel` to acknowledge an active old turn
+before submitting new synthesis. This closes the race where a delayed cancel
+could stop the new turn. A mocked browser test covers interruption during
+synthesis and playback, dropped queued audio, and normal next-turn speech.
+Text remains visible when voice is unavailable. Any optimization of synthesis
+chunking or the voice-input route needs live before/after samples; a mock delay
+would not justify a latency claim.

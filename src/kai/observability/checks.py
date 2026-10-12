@@ -577,6 +577,10 @@ def _probe_model(node: Any) -> str | None:
     everyday model if it has to load anything.
     """
     runnable = [m for m in node.models if "completion" in m.capabilities]
+    if node.role == "vision-only":
+        # The workload gate may deliberately unload vision while the PC is busy.
+        # A health check must neither undo that nor load an installed chat model.
+        runnable = [m for m in runnable if "vision" in m.capabilities and m.loaded]
     if not runnable:
         return None
     loaded = [m for m in runnable if m.loaded]

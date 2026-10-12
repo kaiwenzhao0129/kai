@@ -10,6 +10,8 @@ running Piper itself. The Pi was cancelled and the speaker is a browser now, so
 
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
@@ -88,13 +90,18 @@ def say(
         use = getattr(voice, "use_reference", None)
         if use is not None:
             use(clips.reference_for(state.emotion))
+    started = time.monotonic()
     try:
         audio = voice.say(body.text)
     except SpeechCancelledError:
         return Response(status_code=409, headers={"Cache-Control": "no-store"})
     # no-store: the same sentence said twice is rare, and a cached reply is the
     # last thing a conversation's audio should be.
-    headers = {"Cache-Control": "no-store", "X-Kai-Voice": voice.speaking}
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Kai-Voice": voice.speaking,
+        "X-Kai-Synthesis-Ms": f"{(time.monotonic() - started) * 1000:.1f}",
+    }
     # Once per fallback, to whichever sentence asks first: the page says it
     # before that sentence, so the change of voice is explained as it happens.
     notice = voice.take_notice()

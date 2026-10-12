@@ -367,6 +367,7 @@ def speak_up(arguments: Mapping[str, Any], context: Context) -> str:
         location=config.backend.location,
         pinned=config.backend.pinned,
         diary=context.parts.get("diary"),
+        memory=memory,
     )
     # Her own state only: no memory recall, no inbound events, no tools.
     block, _, _ = ContextBuilder(
@@ -402,6 +403,13 @@ def speak_up(arguments: Mapping[str, Any], context: Context) -> str:
     return f"said #{line.id}: {text[:80]}"
 
 
+def offer_followup(arguments: Mapping[str, Any], context: Context) -> str:
+    """A user-created once task makes its prompt eligible; it does not interrupt."""
+    followup_id = int(arguments["followup_id"])
+    row = context.need("tasks").ready_followup(followup_id)
+    return f"follow-up #{followup_id}: {row['state']}"
+
+
 def _not_mid_uncensored(action: Action) -> Action:
     """Run `action` - unless the owner is in an uncensored conversation and the
     uncensored model sits where the everyday one would. The action needs the
@@ -432,6 +440,7 @@ BUILTIN: dict[str, Action] = {
     "notify": notify,
     "write_diary": _not_mid_uncensored(write_diary),
     "speak_up": speak_up,
+    "offer_followup": offer_followup,
 }
 
 

@@ -9,7 +9,7 @@ backend, because its job is to report whether the thing actually works.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast, get_args
+from typing import Any, Literal, cast, get_args
 
 from fastapi import APIRouter, Request
 
@@ -76,16 +76,40 @@ def health(request: Request, recorder: RecorderDep) -> HealthResponse:
     checks_failing: list[str] = []
     since: datetime | None = None
     stale: str | None = None
+    checks_state: Literal[
+        "unknown", "passing", "failing", "skipped", "stale", "unavailable"
+    ] = "unknown"
+    skipped = 0
+    last_run = None
+    checks_error = None
     try:
         tally = recorder.health()
         checks_failing = [failure["name"] for failure in tally["failures"]]
         since = min((f["since"] for f in tally["failures"] if f["since"]), default=None)
         stale = _stale(request, tally)
+        skipped = tally["skipped"]
+        last_run = tally["last_run"]
+        if stale:
+            checks_state = "stale"
+        elif checks_failing:
+            checks_state = "failing"
+        elif skipped:
+            checks_state = "skipped"
+        elif tally["checks"]:
+            checks_state = "passing"
     except Exception:  # noqa: BLE001 - see the docstring
-        log.exception("health could not read the checks; reporting components only")
+        log.exception("health could not read the checks")
+        checks_state = "unavailable"
+        checks_error = "Could not read recorded checks"
 
     return HealthResponse(
-        status="degraded" if failing or checks_failing or stale else "ok",
+        status="degraded"
+        if failing or checks_failing or stale or checks_error
+        else "ok",
+        checks_state=checks_state,
+        checks_skipped=skipped,
+        checks_last_run=last_run,
+        checks_error=checks_error,
         version=__version__,
         failing=failing,
         checks_failing=checks_failing,
@@ -108,7 +132,7 @@ def _stale(request: Request, tally: dict[str, Any]) -> str | None:
     install legitimately has no results, and reporting that as broken is how a
     red light gets ignored.
     """
-    last = tally.get("last_run")
+    last = tally.get("oldest_run") or tally.get("last_run")
     if last is None:
         return None
     config = getattr(request.app.state, "config", None)
@@ -118,7 +142,10 @@ def _stale(request: Request, tally: dict[str, Any]) -> str | None:
     overdue = datetime.now(UTC) - last.astimezone(UTC)
     if overdue <= timedelta(minutes=every * 3):
         return None
-    return f"self-checks have not run for {int(overdue.total_seconds() // 60)} minutes"
+    return (
+        "some self-checks have not run for "
+        f"{int(overdue.total_seconds() // 60)} minutes"
+    )
 
 
 @router.get("/status", response_model=StatusResponse, summary="What is running")

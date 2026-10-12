@@ -124,3 +124,16 @@ def test_the_page_is_still_a_constant():
     asks `/status` for the rest, which is what lets `render()` take no
     arguments and return the same string every time."""
     assert render() == PAGE
+
+
+def test_the_touch_layout_switches_to_character_only():
+    assert 'href="/avatar/" id="layout-switch">Character only</a>' in PAGE
+    assert "orientation: portrait" in PAGE
+    assert "min-height: 48px" in PAGE
+
+
+def test_the_existing_chat_layout_has_large_touch_controls():
+    assert "System status" in PAGE
+    assert "Diary" in PAGE
+    assert "min-height: 48px" in PAGE
+    assert "width: 24px; height: 24px" in PAGE

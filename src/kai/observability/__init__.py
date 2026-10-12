@@ -206,6 +206,7 @@ class Recorder:
             "failing": len(failing),
             "skipped": sum(1 for c in latest if c.verdict is Verdict.SKIPPED),
             "last_run": max((c.at for c in latest), default=None),
+            "oldest_run": min((c.at for c in latest), default=None),
             "failures": [
                 {
                     "name": check.name,

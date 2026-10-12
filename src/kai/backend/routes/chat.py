@@ -548,6 +548,7 @@ async def chat_voice(
                 "text": transcript.text,
                 "language": transcript.language,
                 "duration_s": transcript.duration_s,
+                "latency_s": transcript.latency_s,
             },
         )
 
@@ -584,6 +585,7 @@ async def chat_voice(
                 "text": transcript.text,
                 "language": transcript.language,
                 "duration_s": transcript.duration_s,
+                "latency_s": transcript.latency_s,
             }
         }
     )

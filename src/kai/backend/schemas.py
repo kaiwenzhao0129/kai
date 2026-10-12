@@ -217,6 +217,14 @@ class StatusResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    checks_state: Literal[
+        "unknown", "passing", "failing", "skipped", "stale", "unavailable"
+    ] = "unknown"
+    """Evidence state, separate from liveness. Skipped is never a pass."""
+    checks_skipped: int = 0
+    checks_last_run: datetime | None = None
+    checks_error: str | None = None
+
     status: Literal["ok", "degraded"]
     """`degraded` means a component the runtime holds is not working.
 
@@ -320,6 +328,10 @@ class StoreMemoryRequest(BaseModel):
     ]
     """Keep a preference for one persona only. Ignored for other kinds, which
     are about the user and always shared."""
+
+
+class CorrectMemoryRequest(BaseModel):
+    content: Annotated[str, Field(min_length=3, max_length=10_000)]
 
 
 class SearchMemoryRequest(BaseModel):
@@ -689,7 +701,9 @@ class DeviceUpdate(BaseModel):
     audio_output_enabled: bool | None = None
     audio_input_enabled: bool | None = None
     display_dimming_percent: Annotated[int | None, Field(default=None, ge=0, le=100)]
-    audio_output_volume_percent: Annotated[int | None, Field(default=None, ge=0, le=100)]
+    audio_output_volume_percent: Annotated[
+        int | None, Field(default=None, ge=0, le=100)
+    ]
     display_power_on: bool | None = None
     attention: str | None = None
     """Where to look, named. Sets the gaze through the controller, so a caller
@@ -958,6 +972,8 @@ class Dashboard(BaseModel):
     stopped: bool
     stop_reason: str | None = None
     checks_failing: int = 0
+    checks_unreadable: bool = False
+    checks_stale_after_minutes: float = 180
     failures: list[CheckFailure] = Field(default_factory=list)
     checks_last_run: datetime | None = None
     """When the checks last ran at all. A dashboard showing no failures because

@@ -1,5 +1,10 @@
 # Kai module specifications
 
+For work after the Phase 13 local review, follow the
+[Phases 14–19 daily-use roadmap](phase-14-19-roadmap.md). These phases improve
+existing modules; their numbers are not new module numbers. Live machine work
+retains the roadmap's explicit authorization gates.
+
 Each module has a specification prompt that acts like a mini engineering
 document. The workflow, per session:
 

@@ -1,5 +1,28 @@
 # Memory
 
+## Phase 16: cross-day recall and user control
+
+Kai uses the existing SQLite memory and conversation tables. A recalled item now
+labels its kind, whether it is an explicit statement, an unconfirmed inference,
+or a summary, its source, and its recording date. Only relevant topical matches
+and confirmed preferences are used as long-term context. Recent conversation
+summaries bridge a new chat when the user asks to resume; unrelated questions
+do not receive them. Starting a new chat remains explicit and
+does not erase stored long-term memory.
+
+`GET /memory/export` returns all retained long-term records with timestamps,
+source and evidence list. `PUT /memory/{id}` with `{"content":"..."}` replaces a
+record with a confirmed user correction. `DELETE /memory/{id}` forgets it.
+Forgetting or correcting a conversation-derived record suppresses that source
+conversation from automatic excerpt retrieval and future distillation, and
+removes other memories derived from the same source. The verbatim conversation
+is still available as chat history; `DELETE /memory/conversations/{id}` removes
+that transcript. A diary entry for a day containing forgotten turns is excluded
+from automatic prompt context, though the diary entry remains directly
+readable until the user deletes it. These mutation and export endpoints require
+the bearer token;
+the signed-in browser cookie cannot use them.
+
 What Kai keeps, and what it deliberately does not.
 
 ## Two kinds, because humans have two

@@ -93,10 +93,13 @@ GESTURES: Final[tuple[str, ...]] = (
     "pickup",
     "putdown",
     "drink",
+    "feed",
+    "hug",
 )
 """What her hands do (2026-10-01). `heart` is a heart made with both hands;
 `pickup` brings a small table and something on it, which she then holds until
-`putdown`; `drink` sips from a cup, fetching one first if she has none."""
+`putdown`; `drink` sips from a cup; `feed` brings an apple to her mouth; and
+`hug` is a short two-arm embrace."""
 
 MOTIONS: Final[tuple[str, ...]] = MOVES + GESTURES
 """Everything her body can be asked to do. The page animates them
@@ -365,9 +368,15 @@ class Device:
             raise ValueError(f"attention must be one of {sorted(ATTENTIONS)}")
         if motion is not None and motion not in MOTIONS:
             raise ValueError(f"motion must be one of {list(MOTIONS)}")
-        if display_dimming_percent is not None and not 0 <= display_dimming_percent <= 100:
+        if (
+            display_dimming_percent is not None
+            and not 0 <= display_dimming_percent <= 100
+        ):
             raise ValueError("display_dimming_percent must be between 0 and 100")
-        if audio_output_volume_percent is not None and not 0 <= audio_output_volume_percent <= 100:
+        if (
+            audio_output_volume_percent is not None
+            and not 0 <= audio_output_volume_percent <= 100
+        ):
             raise ValueError("audio_output_volume_percent must be between 0 and 100")
         if motion is not None:
             if motion == "sit":
@@ -376,7 +385,7 @@ class Device:
                 self._seated = False
             if motion in ("pickup", "drink"):
                 self._holding = True
-            elif motion == "putdown":
+            elif motion in ("putdown", "feed", "hug"):
                 self._holding = False
 
         with self._lock:
@@ -402,17 +411,31 @@ class Device:
                 changes["activity"] = activity
             if emotion is not None and emotion != self._state.emotion:
                 changes["emotion"] = emotion
-            if audio_output_enabled is not None and audio_output_enabled != self._state.audio_output_enabled:
+            if (
+                audio_output_enabled is not None
+                and audio_output_enabled != self._state.audio_output_enabled
+            ):
                 changes["audio_output_enabled"] = audio_output_enabled
-            if audio_input_enabled is not None and audio_input_enabled != self._state.audio_input_enabled:
+            if (
+                audio_input_enabled is not None
+                and audio_input_enabled != self._state.audio_input_enabled
+            ):
                 changes["audio_input_enabled"] = audio_input_enabled
-            if (display_dimming_percent is not None
-                    and display_dimming_percent != self._state.display_dimming_percent):
+            if (
+                display_dimming_percent is not None
+                and display_dimming_percent != self._state.display_dimming_percent
+            ):
                 changes["display_dimming_percent"] = display_dimming_percent
-            if (audio_output_volume_percent is not None
-                    and audio_output_volume_percent != self._state.audio_output_volume_percent):
+            if (
+                audio_output_volume_percent is not None
+                and audio_output_volume_percent
+                != self._state.audio_output_volume_percent
+            ):
                 changes["audio_output_volume_percent"] = audio_output_volume_percent
-            if display_power_on is not None and display_power_on != self._state.display_power_on:
+            if (
+                display_power_on is not None
+                and display_power_on != self._state.display_power_on
+            ):
                 changes["display_power_on"] = display_power_on
             if attention is not None and attention != self._state.attention:
                 changes["attention"] = attention

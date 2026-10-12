@@ -33,7 +33,7 @@ from kai.observability.models import CheckResult, Verdict
 __all__ = ["STALE_AFTER", "Condition", "Failure", "assess"]
 
 STALE_AFTER = timedelta(hours=3)
-"""How old the newest check result may be before it means nothing.
+"""How old each check result may be before the overall condition is unknown.
 
 The self-check runs every thirty minutes by default, so this is six missed
 ticks. The same reasoning as `KAI_BACKUP_MAX_AGE_HOURS`: one missed tick is a
@@ -116,7 +116,7 @@ class Condition:
             # Nothing is red, and nothing here is recent enough to mean it.
             # Unknown rather than healthy, and the tool must say which.
             return [
-                f"- your checks stopped running{self._when()}, so you do not know "
+                "- some of your checks stopped running, so you do not know "
                 "whether anything is wrong now"
             ]
         return self.faults(limit)
@@ -142,7 +142,7 @@ class Condition:
             # says nothing a turn needs, which is why `lines` handles that case
             # and this does not.
             out.append(
-                f"- your checks stopped running{self._when()}, so none of the "
+                "- some of your checks stopped running, so none of the "
                 "above is necessarily still true"
             )
         return out
@@ -186,5 +186,5 @@ def assess(
         failing=failing,
         unavailable=unavailable,
         last_run=last_run,
-        stale=last_run is not None and (now - last_run) > STALE_AFTER,
+        stale=any(now - check.at > STALE_AFTER for check in latest),
     )

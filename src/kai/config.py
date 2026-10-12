@@ -1076,7 +1076,10 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
 
         name=runtime@url
 
-    as in `gaming-pc=lm-studio@http://100.114.70.81:1234`. Deliberately plain
+    as in `gaming-pc=lm-studio@http://100.114.70.81:1234` or
+    `gaming-pc[vision-only]=ollama@http://100.114.70.81:11434`. A role scope
+    can keep a machine available for vision while excluding it from chat.
+    Deliberately plain
     text rather than JSON in an environment variable, which is a thing nobody
     types correctly twice.
 
@@ -1095,6 +1098,17 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
                 f"KAI_NODES entry {entry!r} is malformed; expected name=runtime@url"
             )
         name, _, rest = entry.partition("=")
+        name = name.strip()
+        role = ""
+        if name.endswith("]") and "[" in name:
+            name, _, role = name.rpartition("[")
+            role = role[:-1].strip().lower()
+            if role not in {"vision-only"}:
+                raise ConfigError(
+                    f"KAI_NODES role {role!r} is unsupported; expected 'vision-only'"
+                )
+        if "[" in name or "]" in name:
+            raise ConfigError("KAI_NODES has malformed role brackets")
         runtime, _, url = rest.partition("@")
         name, runtime, url = name.strip(), runtime.strip(), url.strip()
         if not name or not url:
@@ -1111,7 +1125,9 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
         if name in seen:
             raise ConfigError(f"KAI_NODES lists {name!r} twice")
         seen.add(name)
-        specs.append(NodeSpec(name=name, runtime=runtime, base_url=url.rstrip("/")))
+        specs.append(
+            NodeSpec(name=name, runtime=runtime, base_url=url.rstrip("/"), role=role)
+        )
     return tuple(specs)
 
 
@@ -1621,12 +1637,15 @@ def load_config(
         vision_node = next(
             (node for node in nodes.remote if node.name == "gaming-pc"), None
         )
-        if vision_node is None or vision_node.base_url.rstrip(
-            "/"
-        ) != vision.base_url.rstrip("/"):
+        if (
+            vision_node is None
+            or vision_node.role != "vision-only"
+            or vision_node.runtime != "ollama"
+            or vision_node.base_url.rstrip("/") != vision.base_url.rstrip("/")
+        ):
             raise ConfigError(
-                "camera vision must use the gaming-pc Ollama node; local fallback "
-                "is forbidden"
+                "camera vision must use the gaming-pc[vision-only] Ollama node; "
+                "local fallback is forbidden"
             )
         if not camera.workload_url:
             raise ConfigError(

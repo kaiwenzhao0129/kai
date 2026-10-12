@@ -8,7 +8,9 @@ Comment=Kai's face, conversation and state, in one window
 #
 # It opens the HTTPS address rather than the tailnet IP because a browser needs
 # a secure context for the microphone, and that is what docs/https.md set up.
-Exec=/bin/bash -lc "$HOME/kai/app/deploy/kai-venus-kiosk.sh"
+# Route manual launches through systemd too, so clicking the icon cannot start
+# a second Firefox process alongside the automatically started kiosk.
+Exec=systemctl --user start kai-kiosk.service
 Icon=face-smile
 Terminal=false
 Categories=Utility;Network;

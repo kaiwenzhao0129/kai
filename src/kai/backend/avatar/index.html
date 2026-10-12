@@ -72,8 +72,8 @@
         position: fixed;
         left: 16px;
         bottom: 16px;
-        width: 300px;
-        max-height: 78vh;
+        width: min(420px, calc(100vw - 32px));
+        max-height: calc(100dvh - 104px);
         overflow: auto;
         padding: 14px;
         background: var(--hud);
@@ -117,10 +117,13 @@
         border: 1px solid var(--line);
         background: rgba(255, 255, 255, 0.04);
         color: var(--fg);
-        padding: 5px 9px;
+        min-width: 48px;
+        min-height: 48px;
+        padding: 10px 14px;
         border-radius: 8px;
         font: inherit;
-        font-size: 12px;
+        font-size: 15px;
+        touch-action: manipulation;
         transition:
           background 0.15s,
           border-color 0.15s;
@@ -157,10 +160,49 @@
       }
       .hint {
         position: fixed;
-        right: 14px;
-        bottom: 14px;
-        color: #63708c;
-        font-size: 11px;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 10px;
+      }
+      .touch-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 56px;
+        min-height: 56px;
+        padding: 12px 18px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--hud);
+        color: var(--fg);
+        font: inherit;
+        font-size: 15px;
+        text-decoration: none;
+        backdrop-filter: blur(8px);
+        touch-action: manipulation;
+      }
+      .touch-button:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+      #hide-hud {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+      }
+      #hud h1 { padding-right: 64px; }
+      @media (orientation: portrait) {
+        #hud { left: 16px; right: 16px; bottom: 88px; width: auto; max-height: 58dvh; }
+        .hint { left: 16px; right: 16px; justify-content: space-between; }
+      }
+      @media (max-width: 600px) {
+        .hint { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .hint .touch-button { min-width: 0; padding: 10px 8px; text-align: center; }
+        #hud { bottom: 190px; max-height: calc(100dvh - 220px); }
       }
     </style>
 
@@ -187,10 +229,8 @@
 
     <div id="hud" class="hidden">
       <h1>Kai · companion debug</h1>
-      <p class="sub">
-        Press <b>d</b> to hide. These call the same <code>setKaiState()</code>
-        the backend feed does.
-      </p>
+      <button class="touch-button" id="hide-hud" type="button" aria-label="Hide avatar controls">Close</button>
+      <p class="sub">These controls call the same <code>setKaiState()</code> as the backend feed.</p>
 
       <div class="group">
         <p class="label">Emotion (device.py EMOTIONS)</p>
@@ -218,7 +258,13 @@
       </div>
     </div>
 
-    <div class="hint">press <b>d</b> for controls</div>
+    <div class="hint">
+      <button class="touch-button" id="pat-action" type="button">Pet Kai</button>
+      <button class="touch-button" id="feed-action" type="button">Feed Kai</button>
+      <button class="touch-button" id="hug-action" type="button">Hug</button>
+      <button class="touch-button" id="show-hud" type="button" aria-expanded="false">Controls</button>
+      <a class="touch-button" href="/" aria-label="Switch to chat and status layout">Chat layout</a>
+    </div>
 
     <script type="module">
       import { boot } from "./kai-avatar.js";
@@ -228,6 +274,31 @@
       const connDot = document.getElementById("conn-dot");
       const connText = document.getElementById("conn-text");
       const stateText = document.getElementById("state-text");
+      const showHud = document.getElementById("show-hud");
+      const hideHud = document.getElementById("hide-hud");
+      async function touchAction(action) {
+        if (action === "pat") {
+          window.dispatchEvent(new CustomEvent("kai-touch-action", { detail: { action } }));
+          return;
+        }
+        const response = await fetch("/device/motion", {
+          method: "PUT", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ motion: action }),
+        }).catch(() => null);
+        if (!response?.ok) {
+          window.dispatchEvent(new CustomEvent("kai-touch-action", { detail: { action } }));
+        }
+      }
+      document.getElementById("pat-action").addEventListener("click", () => touchAction("pat"));
+      document.getElementById("feed-action").addEventListener("click", () => touchAction("feed"));
+      document.getElementById("hug-action").addEventListener("click", () => touchAction("hug"));
+      function setHudOpen(open) {
+        hud.classList.toggle("hidden", !open);
+        showHud.setAttribute("aria-expanded", String(open));
+      }
+      showHud.addEventListener("click", () => setHudOpen(hud.classList.contains("hidden")));
+      hideHud.addEventListener("click", () => setHudOpen(false));
 
       let bannerTimer = null;
       function showBanner(html, isError = false) {
@@ -238,9 +309,9 @@
         if (!isError) bannerTimer = setTimeout(() => banner.classList.add("gone"), 2500);
       }
 
-      // Toggle the HUD with 'd'.
+      // Keep keyboard access as an option; touch users have visible buttons.
       addEventListener("keydown", (e) => {
-        if (e.key === "d" || e.key === "D") hud.classList.toggle("hidden");
+        if (e.key === "d" || e.key === "D") setHudOpen(hud.classList.contains("hidden"));
       });
 
       const avatar = await boot({

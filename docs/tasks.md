@@ -1,5 +1,29 @@
 # Tasks
 
+## Phase 16: opt-in follow-ups
+
+Follow-ups use the existing `once` task scheduler and the shared SQLite file.
+They are disabled by default. On the home page, enable **Let Kai offer
+follow-ups**, enter a topic and time, or type “Remind me tomorrow to check the
+camera.” That exact phrasing schedules 09:00 in the browser's local time zone.
+The scheduler marks the request ready at its due time; a signed-in, visible
+page claims it once and shows its stored reason and opener. **Talk now** starts
+a normal conversation, while **Snooze**, **Dismiss**, and **Don't bring this up
+again** persist distinct outcomes. The `GET /followups` endpoint lists saved
+requests and settings; `DELETE /followups/{id}` clears one. The narrow cookie
+controls on this page do not grant action approval or arbitrary memory writes.
+
+`PUT /followups/settings` accepts `enabled`, `quiet_start`, `quiet_end`
+(`HH:MM` in the server's local time zone), `min_hours`, and `activity`.
+The default quiet interval is 22:00–08:00 and the minimum interval between
+offers is 12 hours. Set activity to `gaming`, `editing`, or `call` to suppress
+offers. Device activity other than `idle`, and any conversation activity in the
+last five minutes, also suppress claims. Only explicit user requests can create
+follow-ups; inferred personal topics do not become proactive prompts.
+The exact browser reminder phrase links its follow-up to the conversation;
+correcting or forgetting a memory sourced from that conversation disables the
+follow-up before it can be offered again.
+
 Module 17. What Kai does later, and again.
 
 Specification: [`specs/17-tasks.md`](../specs/17-tasks.md).

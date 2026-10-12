@@ -111,7 +111,21 @@ KAI_NODE_NAME=venus
 KAI_NODES=gaming-pc=ollama@http://192.168.0.136:11434
 ```
 
-That is the live setting as of 2026-09-14. It names the **LAN** address, because
+A node can be scoped to one job. For the current split, deploy the gaming PC as
+vision-only so an installed general model there is never a chat candidate:
+
+```bash
+KAI_NODES=gaming-pc[vision-only]=ollama@http://100.114.70.81:11434
+```
+
+The router still uses that node for `TaskKind.VISION`; it excludes it from chat,
+planning, and other task kinds. Keep `KAI_VISION_BASE_URL` on the same endpoint.
+The generation health probe uses only an already-loaded vision model on a
+scoped node; it does not reload vision after the workload gate unloads it, or
+load a chat model. Live camera startup requires this explicit role too.
+
+The earlier unscoped LAN example was the live setting on 2026-09-14.
+It named the **LAN** address, because
 `tailscaled` is stopped on that machine, and the **`ollama`** runtime, because
 `brain.adapters.PROVIDERS` is `("ollama", "echo")` — see the gap below.
 

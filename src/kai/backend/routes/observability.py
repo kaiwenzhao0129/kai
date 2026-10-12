@@ -234,6 +234,7 @@ def dashboard(
         stop_reason=stop.reason,
         checks_failing=health["failing"],
         checks_last_run=health["last_run"],
+        checks_stale_after_minutes=(config.self_check.every_minutes * 3 or 180),
         failures=[
             CheckFailure(name=f["name"], observed=f["observed"], since=f["since"])
             for f in health["failures"]

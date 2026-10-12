@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from kai.config import Config, MemoryConfig
@@ -88,6 +88,96 @@ class Tasks:
 
     def close(self) -> None:
         self._store.close()
+
+    def followup_settings(self) -> dict:
+        return self._store.followup_settings()
+
+    def configure_followups(self, *, enabled: bool, quiet_start: str,
+                            quiet_end: str, min_hours: float,
+                            activity: str) -> dict:
+        return self._store.followup_configure(
+            enabled=enabled, quiet_start=quiet_start, quiet_end=quiet_end,
+            min_hours=min_hours, activity=activity,
+        )
+
+    def create_followup(self, topic: str, reason: str, opener: str,
+                        due_at: datetime, source: str = "user") -> dict:
+        if due_at.tzinfo is None:
+            raise ValueError("follow-up due time needs a timezone")
+        if not all((topic.strip(), reason.strip(), opener.strip())):
+            raise ValueError("follow-up topic, reason, and opener are required")
+        if source != "user" and not source.startswith("conversation:"):
+            raise ValueError("follow-ups must be explicitly user requested")
+        row = self._store.followup_create(topic.strip(), reason.strip(),
+            opener.strip(), source, due_at)
+        if self.by_name(f"followup-{row['id']}") is None:
+            self.create(name=f"followup-{row['id']}", action="offer_followup",
+                schedule=Schedule(Trigger.ONCE, at=due_at),
+                arguments={"followup_id": row["id"]}, retry=Retry(attempts=1))
+        return row
+
+    def followups(self) -> list[dict]:
+        return self._store.followup_list()
+
+    def followup(self, followup_id: int) -> dict:
+        return self._store.followup_get(followup_id)
+
+    def ready_followup(self, followup_id: int) -> dict:
+        return self._store.followup_due(followup_id)
+
+    def transition_followup(self, followup_id: int, before: str, after: str,
+                            *, conversation_id: int | None = None) -> bool:
+        return self._store.followup_transition(
+            followup_id, before, after, conversation_id=conversation_id
+        )
+
+    def current_followup(self) -> dict | None:
+        return next(
+            (row for row in self.followups() if row["state"] == "offered"), None
+        )
+
+    def claim_followup(self, *, now: datetime | None = None,
+                       last_activity: datetime | None = None,
+                       device_activity: str = "idle") -> dict | None:
+        now = now or datetime.now(UTC)
+        settings = self.followup_settings()
+        candidate = self._store.followup_next_ready()
+        # A user-chosen snooze is the same offer delayed, not a new intrusion.
+        previous = (None if candidate and candidate["offered_at"] else
+                    self._store.followup_last_offer())
+        if not followup_eligible(settings, now=now, last_activity=last_activity,
+                                 device_activity=device_activity,
+                                 last_offer=previous):
+            return None
+        if self.current_followup() is not None:
+            return None
+        return self._store.followup_claim(now)
+
+    def choose_followup(self, followup_id: int, choice: str,
+                        *, snooze_until: datetime | None = None,
+                        conversation_id: int | None = None) -> dict:
+        target = {"talk": "accepted", "snooze": "scheduled",
+                  "dismiss": "dismissed", "disable": "disabled"}[choice]
+        if choice == "snooze" and (snooze_until is None or
+            snooze_until <= datetime.now(UTC)):
+            raise ValueError("snooze needs a future time")
+        changed = self._store.followup_transition(
+            followup_id, "offered", target, due_at=snooze_until,
+            conversation_id=conversation_id,
+        )
+        if changed and choice == "snooze":
+            assert snooze_until is not None
+            task = self.by_name(f"followup-{followup_id}")
+            if task is not None:
+                self.defer(task.id, (snooze_until - datetime.now(UTC)).total_seconds())
+                self.enable(task.id)
+        return self.followup(followup_id)
+
+    def clear_followup(self, followup_id: int) -> bool:
+        task = self.by_name(f"followup-{followup_id}")
+        if task is not None:
+            self.delete(task.id)
+        return self._store.followup_delete(followup_id)
 
     # -- reading ----------------------------------------------------------
 
@@ -225,3 +315,25 @@ class Tasks:
             task_id, next_due=now + timedelta(seconds=seconds)
         )
         return self.get(task_id)
+
+
+def followup_eligible(settings: dict, *, now: datetime,
+                      last_activity: datetime | None,
+                      device_activity: str, last_offer: datetime | None) -> bool:
+    """Conservative, explainable prompt gate; no model inference."""
+    if not settings["enabled"] or settings["activity"] != "available":
+        return False
+    if device_activity != "idle":
+        return False
+    local = now.astimezone().time()
+    start = time.fromisoformat(settings["quiet_start"])
+    end = time.fromisoformat(settings["quiet_end"])
+    quiet = (start <= local < end) if start < end else (local >= start or local < end)
+    if quiet:
+        return False
+    if (last_activity is not None
+            and now - last_activity.astimezone(UTC) < timedelta(minutes=5)):
+        return False
+    return not (last_offer is not None and
+                now - last_offer.astimezone(UTC) <
+                timedelta(hours=settings["min_hours"]))

@@ -630,6 +630,68 @@ class Store:
         rows = self._query("SELECT * FROM memories WHERE id = ?", (memory_id,))
         return _record(rows[0]) if rows else None
 
+    def all_memories(self) -> list[Record]:
+        """Exportable long-term records, with their original timestamps."""
+        return [_record(row) for row in self._query(
+            "SELECT * FROM memories ORDER BY created_at, id"
+        )]
+
+    def source_forgotten(self, source: str) -> bool:
+        return bool(self._query(
+            "SELECT 1 FROM forgotten_sources WHERE source=?", (source,)
+        ))
+
+    def forgotten_turn_dates(self) -> set:
+        """Local dates whose generated diary could quote forgotten turns."""
+        rows = self._query(
+            "SELECT t.created_at FROM turns t JOIN forgotten_sources x "
+            "ON x.source = 'conversation:' || t.conversation_id"
+        )
+        return {_parse(row["created_at"]).astimezone().date() for row in rows}
+
+    def correct_memory(self, memory_id: int, content: str) -> bool:
+        """A user correction replaces an inference and severs its old source."""
+        with self._write() as connection:
+            row = connection.execute(
+                "SELECT source FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            source = row["source"]
+            if source and source.startswith("conversation:"):
+                self._suppress_source(connection, source, except_id=memory_id)
+            now = _now()
+            connection.execute(
+                "UPDATE memories SET content = ?, source = ?, updated_at = ?, "
+                "confirmed_at = ? WHERE id = ?",
+                (content, f"user:correction:{now}", now, now, memory_id),
+            )
+            connection.execute(
+                "DELETE FROM memory_evidence WHERE memory_id = ?", (memory_id,)
+            )
+            connection.execute(
+                "INSERT INTO memory_evidence VALUES (?, ?, ?)",
+                (memory_id, f"user:correction:{now}", now),
+            )
+            connection.execute(
+                "UPDATE memories SET evidence = 1 WHERE id = ?", (memory_id,)
+            )
+            return True
+
+    def _suppress_source(
+        self, connection: sqlite3.Connection, source: str, *, except_id: int = -1
+    ) -> None:
+        """Prevent a forgotten conversation's turns and derivations resurfacing."""
+        connection.execute(
+            "INSERT OR IGNORE INTO forgotten_sources VALUES (?, ?)",
+            (source, _now()),
+        )
+        connection.execute(
+            "DELETE FROM memories WHERE id != ? AND (source = ? OR id IN "
+            "(SELECT memory_id FROM memory_evidence WHERE source = ?))",
+            (except_id, source, source),
+        )
+
     def delete_memory(self, memory_id: int) -> bool:
         with self._write() as connection:
             # Where it came from, first: the evidence rows go with the memory.
@@ -652,11 +714,8 @@ class Store:
                 > 0
             )
             if deleted and sources:
-                now = datetime.now(UTC).isoformat()
-                connection.executemany(
-                    "INSERT OR IGNORE INTO forgotten_sources VALUES (?, ?)",
-                    [(source, now) for source in sources],
-                )
+                for source in sources:
+                    self._suppress_source(connection, source)
             return deleted
 
     def search_memories(
@@ -899,6 +958,8 @@ class Store:
                 SELECT t.* FROM turns_fts f
                 JOIN turns t ON t.id = f.rowid
                 WHERE turns_fts MATCH ?
+                  AND NOT EXISTS (SELECT 1 FROM forgotten_sources x
+                    WHERE x.source = 'conversation:' || t.conversation_id)
         """
         params: list = [query]
         if scope is not None:
@@ -934,12 +995,17 @@ class Store:
 
     def turn_vectors(self, model: str) -> list[tuple[int, tuple[float, ...]]]:
         return [(row["turn_id"], unpack_vector(row["vector"])) for row in self._query(
-            "SELECT turn_id, vector FROM turn_vectors WHERE model = ?", (model,)
+            "SELECT v.turn_id, v.vector FROM turn_vectors v "
+            "JOIN turns t ON t.id = v.turn_id WHERE v.model = ? "
+            "AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE "
+            "x.source = 'conversation:' || t.conversation_id)", (model,)
         )]
 
     def unvectorised_turns(self, model: str, limit: int, before: datetime | None = None) -> list[Turn]:
         sql = """SELECT t.* FROM turns t LEFT JOIN turn_vectors v
-                 ON v.turn_id=t.id AND v.model=? WHERE v.turn_id IS NULL"""
+                 ON v.turn_id=t.id AND v.model=? WHERE v.turn_id IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE
+                   x.source = 'conversation:' || t.conversation_id)"""
         params: list = [model]
         if before is not None:
             sql += " AND t.created_at < ?"
@@ -955,7 +1021,11 @@ class Store:
         if not ids:
             return {}
         placeholders = ",".join("?" for _ in ids)
-        rows = self._query(f"SELECT * FROM turns WHERE id IN ({placeholders})", tuple(ids))
+        rows = self._query(
+            f"SELECT t.* FROM turns t WHERE t.id IN ({placeholders}) "
+            "AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE "
+            "x.source = 'conversation:' || t.conversation_id)", tuple(ids)
+        )
         return {row["id"]: Turn(id=row["id"], conversation_id=row["conversation_id"],
                 role=row["role"], content=row["content"], created_at=_parse(row["created_at"]),
                 persona_id=_persona_of(row)) for row in rows}
@@ -981,8 +1051,10 @@ class Store:
                 persona_id=_persona_of(row),
             )
             for row in self._query(
-                "SELECT * FROM turns WHERE created_at >= ? AND created_at < ?"
-                " ORDER BY created_at, id",
+                "SELECT t.* FROM turns t WHERE t.created_at >= ? AND t.created_at < ?"
+                " AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE "
+                "x.source = 'conversation:' || t.conversation_id)"
+                " ORDER BY t.created_at, t.id",
                 (_bound(start), _bound(end)),
             )
         ]

@@ -15,6 +15,7 @@ from kai.backend.schemas import (
     AddTurnRequest,
     Candidate,
     ConversationResponse,
+    CorrectMemoryRequest,
     MemoryRecord,
     SearchMemoryRequest,
     StoreMemoryRequest,
@@ -125,6 +126,18 @@ def candidates(
     ]
 
 
+@router.get("/export", summary="Export retained long-term memory")
+def export_memory(memory: MemoryDep) -> dict:
+    return {"memories": [
+        {**_to_schema(record).model_dump(), "sources": sources,
+         "origin": "explicit correction" if (record.source or "").startswith(
+             "user:correction:") else
+                   "summary" if record.kind is Kind.SUMMARY else
+                   "explicit" if record.confirmed else "inferred"}
+        for record, sources in memory.export()
+    ]}
+
+
 @router.post(
     "/{memory_id}/confirm",
     response_model=MemoryRecord,
@@ -148,6 +161,17 @@ def forget(memory_id: int, memory: MemoryDep, knowledge: KnowledgeDep) -> None:
     the relations the knowledge graph read out of it."""
     memory.forget(memory_id)
     knowledge.forget_memory(memory_id)
+
+
+@router.put("/{memory_id}", response_model=MemoryRecord, summary="Correct a memory")
+def correct(
+    memory_id: int, request: CorrectMemoryRequest, memory: MemoryDep,
+    knowledge: KnowledgeDep,
+) -> MemoryRecord:
+    # Relations extracted from the old wording must not survive the correction.
+    corrected = memory.correct(memory_id, request.content)
+    knowledge.forget_memory(memory_id)
+    return _to_schema(corrected)
 
 
 # -- conversations ------------------------------------------------------------

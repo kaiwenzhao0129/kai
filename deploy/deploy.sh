@@ -55,7 +55,7 @@ if systemctl --user is-active --quiet kai-backend.service; then
     # turn loads the chat model at the backend's own context size and warms the
     # recall embedder up front. Best effort: a warm-up that fails or times out
     # must never fail the deploy, and it records nothing (no conversation_id).
-    if [ "${state}" = "active" ]; then
+    if [ "${state}" = "active" ] && [ "${KAI_SKIP_WARMUP:-0}" != "1" ]; then
         echo "==> warming the model"
         base="http://100.68.170.10:8765"
         # systemd says "active" the moment the process starts; the port opens a
@@ -98,6 +98,8 @@ if systemctl --user is-active --quiet kai-backend.service; then
         else
             echo "    no token in .env; skipping warm-up"
         fi
+    elif [ "${KAI_SKIP_WARMUP:-0}" = "1" ]; then
+        echo "    model and voice warm-up skipped by KAI_SKIP_WARMUP"
     fi
 else
     echo "    kai-backend is not running; left as-is (start it yourself if intended)"

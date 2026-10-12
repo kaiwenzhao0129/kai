@@ -65,6 +65,31 @@ CREATE TABLE IF NOT EXISTS task_attempts (
     trace       TEXT
 );
 CREATE INDEX IF NOT EXISTS task_attempts_task ON task_attempts (task_id, id DESC);
+
+-- Follow-ups share the task clock and this database. They are never inferred.
+CREATE TABLE IF NOT EXISTS followups (
+    id INTEGER PRIMARY KEY,
+    topic TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    opener TEXT NOT NULL,
+    source TEXT NOT NULL,
+    due_at TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'scheduled',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    offered_at TEXT,
+    conversation_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS followups_state_due ON followups(state, due_at);
+CREATE TABLE IF NOT EXISTS followup_settings (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    quiet_start TEXT NOT NULL DEFAULT '22:00',
+    quiet_end TEXT NOT NULL DEFAULT '08:00',
+    min_hours REAL NOT NULL DEFAULT 12,
+    activity TEXT NOT NULL DEFAULT 'available'
+);
+INSERT OR IGNORE INTO followup_settings(id) VALUES (1);
 """
 
 
@@ -139,6 +164,100 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._connection.close()
+
+    # Follow-ups reuse this store and the existing task scheduler.
+    def followup_create(self, topic: str, reason: str, opener: str,
+                        source: str, due_at: datetime) -> dict:
+        with self._write() as connection:
+            existing = connection.execute(
+                "SELECT * FROM followups WHERE topic=? AND due_at=? AND "
+                "state IN ('scheduled','ready','offered') ORDER BY id LIMIT 1",
+                (topic, _iso(due_at)),
+            ).fetchone()
+            if existing:
+                return dict(existing)
+            cursor = connection.execute(
+                "INSERT INTO followups("
+                "topic,reason,opener,source,due_at,created_at,updated_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (topic, reason, opener, source, _iso(due_at), _now(), _now()),
+            )
+            return self.followup_get(_inserted(cursor))
+
+    def followup_get(self, followup_id: int) -> dict:
+        rows = self._query("SELECT * FROM followups WHERE id = ?", (followup_id,))
+        if not rows:
+            raise KeyError(followup_id)
+        return dict(rows[0])
+
+    def followup_list(self) -> list[dict]:
+        return [dict(row) for row in self._query(
+            "SELECT * FROM followups ORDER BY created_at DESC, id DESC"
+        )]
+
+    def followup_settings(self) -> dict:
+        return dict(self._query("SELECT * FROM followup_settings WHERE id = 1")[0])
+
+    def followup_configure(self, *, enabled: bool, quiet_start: str,
+                           quiet_end: str, min_hours: float, activity: str) -> dict:
+        with self._write() as connection:
+            connection.execute(
+                "UPDATE followup_settings SET enabled=?, quiet_start=?, quiet_end=?, "
+                "min_hours=?, activity=? WHERE id=1",
+                (int(enabled), quiet_start, quiet_end, min_hours, activity),
+            )
+        return self.followup_settings()
+
+    def followup_due(self, followup_id: int) -> dict:
+        with self._write() as connection:
+            connection.execute(
+                "UPDATE followups SET state='ready', updated_at=? "
+                "WHERE id=? AND state='scheduled'",
+                (_now(), followup_id),
+            )
+        return self.followup_get(followup_id)
+
+    def followup_claim(self, now: datetime) -> dict | None:
+        """Claim one eligible prompt atomically; refresh never creates another."""
+        with self._write() as connection:
+            cursor = connection.execute(
+                "UPDATE followups SET state='offered', offered_at=?, updated_at=? "
+                "WHERE id=(SELECT id FROM followups WHERE state='ready' AND due_at<=? "
+                "ORDER BY due_at,id LIMIT 1) AND NOT EXISTS "
+                "(SELECT 1 FROM followups WHERE state='offered') RETURNING *",
+                (_iso(now), _iso(now), _iso(now)),
+            )
+            row = cursor.fetchone()
+            return dict(row) if row else None
+
+    def followup_last_offer(self) -> datetime | None:
+        row = self._query("SELECT MAX(offered_at) AS at FROM followups")[0]
+        return datetime.fromisoformat(row["at"]) if row["at"] else None
+
+    def followup_next_ready(self) -> dict | None:
+        rows = self._query(
+            "SELECT * FROM followups WHERE state='ready' "
+            "ORDER BY due_at,id LIMIT 1"
+        )
+        return dict(rows[0]) if rows else None
+
+    def followup_transition(self, followup_id: int, before: str,
+                            after: str, *, due_at: datetime | None = None,
+                            conversation_id: int | None = None) -> bool:
+        with self._write() as connection:
+            cursor = connection.execute(
+                "UPDATE followups SET state=?, due_at=COALESCE(?,due_at), "
+                "conversation_id=COALESCE(?,conversation_id), updated_at=? "
+                "WHERE id=? AND state=?",
+                (after, _iso(due_at), conversation_id, _now(), followup_id, before),
+            )
+            return cursor.rowcount > 0
+
+    def followup_delete(self, followup_id: int) -> bool:
+        with self._write() as connection:
+            return connection.execute(
+                "DELETE FROM followups WHERE id=?", (followup_id,)
+            ).rowcount > 0
 
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:

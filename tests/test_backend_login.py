@@ -63,6 +63,16 @@ def sign_in(client, token: str = TOKEN):
     return client.post("/login", data={"token": token})
 
 
+def test_followup_cookie_controls_do_not_open_memory_mutation(secured) -> None:
+    sign_in(secured)
+    assert secured.get("/followups").status_code == 200
+    assert secured.put("/followups/settings", json={"enabled": True}).status_code == 200
+    assert secured.post("/followups/claim").status_code == 200
+    assert secured.get("/memory/export").status_code == 401
+    assert secured.put("/memory/1", json={"content": "some correction"}).status_code == 401
+    assert secured.post("/runs/1/approve", json={}).status_code == 401
+
+
 def holding(client, value: str):
     """A client already carrying a cookie, without having signed in for it."""
     client.cookies.set(COOKIE_NAME, value)
@@ -84,14 +94,22 @@ def test_the_login_form_is_reachable_without_credentials(secured) -> None:
     assert response.status_code == 200
     assert 'type="password"' in response.text
     assert 'action="/login"' in response.text
+    assert '<body class="screen">' in response.text
+    assert 'class="page screen-page"' in response.text
 
 
-def test_the_right_token_sets_a_cookie_and_opens_the_diary(secured, an_entry) -> None:
+def test_the_right_token_sets_a_cookie_and_opens_the_kai_home(
+    secured, an_entry
+) -> None:
     response = sign_in(secured)
     assert response.status_code == 303
-    assert response.headers["location"] == "/diary"
+    assert response.headers["location"] == "/"
 
     assert response.cookies[COOKIE_NAME] == cookie_value(TOKEN)
+
+    home = secured.get("/", headers=BROWSER)
+    assert home.status_code == 200
+    assert "Character only" in home.text
 
     page = secured.get("/diary", headers=BROWSER)
     assert page.status_code == 200
@@ -200,6 +218,10 @@ def test_the_cookie_can_talk_and_be_remembered(secured) -> None:
 
     made = client.post("/memory/conversations", json={})
     assert made.status_code in (200, 201)
+    assert (
+        client.get(f"/memory/conversations/{made.json()['id']}/turns").status_code
+        == 200
+    )
 
     said = client.post(
         "/chat/stream",
@@ -216,6 +238,18 @@ def test_talking_is_not_acting(secured) -> None:
     assert client.post("/runs/1/approve", json={}).status_code == 401
     assert client.post("/memory/store", json={"content": "x"}).status_code == 401
     assert client.post("/device", json={"emotion": "happy"}).status_code == 401
+
+
+def test_console_reads_and_touch_controls_do_not_unlock_mutations(secured):
+    client = holding(secured, cookie_value(TOKEN))
+    for path in ("/console", "/memory/observed", "/memory/candidates"):
+        assert client.get(path).status_code == 200
+    for motion in ("feed", "hug", "drink"):
+        assert client.put("/device/motion", json={"motion": motion}).status_code == 200
+    for path in ("/runs/1/approve", "/memory/1/confirm", "/personality/traits/promote"):
+        assert client.post(path, json={}).status_code == 401
+    assert client.delete("/memory/1").status_code == 401
+    assert client.post("/memory/conversations/1/turns", json={}).status_code == 401
 
 
 def test_the_cookie_cannot_delete_a_day(secured, an_entry) -> None:
@@ -270,7 +304,7 @@ def test_without_a_token_the_login_form_just_steps_aside(client) -> None:
     anything would be theatre."""
     response = client.get("/login", headers=BROWSER, follow_redirects=False)
     assert response.status_code == 303
-    assert response.headers["location"] == "/diary"
+    assert response.headers["location"] == "/"
 
 
 def test_without_a_token_the_diary_is_simply_open(client) -> None:

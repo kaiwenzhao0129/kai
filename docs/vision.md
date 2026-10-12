@@ -183,9 +183,10 @@ default. Install the PC monitor with
 `deploy/windows/install-kai-camera-workload.ps1` from an elevated PowerShell
 window (it adds one inbound rule limited to Venus's tailnet IP), then set
 `KAI_CAMERA_WORKLOAD_URL`, `KAI_CAMERA_LIVE_ENABLED=true`, and
-`KAI_CAMERA_INTERVAL_S` on Venus to enable it. `KAI_NODES` must name the same
-reachable Gaming PC Ollama URL as `KAI_VISION_BASE_URL`; startup refuses live
-mode if they differ. The detector starts at Windows user logon; while logged
+`KAI_CAMERA_INTERVAL_S` on Venus to enable it. `KAI_NODES` must explicitly use
+`gaming-pc[vision-only]=ollama@URL`, with the same reachable URL as
+`KAI_VISION_BASE_URL`; startup and the validator reject unscoped, non-Ollama,
+or mismatched nodes. The detector starts at Windows user logon; while logged
 out or locked it reports unavailable/busy, so camera analysis stays paused.
 On Venus, run `python3 deploy/validate-camera-workload.py` to check these
 environment settings, the workload endpoint, Gaming PC Ollama model presence,

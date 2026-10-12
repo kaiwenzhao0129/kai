@@ -49,6 +49,32 @@ body {
   overflow-wrap: break-word;
 }
 .page { max-width: 34rem; margin: 0 auto; }
+.screen {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.page.screen-page {
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0;
+  padding: clamp(2rem, 7vw, 7rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.screen-page .home { display: none; }
+.screen-page h1 { font-size: clamp(1.25rem, 3vw, 3rem); }
+.screen-page .count { margin-bottom: 2rem; font-size: clamp(1rem, 1.5vw, 1.25rem); }
+.screen-page form.login { width: min(34rem, 100%); margin: 0; text-align: left; }
+.screen-page button { width: 100%; }
 h1 {
   font-size: 1rem;
   font-weight: 600;
@@ -104,6 +130,7 @@ input:focus-visible, button:focus-visible {
   outline-offset: 2px;
 }
 button {
+  min-height: 48px; min-width: 48px; touch-action: manipulation;
   margin-top: 1rem;
   padding: 0.7rem 1.4rem;
   font: inherit;
@@ -160,7 +187,9 @@ def _article(entry: Entry) -> str:
 </article>"""
 
 
-def _document(title: str, body: str) -> str:
+def _document(title: str, body: str, *, fullscreen: bool = False) -> str:
+    body_class = ' class="screen"' if fullscreen else ""
+    page_class = "page screen-page" if fullscreen else "page"
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -169,8 +198,8 @@ def _document(title: str, body: str) -> str:
 <title>{_esc(title)}</title>
 <style>{STYLE}</style>
 </head>
-<body>
-<div class="page">
+<body{body_class}>
+<div class="{page_class}">
 <p class="home"><a href="/">&larr; Kai</a></p>
 {body}
 </div>
@@ -194,16 +223,17 @@ def login(name: str = "Kai", *, failed: bool = False) -> str:
         '<p class="error" role="alert">That token was not right.</p>' if failed else ""
     )
     return _document(
-        f"Sign in to {name}'s diary",
-        f"""<h1>{_esc(name)}'s diary</h1>
-<p class="count">This page is private.</p>
+        f"Sign in to {name}",
+        f"""<h1>{_esc(name)}</h1>
+<p class="count">Sign in to chat, diary, and system status.</p>
 <form class="login" method="post" action="/login">
 <label for="token">Access token</label>
 <input type="password" id="token" name="token" autocomplete="current-password"
        autofocus required>
-<button type="submit">Open the diary</button>
+<button type="submit">Open Kai</button>
 {error}
-</form>""",
+ </form>""",
+        fullscreen=True,
     )
 
 

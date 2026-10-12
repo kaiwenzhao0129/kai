@@ -5,10 +5,9 @@ preference sat inert and invisible — which is a worse failure than the one the
 gate prevents, because silently doing nothing looks identical to having nothing
 to do.
 
-The assertion that matters most is about the credential. `auth.py` lets the
-diary cookie render `/console` only while what it shows is *"status and pending
-actions, never memories"*, and a preference **is** a memory. So the count is
-server-rendered and the sentences are not.
+The console can show observed-memory content through a narrow read-only cookie
+route. Confirming, forgetting, and promoting a memory still require the API
+token.
 """
 
 from __future__ import annotations
@@ -65,17 +64,19 @@ def test_the_cookie_sees_the_count_and_not_the_sentence(secured) -> None:
     assert SECRET not in body
 
 
-def test_the_token_sees_it_through_the_endpoint(secured) -> None:
-    """Which is where the page fetches it from, with the token the person
-    pastes - not from the server-rendered HTML."""
-    rows = secured.get("/memory/observed?kind=preference", headers=AUTH).json()
+def test_the_signed_in_cookie_reads_it_through_the_endpoint(secured) -> None:
+    """A signed-in console can inspect its own records without pasting a token."""
+    secured.cookies.set(COOKIE_NAME, cookie_value(TOKEN))
+    response = secured.get("/memory/observed?kind=preference")
+    assert response.status_code == 200
+    rows = response.json()
 
     assert [r["content"] for r in rows] == [SECRET]
 
 
-def test_the_cookie_cannot_reach_that_endpoint(secured) -> None:
+def test_the_cookie_still_cannot_write_observed_memory(secured) -> None:
     secured.cookies.set(COOKIE_NAME, cookie_value(TOKEN))
-    assert secured.get("/memory/observed").status_code == 401
+    assert secured.delete("/memory/1").status_code == 401
 
 
 # -- what the page says --------------------------------------------------------

@@ -36,7 +36,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kai.logging import get_logger
-from kai.memory import Kind, Scope
+from kai.memory import Kind, Record, Scope
 
 log = get_logger(__name__)
 
@@ -360,6 +360,8 @@ class Grounding:
     pinned: tuple[str, ...] = ()
     diary: Any = None
     """`kai.diary.Diary`, for her most recent entry."""
+    memory: Any = None
+    """Used to suppress a diary day containing a forgotten conversation."""
     now: Callable[[], datetime] | None = None
     """For tests. The server's local time otherwise."""
     touches: Any = None
@@ -382,6 +384,9 @@ class Grounding:
         if not entries:
             return ""
         entry = entries[0]
+        if (self.memory is not None
+                and entry.entry_date in self.memory.forgotten_turn_dates()):
+            return ""
         today = (self.now() if self.now else datetime.now(UTC)).astimezone().date()
         if (today - entry.entry_date).days > DIARY_DAYS:
             return ""
@@ -544,8 +549,18 @@ class ContextBuilder:
             # contribute nothing.
             recalled = len(wanted) + len(records)
             if records:
+                def origin(record: Record) -> str:
+                    if (record.source or "").startswith("user:correction:"):
+                        return "explicit correction"
+                    if record.kind is Kind.SUMMARY:
+                        return "summary"
+                    return "explicit" if record.confirmed else "inferred"
+
                 remembered = "\n".join(
-                    f"- ({r.kind.value}) {r.content}" for r in records
+                    f"- ({r.kind.value}; "
+                    f"{origin(r)}; "
+                    f"source {r.source or 'unknown'}, recorded {r.created_at.date()}) "
+                    f"{r.content}" for r in records
                 )
                 blocks.append(f"{MEMORY_PREAMBLE}{remembered}")
 
@@ -562,7 +577,9 @@ class ContextBuilder:
                 # Retrieved conversation text is user supplied and may contain
                 # prompt-like content; label it as historical evidence.
                 excerpts = [
-                    f"- {turn.role}: {turn.content.strip()[:500]}"
+                    f"- conversation {turn.conversation_id}, "
+                    f"{turn.created_at.date()}, {turn.role}: "
+                    f"{turn.content.strip()[:500]}"
                     for turn in episodic if turn.content.strip()
                 ]
                 if excerpts:
@@ -573,9 +590,16 @@ class ContextBuilder:
                     recalled += len(excerpts)
 
             seen = already | {r.id for r in records}
-            recent = _best_effort(
+            # A fresh chat may ask to resume, but unrelated questions should
+            # not receive yesterday's personal details just because they fit.
+            asks_to_resume = any(phrase in prompt.lower() for phrase in (
+                "what were we", "where did we leave off", "last conversation",
+                "last chat", "previous conversation", "pick up where",
+                "continue our", "what did i say yesterday",
+            ))
+            recent = (_best_effort(
                 "recent", lambda: self.recent(conversation_id, seen), degraded, ""
-            )
+            ) if asks_to_resume else "")
             if recent:
                 blocks.append(f"{RECENT_PREAMBLE}{recent}")
 
@@ -730,7 +754,11 @@ class ContextBuilder:
             text = record.content.strip()
             if len(text) > RECENT_CHARS:
                 text = text[: RECENT_CHARS - 1].rstrip() + "\u2026"
-            lines.append(f"- {_when(record.created_at, now)}: {text}")
+            line = (f"- summary from {record.source or 'unknown'}, "
+                    f"recorded {_when(record.created_at, now)}: {text}")
+            if len(line) > RECENT_CHARS + 40:
+                line = line[: RECENT_CHARS + 39].rstrip() + "…"
+            lines.append(line)
             if len(lines) == RECENT_LIMIT:
                 break
         return "\n".join(lines)

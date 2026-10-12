@@ -143,6 +143,12 @@ def _admissible(node: Node, model: Model, task: Task, rule: Rule) -> bool:
     if task.model is not None and not _matches(model.name, task.model):
         return False
 
+    # Some machines have a deliberately narrow job. In particular, the
+    # Gaming PC is currently the vision satellite: even a general completion
+    # model installed there must not pull chat away from Venus's 3080.
+    if node.role == "vision-only" and task.kind is not TaskKind.VISION:
+        return False
+
     # A model that reported nothing is taken at its word rather than assumed
     # capable: routing embedding work to a model that never claimed to embed
     # produces a confident failure further down.

@@ -34,7 +34,7 @@ def form(
     that accepts anything would be theatre.
     """
     if not config.backend.requires_auth:
-        return RedirectResponse("/diary", status_code=303)
+        return RedirectResponse("/", status_code=303)
     return HTMLResponse(login_page(personality.profile.name, failed=failed))
 
 
@@ -52,7 +52,7 @@ def submit(
     """
     expected = config.backend.auth_token
     if expected is None:
-        return RedirectResponse("/diary", status_code=303)
+        return RedirectResponse("/", status_code=303)
 
     if not secrets.compare_digest(token, expected):
         log.warning(
@@ -63,7 +63,7 @@ def submit(
         # attempt and the wrong token does not sit in the browser's form state.
         return RedirectResponse("/login?failed=1", status_code=303)
 
-    response = RedirectResponse("/diary", status_code=303)
+    response = RedirectResponse("/", status_code=303)
     response.set_cookie(
         COOKIE_NAME,
         cookie_value(expected),

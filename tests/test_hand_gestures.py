@@ -125,6 +125,15 @@ def test_the_body_line_reaches_her_context(client) -> None:
     assert "holding something" in grounding.device.body_context()
 
 
+@pytest.mark.parametrize("motion", ["feed", "hug"])
+def test_consuming_or_putting_down_for_a_hug_leaves_empty_hands(motion):
+    device = Device()
+    device.update(motion="drink")
+    assert "holding" in device.body_context()
+    device.update(motion=motion)
+    assert "holding" not in device.body_context()
+
+
 def test_a_long_action_still_moves_her() -> None:
     text = (
         "*Picks up a cup of brown sugar black tea latte and takes a slow, "

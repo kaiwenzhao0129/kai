@@ -99,6 +99,7 @@ def test_the_transcript_comes_back(voice, heard):
     assert body["heard"]["text"] == "prepare for the UCSD move"
     assert body["heard"]["language"] == "en"
     assert body["heard"]["duration_s"] == 1.5
+    assert body["heard"]["latency_s"] == 0.1
 
 
 def test_no_audio_comes_back(voice):

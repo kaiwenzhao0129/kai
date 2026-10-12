@@ -89,7 +89,9 @@ def request_json_with_fallback(
     for index, candidate in enumerate(urls):
         try:
             value, attempts_used = retry(
-                lambda: get_json(candidate), attempts=attempts, delay=delay
+                lambda candidate=candidate: get_json(candidate),
+                attempts=attempts,
+                delay=delay,
             )
             return value, attempts_used, candidate
         except (OSError, ValueError, urllib.error.URLError) as exc:
@@ -97,6 +99,36 @@ def request_json_with_fallback(
             if index + 1 < len(urls):
                 print("[WARN] direct endpoint unavailable; trying Tailscale fallback")
     raise last_error  # type: ignore[misc]
+
+
+def vision_node_aligned(raw: str, vision_url: str) -> bool:
+    """Require one explicitly vision-only Ollama satellite, without probing it."""
+    gaming = []
+    seen = set()
+    for entry in raw.split(","):
+        if not entry.strip():
+            continue
+        match = re.fullmatch(
+            r"\s*([^=\[\],]+?)\s*(?:\[([^\[\]]+)\])?\s*=\s*([^@]+)@(.+)", entry
+        )
+        if not match:
+            return False
+        name = match.group(1).strip()
+        role = (match.group(2) or "").strip().lower()
+        if not name or name in seen or role not in ("", "vision-only"):
+            return False
+        seen.add(name)
+        if name == "gaming-pc":
+            gaming.append(
+                (
+                    role,
+                    match.group(3).strip(),
+                    match.group(4).strip().rstrip("/"),
+                )
+            )
+    return bool(vision_url) and gaming == [
+        ("vision-only", "ollama", vision_url.rstrip("/"))
+    ]
 
 
 def main() -> int:
@@ -122,7 +154,8 @@ def main() -> int:
     except ValueError:
         interval, valid_interval = 0, False
     failures += not check(
-        "observation interval", valid_interval,
+        "observation interval",
+        valid_interval,
         f"{interval}s (minimum 30s)",
     )
 
@@ -133,28 +166,25 @@ def main() -> int:
     tailnet_host = (
         env.get("KAI_GAMING_PC_TAILSCALE_HOST", "").strip() or "100.114.70.81"
     )
-    nodes = {}
-    for entry in env.get("KAI_NODES", "").split(","):
-        entry = entry.strip()
-        match = re.fullmatch(r"([^=,]+)=[^@,]+@(.+)", entry)
-        if match:
-            nodes[match.group(1).strip()] = match.group(2).strip().rstrip("/")
-    node_match = bool(vision_url and nodes.get("gaming-pc") == vision_url)
+    node_match = vision_node_aligned(env.get("KAI_NODES", ""), vision_url)
     failures += not check(
-        "Gaming PC node alignment", node_match,
+        "Gaming PC node alignment",
+        node_match,
         (
-            "KAI_NODES gaming-pc URL matches KAI_VISION_BASE_URL"
+            "gaming-pc[vision-only] matches KAI_VISION_BASE_URL"
             if node_match
-            else "gaming-pc node and vision base URL must be configured identically"
+            else "set gaming-pc[vision-only] to the same URL as KAI_VISION_BASE_URL"
         ),
     )
     configured = bool(workload_url and vision_url and model)
     failures += not check(
-        "camera gate configuration", configured,
+        "camera gate configuration",
+        configured,
         (
             "workload URL, remote vision URL, and vision model are present"
             if configured
-            else "set KAI_CAMERA_WORKLOAD_URL, KAI_VISION_BASE_URL, and KAI_VISION_MODEL"
+            else "set KAI_CAMERA_WORKLOAD_URL, KAI_VISION_BASE_URL, "
+            "and KAI_VISION_MODEL"
         ),
     )
 
@@ -170,7 +200,9 @@ def main() -> int:
             if used_url != workload_url:
                 print("[INFO] PC workload gate reached over Tailscale fallback")
             if attempts_used:
-                print(f"[INFO] PC workload gate recovered after {attempts_used} retry(s)")
+                print(
+                    f"[INFO] PC workload gate recovered after {attempts_used} retry(s)"
+                )
             idle = status.get("busy") is False
             check(
                 "PC workload gate",
@@ -181,9 +213,16 @@ def main() -> int:
                 warning=not idle,
             )
         except (OSError, ValueError, urllib.error.URLError) as exc:
-            check("PC workload gate", False, f"status endpoint unavailable: {exc}", warning=True)
+            check(
+                "PC workload gate",
+                False,
+                f"status endpoint unavailable: {exc}",
+                warning=True,
+            )
     else:
-        check("PC workload gate", False, "no workload status URL configured", warning=True)
+        check(
+            "PC workload gate", False, "no workload status URL configured", warning=True
+        )
 
     if vision_url:
         try:
@@ -197,7 +236,9 @@ def main() -> int:
             if used_url != f"{vision_url}/api/tags":
                 print("[INFO] Gaming PC Ollama reached over Tailscale fallback")
             if attempts_used:
-                print(f"[INFO] Gaming PC Ollama recovered after {attempts_used} retry(s)")
+                print(
+                    f"[INFO] Gaming PC Ollama recovered after {attempts_used} retry(s)"
+                )
             names = {
                 str(item.get("name", ""))
                 for item in tags.get("models", [])
@@ -229,6 +270,7 @@ def main() -> int:
         dev = dev_match.group(1) if dev_match else ""
         connected = False
         if dev:
+
             def direct_connection() -> bool:
                 with socket.create_connection((host, 11434), timeout=2):
                     return True
@@ -241,7 +283,10 @@ def main() -> int:
                 )
                 connected = True
                 if attempts_used:
-                    print(f"[INFO] direct Ethernet probe recovered after {attempts_used} retry(s)")
+                    print(
+                        "[INFO] direct Ethernet probe recovered after "
+                        f"{attempts_used} retry(s)"
+                    )
             except (OSError, ValueError, urllib.error.URLError):
                 connected = False
         speed_path = Path("/sys/class/net") / dev / "speed"
@@ -255,11 +300,17 @@ def main() -> int:
             "direct 2.5 GbE path",
             connected and fast,
             f"{host} via {dev or 'unknown interface'}, link {speed} Mbps, "
-            f"TCP/11434 {'open' if connected else 'closed'}; expected >= {minimum} Mbps",
+            f"TCP/11434 {'open' if connected else 'closed'}; "
+            f"expected >= {minimum} Mbps",
             warning=True,
         )
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        check("direct 2.5 GbE path", False, f"route/link check unavailable: {exc}", warning=True)
+        check(
+            "direct 2.5 GbE path",
+            False,
+            f"route/link check unavailable: {exc}",
+            warning=True,
+        )
 
     print("\nCamera gate readiness: " + ("READY" if failures == 0 else "NOT READY"))
     return 1 if failures else 0
