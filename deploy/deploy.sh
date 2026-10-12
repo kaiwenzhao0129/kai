@@ -22,7 +22,33 @@ echo "==> installing"
 .venv/bin/python -m pip install -q -e ".[dev]"
 
 echo "==> tests"
-.venv/bin/python -m pytest -q
+case "${KAI_TEST_SCOPE:-full}" in
+    full)
+        .venv/bin/python -m pytest -q
+        ;;
+    phase13-16)
+        # Explicit rollout gate for the accumulated local Phase 13–16 work.
+        # The default above remains the complete repository suite.
+        .venv/bin/python -m pytest -q \
+            tests/test_backend_avatar.py tests/test_backend_console.py \
+            tests/test_backend_home.py tests/test_backend_login.py \
+            tests/test_backend_memory.py tests/test_backend_voice.py \
+            tests/test_camera_validator.py tests/test_config.py \
+            tests/test_console_health_states.py tests/test_console_noticed.py \
+            tests/test_context.py tests/test_gesture_poses.py \
+            tests/test_grounding.py tests/test_hand_gestures.py \
+            tests/test_health_knows_the_checks.py tests/test_home_health.py \
+            tests/test_home_history.py tests/test_home_splitter.py \
+            tests/test_home_voice_queue.py tests/test_memory.py \
+            tests/test_memory_continuity.py tests/test_mood_voice.py \
+            tests/test_observability.py tests/test_phase16.py \
+            tests/test_router.py tests/test_tasks.py tests/test_voice.py
+        ;;
+    *)
+        echo "unknown KAI_TEST_SCOPE: ${KAI_TEST_SCOPE}" >&2
+        exit 2
+        ;;
+esac
 
 # Restart the running backend so a code change actually takes effect. Without
 # this, `pip install -e` updates the files on disk but the long-running process

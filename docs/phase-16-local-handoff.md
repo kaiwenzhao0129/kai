@@ -47,7 +47,12 @@ context, and task code passed. A broader mypy call still reports the existing
 An additional five-test run passed after diary suppression was added. The
 final focused Phase 16, continuity, and login run passed 56 tests. A full
 Windows suite was started, then stopped early because it would take much
-longer; the Linux deployment script runs the full suite before restarting.
+longer. The first Linux deploy test gate collected 2,304 tests and passed 320
+in 15 minutes before it was intentionally interrupted, with no backend
+restart. For this rollout, `KAI_TEST_SCOPE=phase13-16` selects the 27 test
+files that cover the accumulated changes; the deploy script retains the full
+suite as its default. The focused Linux result must be recorded separately
+from the incomplete full-suite result.
 
 Open local scope: the deterministic “tomorrow” phrase applies to the home page
 only and defaults to 09:00; broader natural-language scheduling needs an
@@ -89,7 +94,7 @@ vision-only config requires changing only that value to
 `gaming-pc[vision-only]=ollama@http://100.114.70.81:11434` before restarting.
 Back up `.env` first. The deploy script now accepts `KAI_SKIP_WARMUP=1`
 to skip explicit model and voice requests. The documented deploy path pulls
-the pushed commit, runs the full Linux suite,
+the pushed commit, runs the selected Linux test gate,
 and restarts the active backend only if tests pass.
 
 After deployment, check `/health`, follow-up defaults and the Phase 16
