@@ -13,6 +13,7 @@ import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -155,6 +156,22 @@ def _assemble(
     context, recalled, degraded = builder.recall(
         request.prompt, request.conversation_id
     )
+    if request.device_id and request.device_id != "unknown":
+        context = _with_line(
+            context,
+            f"Current browser device label: {request.device_id}. This is a "
+            "user-selected label, not verified hardware or model placement. "
+            "Do not infer that a remote capability is online from it.",
+        )
+    if request.presence_hint != "unknown" or request.activity_hint != "unknown":
+        context = _with_line(
+            context,
+            "Current interaction hints only (client-reported, not permanent "
+            f"memory): presence {request.presence_hint} from "
+            f"{request.presence_source}; activity {request.activity_hint}. "
+            "These may be wrong or stale. Say when unsure; never infer "
+            "studying from a camera frame.",
+        )
     return _Assembled(
         history=history,
         context=context,
@@ -240,10 +257,12 @@ def _record(
         return []
     try:
         memory.add_turn(
-            request.conversation_id, "user", request.prompt, persona_id=persona_id
+            request.conversation_id, "user", request.prompt,
+            persona_id=persona_id, device_id=request.device_id,
         )
         memory.add_turn(
-            request.conversation_id, "assistant", answer, persona_id=persona_id
+            request.conversation_id, "assistant", answer,
+            persona_id=persona_id, device_id=request.device_id,
         )
     except Exception:  # noqa: BLE001 - see the docstring
         log.exception("could not record the exchange; returning the answer anyway")
@@ -497,6 +516,11 @@ async def chat_voice(
     audio: UploadFile = File(..., description="wav, mp3, ogg, webm, flac"),
     language: str | None = Form(default=None),
     conversation_id: int | None = Form(default=None),
+    device_id: str | None = Form(default=None, pattern=r"^[a-zA-Z0-9_-]{1,32}$"),
+    presence_hint: Literal["present", "absent", "unknown"] = Form(default="unknown"),
+    presence_source: Literal["manual", "camera", "unknown"] = Form(default="unknown"),
+    activity_hint: Literal["gaming", "editing", "studying", "call", "busy",
+                           "unknown"] = Form(default="unknown"),
     use_tools: bool = Form(default=False),
     recall: bool = Form(default=True),
 ) -> ChatResponse:
@@ -561,6 +585,10 @@ async def chat_voice(
             system=None,
             history=[],
             conversation_id=conversation_id,
+            device_id=device_id,
+            presence_hint=presence_hint,
+            presence_source=presence_source,
+            activity_hint=activity_hint,
             use_tools=use_tools,
             recall=recall,
         ),

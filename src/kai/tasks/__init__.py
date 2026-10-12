@@ -94,10 +94,10 @@ class Tasks:
 
     def configure_followups(self, *, enabled: bool, quiet_start: str,
                             quiet_end: str, min_hours: float,
-                            activity: str) -> dict:
+                            activity: str, initiative: str = "visual") -> dict:
         return self._store.followup_configure(
             enabled=enabled, quiet_start=quiet_start, quiet_end=quiet_end,
-            min_hours=min_hours, activity=activity,
+            min_hours=min_hours, activity=activity, initiative=initiative,
         )
 
     def create_followup(self, topic: str, reason: str, opener: str,
@@ -126,9 +126,11 @@ class Tasks:
         return self._store.followup_due(followup_id)
 
     def transition_followup(self, followup_id: int, before: str, after: str,
-                            *, conversation_id: int | None = None) -> bool:
+                            *, conversation_id: int | None = None,
+                            accepted_choice: str | None = None) -> bool:
         return self._store.followup_transition(
-            followup_id, before, after, conversation_id=conversation_id
+            followup_id, before, after, conversation_id=conversation_id,
+            accepted_choice=accepted_choice,
         )
 
     def current_followup(self) -> dict | None:
@@ -156,7 +158,7 @@ class Tasks:
     def choose_followup(self, followup_id: int, choice: str,
                         *, snooze_until: datetime | None = None,
                         conversation_id: int | None = None) -> dict:
-        target = {"talk": "accepted", "snooze": "scheduled",
+        target = {"talk": "accepted", "together": "accepted", "snooze": "scheduled",
                   "dismiss": "dismissed", "disable": "disabled"}[choice]
         if choice == "snooze" and (snooze_until is None or
             snooze_until <= datetime.now(UTC)):
@@ -321,7 +323,8 @@ def followup_eligible(settings: dict, *, now: datetime,
                       last_activity: datetime | None,
                       device_activity: str, last_offer: datetime | None) -> bool:
     """Conservative, explainable prompt gate; no model inference."""
-    if not settings["enabled"] or settings["activity"] != "available":
+    if (not settings["enabled"] or settings["activity"] != "available"
+            or settings.get("initiative") == "quiet"):
         return False
     if device_activity != "idle":
         return False

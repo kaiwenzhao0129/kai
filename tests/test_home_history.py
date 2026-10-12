@@ -9,7 +9,10 @@ from kai.backend.home_page import _JS
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
-HISTORY = _JS.split("const CHAT_ID_KEY =", 1)[1].split("// A persona switch", 1)[0]
+HISTORY = _JS.split("const CHAT_ID_KEY =", 1)[1].split("// The browser label", 1)[0]
+NEW_CHAT = _JS.split(
+    'document.getElementById("new-chat").addEventListener("click", () => {', 1
+)[1].split("syncAdopt.addEventListener", 1)[0]
 HARNESS = r"""
 const assert = require('node:assert/strict');
 const values = new Map();
@@ -61,30 +64,6 @@ values.set('kai.active-conversation-day', localDay());
         (
             "",
             """
-          handlers.newChat();
-          resolveFetch({ok: true, json: async () => [{role: 'user', content: 'old'}]});
-          await historyReady;
-          assert.equal(conversation, null);
-          assert.equal(values.has(CHAT_ID_KEY), false);
-          assert.deepEqual(lines, []);
-        """,
-        ),
-        (
-            "",
-            """
-          let finishBody;
-          resolveFetch({ok: true, json: () => new Promise(r => { finishBody = r; })});
-          await Promise.resolve();
-          handlers.newChat();
-          finishBody([{role: 'user', content: 'old'}]);
-          await historyReady;
-          assert.equal(conversation, null);
-          assert.deepEqual(lines, []);
-        """,
-        ),
-        (
-            "",
-            """
           rejectFetch(new Error('offline'));
           await historyReady;
           assert.equal(values.get(CHAT_ID_KEY), '12');
@@ -126,6 +105,46 @@ def test_history(setup, scenario):
         + scenario
         + "})().catch(e => { console.error(e); process.exit(1); });"
     )
+    result = subprocess.run(
+        [NODE, "-e", script], capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_new_chat_waits_for_server_before_clearing(succeeds):
+    script = r"""
+const assert = require('node:assert/strict');
+let conversation = 12, historyRevision = 0, pendingActiveId = 9;
+let uncertainPrompt = 'draft', recording = false, syncReady = Promise.resolve();
+const send = {disabled: false}, say = {value: 'draft', focus() {}};
+const syncAdopt = {hidden: false}, sessionStorage = {removeItem() {}};
+const DRAFT_KEY = 'draft', UNCERTAIN_KEY = 'uncertain';
+const voice = {stop() {}};
+let emptied = false, status = '';
+function rememberConversation(id) { conversation = id; }
+function emptyLog() { emptied = true; }
+function setSyncStatus(value) { status = value; }
+let handler;
+const document = {getElementById: () => ({addEventListener: (_, fn) => {handler = fn;}})};
+let resolveFetch;
+const fetch = () => new Promise(resolve => { resolveFetch = resolve; });
+document.getElementById("new-chat").addEventListener("click", () => {
+""" + NEW_CHAT + f"""
+(async () => {{
+  handler();
+  assert.equal(conversation, 12);
+  assert.equal(say.value, 'draft');
+  assert.equal(emptied, false);
+  await Promise.resolve(); await Promise.resolve();
+  resolveFetch({{ok: {str(succeeds).lower()}, json: async () => ({{id: 13}})}});
+  await syncReady;
+  assert.equal(conversation, {13 if succeeds else 12});
+  assert.equal(say.value, '{'' if succeeds else 'draft'}');
+  assert.equal(emptied, {str(succeeds).lower()});
+  assert.equal(status.includes('{"History synced" if succeeds else "current chat kept"}'), true);
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
     result = subprocess.run(
         [NODE, "-e", script], capture_output=True, text=True, timeout=10
     )

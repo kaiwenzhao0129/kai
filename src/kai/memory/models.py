@@ -108,6 +108,8 @@ class Turn:
     persona_id: str | None = None
     """Which persona package was active. None is Kai herself - including every
     turn written before personas existed, which is why None and not "kai"."""
+    device_id: str | None = None
+    """Optional user-selected browser label, not verified hardware identity."""
 
 
 @dataclass(frozen=True, slots=True)

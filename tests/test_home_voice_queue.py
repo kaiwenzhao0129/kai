@@ -21,7 +21,8 @@ const deferred = () => { let resolve, reject;
 const first = deferred(), cancel = deferred();
 const calls = [], sources = [];
 let sayCount = 0;
-global.window = {};
+const initialRate = Number(process.argv[1]);
+global.window = {KaiVoiceRate: initialRate};
 global.speaking = () => true;
 global.requestAnimationFrame = () => 1;
 global.fetch = (url, options) => {
@@ -40,7 +41,7 @@ class Context {
   state = 'running'; destination = {};
   createAnalyser() { return {connect() {}, fftSize: 0, frequencyBinCount: 0}; }
   createBufferSource() {
-    const item = {connect() {}, start() { sources.push(item); },
+    const item = {playbackRate: {value: 1}, connect() {}, start() { sources.push(item); },
       stop() { item.onended?.(); }};
     return item;
   }
@@ -64,15 +65,18 @@ const voice = (() => { VOICE_CODE
   await tick(); await tick();
   assert.equal(sayCount, 2);
   assert.equal(sources.length, 1);
+  assert.equal(sources[0].playbackRate.value, initialRate);
   voice.say('queued');
   await tick();
   voice.stop();                    // during playback, with another WAV queued
   await tick();
   assert.equal(sources.length, 1, 'old queue must not resume');
   voice.beginTurn('text');
+  window.KaiVoiceRate = 1.5;
   voice.say('third');
   await tick(); await tick();
   assert.equal(sources.length, 2, 'next turn must speak normally');
+  assert.equal(sources[1].playbackRate.value, 1.5);
   voice.endTurn();
   sources[1].stop();
   await tick();
@@ -82,10 +86,11 @@ const voice = (() => { VOICE_CODE
   assert.ok(timings[2].finalPlaybackMs !== null);
 })().catch(error => { console.error(error); process.exit(1); });
 """.replace("VOICE_CODE", code)
-    result = subprocess.run(
-        [shutil.which("node"), "-e", harness],
-        capture_output=True,
-        encoding="utf-8",
-        timeout=10,
-    )
-    assert result.returncode == 0, result.stderr
+    for rate in (0.85, 1, 1.25, 1.5):
+        result = subprocess.run(
+            [shutil.which("node"), "-e", harness, str(rate)],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+        )
+        assert result.returncode == 0, f"rate {rate}: {result.stderr}"

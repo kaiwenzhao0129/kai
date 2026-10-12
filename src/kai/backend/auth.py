@@ -97,6 +97,9 @@ COOKIE_PATHS = frozenset(
         "/memory/candidates",
         "/followups",
         "/followups/current",
+        "/vision/camera/live",
+        "/vision/workload",
+        "/memory/conversations/active",
     }
 )
 """The signed-in pages and the specific read endpoints those pages need.
@@ -187,6 +190,7 @@ COOKIE_POSTS = frozenset(
         "/chat/stream",
         "/chat/voice",
         "/memory/conversations",
+        "/memory/conversations/active",
         "/speech/say",
         "/speech/cancel",
         # A pat on the head from the page (Phase 6). It makes her happy and
@@ -334,8 +338,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 r"/followups/\d+", request.url.path
             ))
         )
+        camera_control = (request.method == "PUT" and
+                          request.url.path == "/vision/camera/live")
         return (reading or talking or switching or tidying or dressing
-                or relating or followup_control)
+                or relating or followup_control or camera_control)
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

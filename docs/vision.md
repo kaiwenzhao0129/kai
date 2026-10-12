@@ -1,5 +1,13 @@
 # Vision
 
+The Phase 17 local status and privacy controls are documented in
+[the local handoff](phase-17-local-handoff.md). `/vision/camera/live` exposes
+enabled/paused/busy/stale/unavailable/unknown/ready with the last observation
+time; `PUT /vision/camera/live` controls this process's optional monitor.
+`GET /vision/workload` reports a definite busy/idle signal only when the
+configured Gaming PC workload endpoint supplies one. A disabled camera never
+starts observing because a status page was opened. No camera frame is stored.
+
 Module 8. Kai understands images.
 
 Specification: [`specs/08-vision.md`](../specs/08-vision.md). The last stub in

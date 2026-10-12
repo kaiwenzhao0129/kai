@@ -418,6 +418,7 @@ def create_app(
                 resolved_config.nodes,
                 app.state.camera,
                 app.state.vision,
+                control_path=resolved_config.data_dir / "camera-monitor-control.json",
             ),
         )
         app.state.camera_monitor.start()

@@ -864,6 +864,19 @@ class Memory:
         assert conversation is not None
         return conversation
 
+    def active_conversation(self, day: str, *, new: bool = False,
+                            preferred_id: int | None = None) -> Conversation:
+        conversation_id = self._store.active_conversation(
+            day, new=new, preferred_id=preferred_id
+        )
+        conversation = self._store.get_conversation(conversation_id)
+        assert conversation is not None
+        return conversation
+
+    def current_active_conversation(self, day: str) -> Conversation | None:
+        conversation_id = self._store.current_active_conversation(day)
+        return self._store.get_conversation(conversation_id) if conversation_id else None
+
     def add_turn(
         self,
         conversation_id: int,
@@ -871,10 +884,12 @@ class Memory:
         content: str,
         *,
         persona_id: str | None = None,
+        device_id: str | None = None,
     ) -> Turn:
         if self._store.get_conversation(conversation_id) is None:
             raise MemoryNotFoundError(f"no conversation with id {conversation_id}")
-        turn_id = self._store.add_turn(conversation_id, role, content, persona_id)
+        turn_id = self._store.add_turn(conversation_id, role, content,
+                                       persona_id, device_id)
         return next(
             turn for turn in self._store.turns(conversation_id) if turn.id == turn_id
         )

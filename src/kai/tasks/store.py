@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS followups (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     offered_at TEXT,
-    conversation_id INTEGER
+    conversation_id INTEGER,
+    accepted_choice TEXT
 );
 CREATE INDEX IF NOT EXISTS followups_state_due ON followups(state, due_at);
 CREATE TABLE IF NOT EXISTS followup_settings (
@@ -87,7 +88,8 @@ CREATE TABLE IF NOT EXISTS followup_settings (
     quiet_start TEXT NOT NULL DEFAULT '22:00',
     quiet_end TEXT NOT NULL DEFAULT '08:00',
     min_hours REAL NOT NULL DEFAULT 12,
-    activity TEXT NOT NULL DEFAULT 'available'
+    activity TEXT NOT NULL DEFAULT 'available',
+    initiative TEXT NOT NULL DEFAULT 'visual'
 );
 INSERT OR IGNORE INTO followup_settings(id) VALUES (1);
 """
@@ -159,6 +161,20 @@ class Store:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA journal_mode = WAL")
             self._connection.executescript(SCHEMA)
+            columns = {row["name"] for row in self._connection.execute(
+                "PRAGMA table_info(followup_settings)"
+            )}
+            if "initiative" not in columns:
+                self._connection.execute(
+                    "ALTER TABLE followup_settings ADD COLUMN initiative TEXT NOT NULL DEFAULT 'visual'"
+                )
+            followup_columns = {row["name"] for row in self._connection.execute(
+                "PRAGMA table_info(followups)"
+            )}
+            if "accepted_choice" not in followup_columns:
+                self._connection.execute(
+                    "ALTER TABLE followups ADD COLUMN accepted_choice TEXT"
+                )
             self._connection.commit()
 
     def close(self) -> None:
@@ -199,12 +215,14 @@ class Store:
         return dict(self._query("SELECT * FROM followup_settings WHERE id = 1")[0])
 
     def followup_configure(self, *, enabled: bool, quiet_start: str,
-                           quiet_end: str, min_hours: float, activity: str) -> dict:
+                           quiet_end: str, min_hours: float, activity: str,
+                           initiative: str = "visual") -> dict:
         with self._write() as connection:
             connection.execute(
                 "UPDATE followup_settings SET enabled=?, quiet_start=?, quiet_end=?, "
-                "min_hours=?, activity=? WHERE id=1",
-                (int(enabled), quiet_start, quiet_end, min_hours, activity),
+                "min_hours=?, activity=?, initiative=? WHERE id=1",
+                (int(enabled), quiet_start, quiet_end, min_hours, activity,
+                 initiative),
             )
         return self.followup_settings()
 
@@ -243,13 +261,16 @@ class Store:
 
     def followup_transition(self, followup_id: int, before: str,
                             after: str, *, due_at: datetime | None = None,
-                            conversation_id: int | None = None) -> bool:
+                            conversation_id: int | None = None,
+                            accepted_choice: str | None = None) -> bool:
         with self._write() as connection:
             cursor = connection.execute(
                 "UPDATE followups SET state=?, due_at=COALESCE(?,due_at), "
-                "conversation_id=COALESCE(?,conversation_id), updated_at=? "
+                "conversation_id=COALESCE(?,conversation_id), "
+                "accepted_choice=COALESCE(?,accepted_choice), updated_at=? "
                 "WHERE id=? AND state=?",
-                (after, _iso(due_at), conversation_id, _now(), followup_id, before),
+                (after, _iso(due_at), conversation_id, accepted_choice,
+                 _now(), followup_id, before),
             )
             return cursor.rowcount > 0
 

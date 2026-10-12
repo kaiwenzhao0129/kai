@@ -32,8 +32,11 @@ UNATTRIBUTED = "unknown"
 All of them collapse to this one row, so unattributed repeats cannot be
 shown to be independent and do not count as though they were."""
 
-SCHEMA_VERSION = 8
-"""8 added `turn_vectors`: optional local embeddings for semantic episodic
+SCHEMA_VERSION = 9
+"""9 added a shared daily conversation pointer and optional turn device label.
+Both are local SQLite data; existing turns retain an unknown device label.
+
+8 added `turn_vectors`: optional local embeddings for semantic episodic
 recall. The table is created if absent; existing turns remain available to
 keyword search and are embedded asynchronously by the consolidation worker.
 
@@ -175,12 +178,20 @@ CREATE TABLE IF NOT EXISTS conversations (
     started_at TEXT NOT NULL
 );
 
+-- One server-owned daily conversation pointer shared by signed-in browsers.
+CREATE TABLE IF NOT EXISTS active_conversations (
+    day TEXT PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS turns (
     id              INTEGER PRIMARY KEY,
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     role            TEXT    NOT NULL,
     content         TEXT    NOT NULL,
-    created_at      TEXT    NOT NULL
+    created_at      TEXT    NOT NULL,
+    device_id       TEXT
 );
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, id);
 
@@ -315,6 +326,8 @@ class Store:
                 # Attribution only: which persona spoke. Memories stay shared,
                 # so nothing else gains the column.
                 self._connection.execute("ALTER TABLE turns ADD COLUMN persona_id TEXT")
+            if "device_id" not in turn_columns:
+                self._connection.execute("ALTER TABLE turns ADD COLUMN device_id TEXT")
             if "evidence" not in columns:
                 # Asked of the table rather than version-gated, for the reason
                 # `confirmed_at` gives above.
@@ -885,6 +898,46 @@ class Store:
             )
             return int(cursor.fetchone()["id"])
 
+    def active_conversation(self, day: str, *, new: bool = False,
+                            preferred_id: int | None = None) -> int:
+        """Claim or replace the shared pointer atomically across browser sessions."""
+        with self._write() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT conversation_id FROM active_conversations WHERE day=?",
+                (day,),
+            ).fetchone()
+            if row and not new:
+                return int(row["conversation_id"])
+            candidate = None
+            if preferred_id is not None:
+                candidate = connection.execute(
+                    "SELECT id FROM conversations WHERE id=? "
+                    "AND date(started_at,'localtime')=?",
+                    (preferred_id, day),
+                ).fetchone()
+            if candidate:
+                conversation_id = int(candidate["id"])
+            else:
+                cursor = connection.execute(
+                    "INSERT INTO conversations(title,started_at) VALUES (?,?) RETURNING id",
+                    (None, _now()),
+                )
+                conversation_id = int(cursor.fetchone()["id"])
+            connection.execute(
+                "INSERT INTO active_conversations(day,conversation_id,updated_at) "
+                "VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET "
+                "conversation_id=excluded.conversation_id, updated_at=excluded.updated_at",
+                (day, conversation_id, _now()),
+            )
+            return conversation_id
+
+    def current_active_conversation(self, day: str) -> int | None:
+        rows = self._query(
+            "SELECT conversation_id FROM active_conversations WHERE day=?", (day,)
+        )
+        return int(rows[0]["conversation_id"]) if rows else None
+
     def get_conversation(self, conversation_id: int) -> Conversation | None:
         rows = self._query(
             """
@@ -910,15 +963,16 @@ class Store:
         role: str,
         content: str,
         persona_id: str | None = None,
+        device_id: str | None = None,
     ) -> int:
         with self._write() as connection:
             cursor = connection.execute(
                 """
                 INSERT INTO turns
-                    (conversation_id, role, content, created_at, persona_id)
-                VALUES (?, ?, ?, ?, ?) RETURNING id
+                    (conversation_id, role, content, created_at, persona_id, device_id)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING id
                 """,
-                (conversation_id, role, content, _now(), persona_id),
+                (conversation_id, role, content, _now(), persona_id, device_id),
             )
             return int(cursor.fetchone()["id"])
 
@@ -941,6 +995,7 @@ class Store:
                 content=row["content"],
                 created_at=_parse(row["created_at"]),
                 persona_id=_persona_of(row),
+                device_id=row["device_id"],
             )
             for row in self._query(sql, tuple(params))
         ]

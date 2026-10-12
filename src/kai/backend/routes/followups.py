@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from kai.backend.deps import DeviceDep, MemoryDep, TasksDep
+from kai.backend.deps import CameraMonitorDep, DeviceDep, MemoryDep, TasksDep
 from kai.tasks import followup_eligible
 
 router = APIRouter(prefix="/followups", tags=["followups"])
@@ -27,11 +27,12 @@ class SettingsRequest(BaseModel):
     quiet_start: str = "22:00"
     quiet_end: str = "08:00"
     min_hours: float = Field(default=12, ge=0, le=168)
-    activity: Literal["available", "gaming", "editing", "call"] = "available"
+    activity: Literal["available", "gaming", "editing", "studying", "call"] = "available"
+    initiative: Literal["quiet", "visual", "spoken"] = "visual"
 
 
 class ChoiceRequest(BaseModel):
-    choice: Literal["talk", "snooze", "dismiss", "disable"]
+    choice: Literal["talk", "together", "snooze", "dismiss", "disable"]
     snooze_until: datetime | None = None
 
 
@@ -48,6 +49,20 @@ def _suppress_forgotten(tasks: TasksDep, memory: MemoryDep) -> None:
                 and row["state"] in ("scheduled", "ready", "offered")
                 and memory.source_forgotten(row["source"])):
             tasks.transition_followup(row["id"], row["state"], "disabled")
+
+
+def _activity(device: DeviceDep, camera_monitor: CameraMonitorDep) -> str:
+    """A definite busy PC wins over a manual available choice."""
+    if device.state.activity != "idle":
+        return device.state.activity
+    read = getattr(camera_monitor, "workload_snapshot", None)
+    if callable(read):
+        signal = read().get("busy")
+        if signal is True:
+            return "gaming"
+        if signal is None and camera_monitor.config.workload_url:
+            return "unknown"
+    return device.state.activity
 
 
 @router.get("")
@@ -85,8 +100,13 @@ def create(request: FollowupRequest, tasks: TasksDep, memory: MemoryDep) -> dict
 
 
 @router.post("/claim")
-def claim(tasks: TasksDep, memory: MemoryDep, device: DeviceDep) -> dict | None:
+def claim(tasks: TasksDep, memory: MemoryDep, device: DeviceDep,
+          camera_monitor: CameraMonitorDep) -> dict | None:
     _suppress_forgotten(tasks, memory)
+    settings = tasks.followup_settings()
+    if (not settings["enabled"] or settings["activity"] != "available"
+            or settings.get("initiative") == "quiet"):
+        return None
     now = datetime.now(UTC)
     # The scheduler normally marks this ready. Catch up after a process restart
     # without creating a second task or prompt.
@@ -94,18 +114,23 @@ def claim(tasks: TasksDep, memory: MemoryDep, device: DeviceDep) -> dict | None:
         if row["state"] == "scheduled" and datetime.fromisoformat(row["due_at"]) <= now:
             tasks.ready_followup(row["id"])
     return tasks.claim_followup(now=now, last_activity=memory.last_activity(),
-                                device_activity=device.state.activity)
+                                device_activity=_activity(device, camera_monitor))
 
 
 @router.get("/current")
-def current(tasks: TasksDep, memory: MemoryDep, device: DeviceDep) -> dict | None:
+def current(tasks: TasksDep, memory: MemoryDep, device: DeviceDep,
+            camera_monitor: CameraMonitorDep) -> dict | None:
     _suppress_forgotten(tasks, memory)
     row = tasks.current_followup()
     if row is None:
         return None
+    settings = tasks.followup_settings()
+    if (not settings["enabled"] or settings["activity"] != "available"
+            or settings.get("initiative") == "quiet"):
+        return None
     if not followup_eligible(tasks.followup_settings(), now=datetime.now(UTC),
                              last_activity=memory.last_activity(),
-                             device_activity=device.state.activity,
+                             device_activity=_activity(device, camera_monitor),
                              last_offer=None):
         return None
     return row
@@ -115,7 +140,7 @@ def current(tasks: TasksDep, memory: MemoryDep, device: DeviceDep) -> dict | Non
 def choose(followup_id: int, request: ChoiceRequest, tasks: TasksDep,
            memory: MemoryDep) -> dict:
     row = _get(tasks, followup_id)
-    if request.choice == "talk":
+    if request.choice in ("talk", "together"):
         if row["state"] == "accepted":
             return row  # reconnect returns the same conversation
         if not tasks.transition_followup(followup_id, "offered", "accepting"):
@@ -124,7 +149,8 @@ def choose(followup_id: int, request: ChoiceRequest, tasks: TasksDep,
             conversation = memory.start_conversation(f"Follow-up: {row['topic']}")
             memory.add_turn(conversation.id, "assistant", row["opener"])
             tasks.transition_followup(followup_id, "accepting", "accepted",
-                                      conversation_id=conversation.id)
+                                      conversation_id=conversation.id,
+                                      accepted_choice=request.choice)
         except Exception:
             tasks.transition_followup(followup_id, "accepting", "offered")
             raise

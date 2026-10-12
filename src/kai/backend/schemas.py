@@ -37,6 +37,12 @@ class ChatRequest(BaseModel):
     conversation_id: int | None = None
     """When set, history comes from memory and both turns are recorded there.
     The client then holds no conversation state at all."""
+    device_id: str | None = Field(default=None,
+                                  pattern=r"^[a-zA-Z0-9_-]{1,32}$")
+    presence_hint: Literal["present", "absent", "unknown"] = "unknown"
+    presence_source: Literal["manual", "camera", "unknown"] = "unknown"
+    activity_hint: Literal["gaming", "editing", "studying", "call", "busy",
+                           "unknown"] = "unknown"
 
     recall: bool = True
     """Whether to put relevant long-term memories in front of the model."""
@@ -358,6 +364,7 @@ class TurnResponse(BaseModel):
     role: str
     content: str
     created_at: str
+    device_id: str | None = None
 
 
 class SummariseRequest(BaseModel):

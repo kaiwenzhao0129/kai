@@ -7,10 +7,13 @@ result and availability state live in memory and disappear on restart.
 from __future__ import annotations
 
 import json
+import os
 import threading
-from concurrent.futures import Future
 import urllib.error
 import urllib.request
+from concurrent.futures import Future
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from kai.config import CameraConfig, NodesConfig, VisionConfig
@@ -31,24 +34,41 @@ class CameraMonitor:
         nodes_config: NodesConfig,
         camera: Any,
         vision: Vision,
+        control_path: Path | None = None,
     ) -> None:
         self.config = config
         self.vision_config = vision_config
         self.nodes_config = nodes_config
         self.camera = camera
         self.vision = vision
+        self.control_path = control_path
         self._lock = threading.Lock()
+        self._control_lock = threading.Lock()
         self._stop = threading.Event()
         self._idle = threading.Event()
         self._guard_thread: threading.Thread | None = None
         self._observer_thread: threading.Thread | None = None
         self._pending_vision: Future | None = None
         self._enabled = bool(config.live_enabled)
+        self._paused = False
+        if control_path is not None and control_path.exists():
+            try:
+                control = json.loads(control_path.read_text(encoding="utf-8"))
+                if (not isinstance(control, dict) or
+                        not isinstance(control.get("enabled"), bool) or
+                        not isinstance(control.get("paused"), bool)):
+                    raise ValueError("invalid camera control state")
+                self._enabled = control["enabled"]
+                self._paused = control["paused"]
+            except (OSError, ValueError):
+                self._enabled = False  # corrupt privacy setting fails closed
+                self._paused = True
         self._snapshot: dict[str, Any] = {
             "state": "disabled",
             "reason": "live camera monitoring is disabled",
             "last_seen": None,
             "last_description": None,
+            "repeat_count": 0,
             "vision_queue_latency_ms": None,
         }
 
@@ -109,6 +129,23 @@ class CameraMonitor:
             return False, "Gaming PC Ollama is unavailable: " + "; ".join(failures)
         return False, f"{self.vision_config.model} is not available on gaming-pc"
 
+    def workload_snapshot(self) -> dict[str, Any]:
+        """Read workload telemetry alone, even while the camera is disabled."""
+        if not self.config.workload_url:
+            return {"state": "unavailable", "busy": None,
+                    "reason": "Gaming PC workload monitor is not configured"}
+        try:
+            data = self._request_json(self.config.workload_url)
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            return {"state": "unavailable", "busy": None, "reason": str(exc)}
+        busy = data.get("busy")
+        if not isinstance(busy, bool):
+            return {"state": "unknown", "busy": None,
+                    "reason": "workload response has no definite busy state"}
+        return {"state": "busy" if busy else "idle", "busy": busy,
+                "app": str(data.get("app") or "unknown"),
+                "reason": str(data.get("reason") or "workload telemetry")}
+
     def _unload_vision_model(self) -> None:
         """Release only the vision model's VRAM after workload begins."""
         base = self.vision.active_endpoint or self.vision_config.base_url.rstrip("/")
@@ -147,15 +184,50 @@ class CameraMonitor:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             result = dict(self._snapshot)
-        with self._lock:
             enabled = self._enabled
+            paused = self._paused
+        result["enabled"] = enabled
+        result["camera_active"] = result["state"] in ("capturing", "queued")
+        result["presence"] = "unknown"
+        result["presence_confidence"] = 0.0
         if not enabled:
             result["state"] = "disabled"
             result["reason"] = "live camera monitoring is disabled"
             return result
+        if paused:
+            result["state"] = "paused"
+            result["reason"] = "paused by the user"
+            return result
         allowed, reason = self.availability()
-        result["state"] = "ready" if allowed else "paused"
+        if not allowed:
+            result["state"] = ("busy" if reason.startswith("camera paused for")
+                               else "unavailable")
+        elif result["last_seen"] is None:
+            result["state"] = "unknown"
+        else:
+            seen = datetime.fromisoformat(result["last_seen"])
+            result["state"] = ("stale" if datetime.now(UTC) - seen >
+                               timedelta(seconds=max(30, self.config.interval_s * 2))
+                               else "ready")
         result["reason"] = reason
+        if result["state"] == "unknown":
+            result["reason"] = "no camera observation yet; " + reason
+        if result["state"] == "stale":
+            result["reason"] = "last observation is stale"
+        if result["state"] == "ready" and result["last_description"]:
+            text = result["last_description"]["text"].strip().lower()
+            if any(phrase in text for phrase in (
+                "no person is visible", "no people are visible",
+                "no one is visible", "nobody is visible",
+            )):
+                result["presence"] = "absent"
+                result["presence_confidence"] = 0.7
+            elif any(phrase in text for phrase in (
+                "a person is visible", "one person is visible",
+                "a person sitting", "a person standing",
+            )):
+                result["presence"] = "present"
+                result["presence_confidence"] = 0.7
         return result
 
     def metrics_snapshot(self) -> dict[str, Any]:
@@ -167,15 +239,35 @@ class CameraMonitor:
         with self._lock:
             self._snapshot.update(values)
 
+    def _observation_enabled(self) -> bool:
+        with self._lock:
+            return self._enabled and not self._paused
+
+    def _persist_control(self) -> None:
+        if self.control_path is None:
+            return
+        with self._control_lock:
+            with self._lock:
+                control = {"enabled": self._enabled, "paused": self._paused}
+            try:
+                self.control_path.parent.mkdir(parents=True, exist_ok=True)
+                temporary = self.control_path.with_suffix(self.control_path.suffix + ".tmp")
+                temporary.write_text(json.dumps(control), encoding="utf-8")
+                os.chmod(temporary, 0o600)
+                os.replace(temporary, self.control_path)
+            except OSError as exc:
+                log.warning("camera control could not be persisted: %s", exc)
+
     def set_enabled(self, enabled: bool) -> bool:
         """Toggle periodic observations without weakening their workload gate."""
         with self._lock:
             self._enabled = bool(enabled)
             if not enabled:
                 self._snapshot.update(
-                    state="disabled", reason="live camera monitoring is disabled"
+                    state="disabled", reason="live camera monitoring is disabled",
+                    last_description=None, repeat_count=0,
                 )
-        if enabled:
+        if enabled and not self._paused:
             self._idle.set()
         else:
             self._idle.clear()
@@ -184,11 +276,26 @@ class CameraMonitor:
                 self._pending_vision = None
             if pending is not None:
                 pending.cancel()
+        self._persist_control()
         return enabled
+
+    def set_paused(self, paused: bool) -> bool:
+        """Pause captures immediately and persist the user's choice."""
+        with self._lock:
+            self._paused = bool(paused)
+            pending = self._pending_vision if paused else None
+            if paused:
+                self._pending_vision = None
+        if pending is not None:
+            pending.cancel()
+        if paused:
+            self._idle.clear()
+        self._persist_control()
+        return paused
 
     def _observe_once(self) -> None:
         with self._lock:
-            if not self._enabled:
+            if not self._enabled or self._paused:
                 return
             if self._pending_vision is not None and not self._pending_vision.done():
                 return
@@ -197,7 +304,10 @@ class CameraMonitor:
             self._publish(state="paused", reason=reason)
             return
         try:
+            self._publish(state="capturing", reason="capturing one transient frame")
             frame = self.camera.capture()
+            if not self._observation_enabled():
+                return  # the user's stop won the race; drop this frame
             submit = getattr(self.vision, "submit", None)
             prompt = (
                 "Describe only visible people, objects, and activity in one "
@@ -209,6 +319,9 @@ class CameraMonitor:
                     frame, detail=Detail.BRIEF, source="camera-live", prompt=prompt
                 )
                 with self._lock:
+                    if not self._enabled or self._paused:
+                        future.cancel()
+                        return
                     self._pending_vision = future
                 self._publish(state="queued", reason="camera frame queued for vision")
                 future.add_done_callback(self._vision_completed)
@@ -226,7 +339,7 @@ class CameraMonitor:
         with self._lock:
             if self._pending_vision is future:
                 self._pending_vision = None
-            enabled = self._enabled
+            enabled = self._enabled and not self._paused
         if not enabled or future.cancelled():
             return
         try:
@@ -238,23 +351,32 @@ class CameraMonitor:
         self._record_description(description)
 
     def _record_description(self, description: Any) -> None:
-        self._publish(
-            state="ready",
-            reason="Gaming PC is online and idle",
-            last_seen=description.at.isoformat(),
-            vision_queue_latency_ms=(
-                round(description.queue_latency_ms, 2)
-                if getattr(description, "queue_latency_ms", None) is not None
-                else None
-            ),
-            last_description={
-                "text": description.text,
-                "digest": description.digest,
-                "model": description.model,
-                "at": description.at.isoformat(),
-                "duration_ms": round(description.duration_ms or 0, 1),
-            },
-        )
+        with self._lock:
+            if not self._enabled or self._paused:
+                return
+            previous = self._snapshot["last_description"]
+            repeated = (previous is not None and
+                        previous["text"].strip().casefold() ==
+                        description.text.strip().casefold())
+            count = self._snapshot["repeat_count"] + 1 if repeated else 0
+            self._snapshot.update(
+                state="ready",
+                reason="Gaming PC is online and idle",
+                last_seen=description.at.isoformat(),
+                repeat_count=count,
+                vision_queue_latency_ms=(
+                    round(description.queue_latency_ms, 2)
+                    if getattr(description, "queue_latency_ms", None) is not None
+                    else None
+                ),
+                last_description=previous if repeated else {
+                    "text": description.text,
+                    "digest": description.digest,
+                    "model": description.model,
+                    "at": description.at.isoformat(),
+                    "duration_ms": round(description.duration_ms or 0, 1),
+                },
+            )
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -270,7 +392,7 @@ class CameraMonitor:
         was_busy = False
         while not self._stop.is_set():
             with self._lock:
-                enabled = self._enabled
+                enabled = self._enabled and not self._paused
             if not enabled:
                 self._idle.clear()
                 self._stop.wait(1.0)

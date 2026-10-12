@@ -128,6 +128,15 @@ requires a verified backup and migration/recovery plan before live use. See
 
 ## Phase 17 — Useful ambient vision
 
+**Local slice (2026-10-12):** See
+[Phase 17 local handoff](../docs/phase-17-local-handoff.md). Camera status now
+distinguishes disabled, user-paused, busy, unavailable, unknown, stale, and
+ready. Transient descriptions are deduplicated in memory, with no frame archive.
+The same slice adds conservative companion controls, voice speed, and a shared
+daily chat pointer to support the requested embodied experience. Local tests
+pass; physical camera, touch, GPU telemetry, and cross-device acceptance remain
+open. Phase 16 stays complete. Phase 18 and Phase 19 remain uncompleted.
+
 **Outcome:** relevant environmental observations without a silent video archive.
 
 Build on the existing PC-only camera workload gate and transient frames. Show
@@ -197,6 +206,6 @@ use without displacing chat onto the CPU. Preserve the previous configuration
 and resident-model policy for rollback. See [brain](../docs/brain.md) and
 [speech](../docs/speech.md).
 
-The next implementation slice is Phase 14's **local health-state review**;
-its live access, mount, restore, and placement acceptance remains blocked until
-a machine session is authorized and accessible.
+The next live acceptance slice is Phase 17's camera, workload, touch, and
+cross-device checks on the actual devices. This local work does not change
+Phase 14's recorded evidence or authorize a deploy.

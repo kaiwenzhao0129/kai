@@ -8,7 +8,10 @@ because neither module is allowed to import the other.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, BackgroundTasks, Query, Request
+from pydantic import BaseModel
 
 from kai.backend.deps import InterfaceDep, KnowledgeDep, MemoryDep
 from kai.backend.schemas import (
@@ -29,6 +32,36 @@ from kai.router import TaskKind
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/memory", tags=["memory"])
+
+
+class ActiveConversationRequest(BaseModel):
+    preferred_id: int | None = None
+    new_chat: bool = False
+
+
+def _active_day() -> str:
+    return datetime.now().date().isoformat()
+
+
+@router.get("/conversations/active", response_model=ConversationResponse | None)
+def current_active_conversation(memory: MemoryDep) -> ConversationResponse | None:
+    conversation = memory.current_active_conversation(_active_day())
+    if conversation is None:
+        return None
+    return ConversationResponse(id=conversation.id, title=conversation.title,
+        started_at=conversation.started_at.isoformat(),
+        turn_count=conversation.turn_count)
+
+
+@router.post("/conversations/active", response_model=ConversationResponse)
+def claim_active_conversation(body: ActiveConversationRequest,
+                              memory: MemoryDep) -> ConversationResponse:
+    conversation = memory.active_conversation(
+        _active_day(), new=body.new_chat, preferred_id=body.preferred_id
+    )
+    return ConversationResponse(id=conversation.id, title=conversation.title,
+        started_at=conversation.started_at.isoformat(),
+        turn_count=conversation.turn_count)
 
 SUMMARY_PROMPT = (
     "Summarise this conversation in two or three sentences. Keep decisions, "
@@ -259,6 +292,7 @@ def add_turn(
         role=turn.role,
         content=turn.content,
         created_at=turn.created_at.isoformat(),
+        device_id=turn.device_id,
     )
 
 
@@ -300,6 +334,7 @@ def history(
             role=turn.role,
             content=turn.content,
             created_at=turn.created_at.isoformat(),
+            device_id=turn.device_id,
         )
         for turn in memory.history(conversation_id, limit=limit)
     ]

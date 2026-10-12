@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 
 from fastapi import APIRouter
+from pydantic import BaseModel
 
 from kai.backend.deps import CameraDep, CameraMonitorDep, ConfigDep, VisionDep
 from kai.backend.schemas import (
@@ -27,6 +28,11 @@ from kai.errors import VisionError, VisionUnsupportedError
 from kai.vision import Description, Detail
 
 router = APIRouter(prefix="/vision", tags=["vision"])
+
+
+class LiveCameraControl(BaseModel):
+    enabled: bool
+    paused: bool = False
 
 
 def _to_schema(description: Description) -> ImageDescription:
@@ -121,3 +127,16 @@ def describe_camera(
 def camera_live(camera_monitor: CameraMonitorDep) -> dict:
     """Expose only ephemeral recognition text and workload-gate state."""
     return camera_monitor.snapshot()
+
+
+@router.put("/camera/live", summary="Control optional live observations")
+def control_camera_live(request: LiveCameraControl,
+                        camera_monitor: CameraMonitorDep) -> dict:
+    camera_monitor.set_paused(request.paused)
+    camera_monitor.set_enabled(request.enabled)
+    return camera_monitor.snapshot()
+
+
+@router.get("/workload", summary="Gaming PC workload signal")
+def gaming_workload(camera_monitor: CameraMonitorDep) -> dict:
+    return camera_monitor.workload_snapshot()

@@ -111,9 +111,39 @@ body::after {
 }
 
 .shell {
-  height: 100%; display: grid; grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr);
+  height: 100%; display: grid; grid-template-columns: minmax(0,1fr);
   width: 100%; gap: 1.15rem; padding: 1.15rem; margin: 0;
 }
+.shell.chat-open { grid-template-columns: minmax(0,1.25fr) minmax(360px,.8fr); }
+.shell.layout-vertical.chat-open {
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) minmax(0,1fr);
+}
+.shell.layout-horizontal.chat-open {
+  grid-template-columns:minmax(0,1.25fr) minmax(320px,.8fr);
+  grid-template-rows:minmax(0,1fr);
+}
+.shell:not(.chat-open) .talk { display: none; }
+.shell:not(.chat-open) #stage { width: min(72vw, 740px); height: min(68vh, 760px); }
+.stage-controls { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem; margin-top:.55rem; }
+.stage-controls button, .settings-toggle, #settings-close, #sync-adopt {
+  min-width:48px; min-height:48px; padding:.55rem .8rem; border:1px solid var(--edge);
+  border-radius:14px; color:var(--ink); background:var(--panel); font:inherit;
+  touch-action:manipulation; cursor:pointer;
+}
+.stage-controls button[aria-pressed="true"] { background:hsl(var(--mood) / .24); }
+.settings-toggle { position:absolute; top:1rem; right:1rem; z-index:4; }
+.settings-panel { position:fixed; inset:1rem 1rem 1rem auto; width:min(440px,calc(100vw - 2rem));
+  padding:1rem; overflow-y:auto; z-index:20; background:var(--bg); }
+.settings-panel[hidden] { display:none; }
+.settings-panel header { display:flex; justify-content:space-between; align-items:center; }
+.settings-panel label { display:flex; align-items:center; gap:.6rem; min-height:48px; }
+.settings-panel select, .settings-panel input { min-height:44px; }
+.settings-panel details { margin-top:1rem; }
+#activity-status, #presence-status, #sync-status, #camera-indicator {
+  font-size:.82rem; color:var(--muted); text-align:center;
+}
+#camera-indicator:not(:empty) { font-family:"IBM Plex Mono", monospace; }
 .glass {
   background: var(--panel); border: 1px solid var(--edge); border-radius: 22px;
   backdrop-filter: blur(22px) saturate(1.25);
@@ -125,6 +155,7 @@ body::after {
 .stage {
   display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: .3rem; padding: 1.6rem 1.2rem; min-height: 0;
+  overflow-y:auto;
   position: relative; /* the wardrobe panel docks in here, not over the chat */
 }
 /* The 3D avatar is the face. It renders into a canvas that fills the stage, over
@@ -202,6 +233,8 @@ body::after {
   color: var(--muted); font-size: .8rem; padding: .2rem .6rem; }
 .msg.err { align-self: center; color: var(--dead); font-size: .82rem;
   background: none; border: none; }
+.msg[data-device]::after { content:"via " attr(data-device); display:block;
+  font: .66rem "IBM Plex Mono", monospace; color:var(--muted); }
 .empty {
   margin: auto; text-align: center; color: var(--faint); font-size: .86rem;
   font-family: "IBM Plex Serif", Georgia, serif; font-style: italic;
@@ -280,15 +313,17 @@ body::after {
 
 @media (max-width: 860px) {
   body { overflow: auto; }
-  .shell { grid-template-columns: 1fr; height: auto; }
+  .shell, .shell.chat-open { grid-template-columns: 1fr; height: auto; }
+  .shell:not(.chat-open) { min-height:100vh; }
   #stage { width: min(70%, 260px); height: 42vh; }
+  .shell:not(.chat-open) #stage { width:min(88vw,440px); height:55vh; }
   #stage.has-board { width: 100%; }
   .talk { height: 74vh; }
   .compose { flex-wrap: wrap; }
   #say { flex-basis: 100%; min-width: 0; }
 }
 @media (orientation: portrait) and (min-width: 861px) {
-  .shell { grid-template-columns: minmax(0, 1fr);
+  .shell, .shell.chat-open { grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .stage, .talk { min-height: 0; }
   #stage { width: min(56vw, 620px); height: min(42vh, 760px); }
@@ -302,11 +337,39 @@ body::after {
 _BODY: Final[str] = """
 <div class="shell">
   <section class="glass stage">
+    <button type="button" class="settings-toggle" id="settings-open" aria-label="Open settings">Settings</button>
     <div id="stage">
       <div id="avatar3d" aria-hidden="true"></div>
     </div>
     <div class="name">Kai</div>
     <div class="mood" id="mood">connecting</div>
+    <div id="activity-status" aria-live="polite">Quietly here</div>
+    <div id="presence-status">Presence: unknown</div>
+    <div id="camera-indicator">Camera off</div>
+    <div id="sync-status">History: connecting</div>
+    <button type="button" id="sync-adopt" hidden>Use current chat for draft</button>
+    <div class="stage-controls" aria-label="Interact with Kai">
+      <button type="button" id="chat-toggle" aria-expanded="false">Talk</button>
+      <button type="button" id="quick-mic">Listen</button>
+      <button type="button" data-touch="pat">Pet</button>
+      <button type="button" data-touch="feed">Feed</button>
+      <button type="button" data-touch="hug">Hug</button>
+      <button type="button" id="activity-toggle">Join me</button>
+      <button type="button" id="activity-end" hidden>End activity</button>
+      <button type="button" id="quiet-toggle" aria-pressed="false">Quiet mode</button>
+    </div>
+    <div class="followup-card" id="followup-card" hidden aria-live="polite">
+      <strong id="followup-topic"></strong>
+      <p id="followup-reason"></p>
+      <p id="followup-opener"></p>
+      <div class="followup-actions">
+        <button type="button" data-followup-choice="talk">Talk now</button>
+        <button type="button" data-followup-choice="together">Do it together</button>
+        <button type="button" data-followup-choice="snooze">Snooze</button>
+        <button type="button" data-followup-choice="dismiss">Dismiss</button>
+        <button type="button" data-followup-choice="disable">Don't bring this up again</button>
+      </div>
+    </div>
     <div class="tiles">
       <span class="tile" id="t-nodes">nodes <b>-</b></span>
       <span class="tile" id="t-checks">checks <b>-</b></span>
@@ -322,17 +385,6 @@ _BODY: Final[str] = """
   </section>
 
   <section class="glass talk">
-    <div class="followup-card" id="followup-card" hidden aria-live="polite">
-      <strong id="followup-topic"></strong>
-      <p id="followup-reason"></p>
-      <p id="followup-opener"></p>
-      <div class="followup-actions">
-        <button type="button" data-followup-choice="talk">Talk now</button>
-        <button type="button" data-followup-choice="snooze">Snooze</button>
-        <button type="button" data-followup-choice="dismiss">Dismiss</button>
-        <button type="button" data-followup-choice="disable">Don't bring this up again</button>
-      </div>
-    </div>
     <div id="log"><p class="empty">Say something to Kai.</p></div>
     <form class="compose" id="compose">
       <textarea id="say" rows="1" placeholder="Talk to Kai&#8230;"
@@ -350,7 +402,43 @@ _BODY: Final[str] = """
         title="Start a separate conversation">New chat</button>
       <button id="send" type="submit">Send</button>
     </form>
-    <div class="lets-row">
+  </section>
+</div>
+<aside class="glass settings-panel" id="settings-panel" hidden aria-label="Kai settings">
+  <header><h2>Settings</h2><button type="button" id="settings-close">Close</button></header>
+  <label>Speaking rate
+    <select id="voice-rate" aria-label="Kai speaking rate">
+      <option value="0.85">0.85×</option><option value="1">1×</option>
+      <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+    </select>
+  </label>
+  <label>This browser is
+    <select id="device-id" aria-label="This browser's device">
+      <option value="unknown">Unspecified</option>
+      <option value="venus">Venus</option>
+      <option value="gaming-pc">Gaming PC</option>
+    </select>
+  </label>
+  <label>Chat layout
+    <select id="layout-mode" aria-label="Chat layout">
+      <option value="auto">Follow screen</option>
+      <option value="horizontal">Side by side</option>
+      <option value="vertical">Stacked</option>
+    </select>
+  </label>
+  <label>Camera observation <select id="camera-mode">
+    <option value="disabled">Off</option><option value="paused">Paused</option>
+    <option value="enabled">On</option>
+  </select></label>
+  <label>Correct presence for this session
+    <select id="presence-correction">
+      <option value="auto">Use available signals</option>
+      <option value="present">I'm here</option>
+      <option value="absent">I'm away</option>
+    </select>
+  </label>
+  <p id="camera-note">Camera status unavailable.</p>
+  <div class="lets-row">
       <label class="lets"><input type="checkbox" id="followups-enabled">
         <span>Let Kai offer follow-ups</span></label>
       <label class="lets">I'm
@@ -358,7 +446,15 @@ _BODY: Final[str] = """
           <option value="available">available</option>
           <option value="gaming">gaming</option>
           <option value="editing">editing</option>
+          <option value="studying">studying</option>
           <option value="call">on a call</option>
+        </select>
+      </label>
+      <label class="lets">Kai's initiative
+        <select id="followup-initiative" aria-label="Kai initiative">
+          <option value="quiet">Quiet presence</option>
+          <option value="visual">Visual offers</option>
+          <option value="spoken">Spoken offers</option>
         </select>
       </label>
       <label class="lets">
@@ -388,8 +484,7 @@ _BODY: Final[str] = """
       </div>
       <div id="followup-list"></div>
     </details>
-  </section>
-</div>
+</aside>
 """
 
 _JS: Final[str] = """
@@ -406,6 +501,185 @@ const MOOD_HUE = {
   surprised: "280 46% 62%",
   confused:  "265 32% 58%",
 };
+
+const shell = document.querySelector(".shell");
+const layoutMode = document.getElementById("layout-mode");
+try { layoutMode.value = localStorage.getItem("kai.layout-mode") || "auto"; } catch (_) {}
+function applyLayout() {
+  shell.classList.toggle("layout-horizontal", layoutMode.value === "horizontal");
+  shell.classList.toggle("layout-vertical", layoutMode.value === "vertical");
+  try { localStorage.setItem("kai.layout-mode", layoutMode.value); } catch (_) {}
+}
+applyLayout();
+layoutMode.addEventListener("change", applyLayout);
+const settingsPanel = document.getElementById("settings-panel");
+const chatToggle = document.getElementById("chat-toggle");
+function openChat(open) {
+  shell.classList.toggle("chat-open", open);
+  chatToggle.setAttribute("aria-expanded", String(open));
+  chatToggle.textContent = open ? "Hide chat" : "Talk";
+  if (open) document.getElementById("say").focus();
+}
+chatToggle.addEventListener("click", () => openChat(!shell.classList.contains("chat-open")));
+document.getElementById("quick-mic").addEventListener("click", () => {
+  openChat(true);
+  document.getElementById("mic").click();
+});
+document.getElementById("settings-open").addEventListener("click", () => {
+  settingsPanel.hidden = false;
+  document.getElementById("settings-close").focus();
+});
+document.getElementById("settings-close").addEventListener("click", () => {
+  settingsPanel.hidden = true;
+  document.getElementById("settings-open").focus();
+});
+const rateControl = document.getElementById("voice-rate");
+try { rateControl.value = localStorage.getItem("kai.voice-rate") || "1"; } catch (_) {}
+if (!Array.from(rateControl.options).some((option) => option.value === rateControl.value)) {
+  rateControl.value = "1";
+}
+window.KaiVoiceRate = Number(rateControl.value);
+rateControl.addEventListener("change", () => {
+  window.KaiVoiceRate = Number(rateControl.value);
+  try { localStorage.setItem("kai.voice-rate", rateControl.value); } catch (_) {}
+});
+const quietToggle = document.getElementById("quiet-toggle");
+let quietMode = false;
+try { quietMode = localStorage.getItem("kai.quiet-mode") === "on"; } catch (_) {}
+function setQuiet(on) {
+  quietMode = on;
+  quietToggle.setAttribute("aria-pressed", String(on));
+  quietToggle.textContent = on ? "Resume sound" : "Quiet mode";
+  if (on) voice.stop();
+  try { localStorage.setItem("kai.quiet-mode", on ? "on" : "off"); } catch (_) {}
+  if (on) showFollowup(null);
+  else refreshFollowups();
+}
+quietToggle.setAttribute("aria-pressed", String(quietMode));
+quietToggle.textContent = quietMode ? "Resume sound" : "Quiet mode";
+quietToggle.addEventListener("click", () => setQuiet(!quietMode));
+
+let sharedActivity = "stopped";
+const activityButton = document.getElementById("activity-toggle");
+const activityEnd = document.getElementById("activity-end");
+function updateActivity() {
+  activityButton.textContent = sharedActivity === "running" ? "Stop activity" :
+    sharedActivity === "paused" ? "Resume together" : "Join me";
+  document.getElementById("activity-status").textContent =
+    sharedActivity === "running" ? "Resting together · tap to stop" :
+    sharedActivity === "paused" ? "Activity paused" : "Quietly here";
+  activityEnd.hidden = sharedActivity === "stopped";
+}
+function toggleActivity() {
+  sharedActivity = sharedActivity === "running" ? "paused" : "running";
+  window.KaiBody?.act(sharedActivity === "running" ? "sit" : "stand");
+  updateActivity();
+}
+activityButton.addEventListener("click", toggleActivity);
+activityEnd.addEventListener("click", () => {
+  sharedActivity = "stopped";
+  window.KaiBody?.act("stand");
+  updateActivity();
+});
+let lastTouchAt = Date.now();
+let ambientResting = false;
+// The existing body and idle gaze carry a tiny, nonverbal day rhythm. It is
+// local presentation only: no memory, message, or remote motion is written.
+setInterval(() => {
+  if (!window.KaiBody || sharedActivity !== "stopped" ||
+      currentActivity !== "idle" || document.hidden ||
+      Date.now() - lastTouchAt < 90000) return;
+  ambientResting = !ambientResting;
+  window.KaiBody.act(ambientResting ? "sit" : "stand");
+  document.getElementById("activity-status").textContent =
+    ambientResting ? "Resting quietly" : "Looking around";
+}, 120000);
+document.querySelectorAll("[data-touch]").forEach((button) => {
+  button.addEventListener("click", () => {
+    lastTouchAt = Date.now();
+    ambientResting = false;
+    const action = button.dataset.touch;
+    if (action === "pat") window.KaiBody?.pat();
+    else window.KaiBody?.ask(action);
+  });
+});
+
+const cameraMode = document.getElementById("camera-mode");
+const presenceCorrection = document.getElementById("presence-correction");
+let presenceOverride = null;
+try {
+  const saved = JSON.parse(sessionStorage.getItem("kai.presence-correction") || "null");
+  if (saved && Date.now() - saved.at < 30 * 60 * 1000 &&
+      ["present", "absent"].includes(saved.value)) presenceOverride = saved;
+} catch (_) {}
+presenceCorrection.value = presenceOverride?.value || "auto";
+presenceCorrection.addEventListener("change", () => {
+  presenceOverride = presenceCorrection.value === "auto" ? null :
+    { value: presenceCorrection.value, at: Date.now() };
+  try { sessionStorage.setItem("kai.presence-correction",
+    JSON.stringify(presenceOverride)); } catch (_) {}
+  refreshCamera();
+});
+window.KaiWorkloadBusy = null;
+async function refreshWorkload() {
+  try {
+    const response = await fetch("/vision/workload");
+    if (!response.ok) throw new Error("unavailable");
+    const status = await response.json();
+    window.KaiWorkloadBusy = status.busy;
+    if (status.busy === true) {
+      document.getElementById("activity-status").textContent =
+        `Gaming PC busy · ${status.app || "workload"}`;
+      showFollowup(null);
+    } else if (sharedActivity === "stopped") updateActivity();
+  } catch (_) { window.KaiWorkloadBusy = null; }
+}
+refreshWorkload();
+setInterval(refreshWorkload, 30000);
+async function refreshCamera() {
+  try {
+    const response = await fetch("/vision/camera/live");
+    if (!response.ok) throw new Error("unavailable");
+    const status = await response.json();
+    cameraMode.value = !status.enabled ? "disabled" :
+      status.state === "paused" && status.reason === "paused by the user" ? "paused" : "enabled";
+    document.getElementById("camera-note").textContent =
+      `Camera ${status.state}: ${status.reason}` +
+      (status.last_seen ? ` · last observation ${new Date(status.last_seen).toLocaleString()}` : "");
+    document.getElementById("camera-indicator").textContent =
+      status.camera_active ? "Camera active" : status.enabled ?
+      `Camera ${status.state}` : "Camera off";
+    if (presenceOverride && Date.now() - presenceOverride.at >= 30 * 60 * 1000) {
+      presenceOverride = null;
+      presenceCorrection.value = "auto";
+    }
+    window.KaiPresence = presenceOverride?.value || status.presence || "unknown";
+    document.getElementById("presence-status").textContent = presenceOverride
+      ? `Presence: ${presenceOverride.value} (your correction, 30 min)`
+      : status.presence === "present" ? "Presence: possibly here (camera)"
+      : status.presence === "absent" ? "Presence: no person seen"
+      : "Presence: I'm not sure";
+    window.KaiCameraState = status.state;
+  } catch (_) {
+    document.getElementById("camera-note").textContent = "Camera status unavailable.";
+    document.getElementById("camera-indicator").textContent = "Camera status unavailable";
+    window.KaiPresence = presenceOverride?.value || "unknown";
+    document.getElementById("presence-status").textContent = presenceOverride
+      ? `Presence: ${presenceOverride.value} (your correction, 30 min)`
+      : "Presence: I'm not sure";
+  }
+}
+cameraMode.addEventListener("change", async () => {
+  const response = await fetch("/vision/camera/live", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled: cameraMode.value !== "disabled",
+      paused: cameraMode.value === "paused" }),
+  }).catch(() => null);
+  if (!response?.ok) cameraMode.value = "disabled";
+  refreshCamera();
+});
+refreshCamera();
+setInterval(refreshCamera, 30000);
 
 // The face draws itself; this is everything else the frame is good for.
 let currentActivity = "idle";
@@ -493,6 +767,7 @@ const CHAT_DAY_KEY = "kai.active-conversation-day";
 const log = document.getElementById("log");
 let conversation = null;
 let historyRevision = 0;
+let syncReady = Promise.resolve();
 function localDay() {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"),
@@ -552,8 +827,9 @@ async function restoreConversation() {
 const historyReady = restoreConversation();
 async function conversationId() {
   await historyReady;
+  await syncReady;
   if (conversation !== null) return conversation;
-  const made = await fetch("/memory/conversations", {
+  const made = await fetch("/memory/conversations/active", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: "{}",
@@ -565,24 +841,149 @@ async function conversationId() {
 
 const say = document.getElementById("say");
 const send = document.getElementById("send");
+// A persona switch, however it happened: send the next message to the fresh
+// The browser label is user-selected; it never asserts which models are online.
+const deviceControl = document.getElementById("device-id");
+const DRAFT_KEY = "kai.chat-draft";
+const UNCERTAIN_KEY = "kai.chat-uncertain";
+let pendingActiveId = null;
+const syncAdopt = document.getElementById("sync-adopt");
+function setSyncConflict(id) {
+  pendingActiveId = id;
+  syncAdopt.hidden = false;
+  setSyncStatus("Another device changed chats · draft kept");
+}
+try { say.value = sessionStorage.getItem(DRAFT_KEY) || ""; } catch (_) {}
+say.addEventListener("input", () => {
+  try { sessionStorage.setItem(DRAFT_KEY, say.value); } catch (_) {}
+});
+try { deviceControl.value = localStorage.getItem("kai.device-id") || "unknown"; } catch (_) {}
+if (!["unknown", "venus", "gaming-pc"].includes(deviceControl.value)) deviceControl.value = "unknown";
+deviceControl.addEventListener("change", () => {
+  try { localStorage.setItem("kai.device-id", deviceControl.value); } catch (_) {}
+});
+function setSyncStatus(text) {
+  document.getElementById("sync-status").textContent =
+    `${text} · this browser: ${deviceControl.value}`;
+}
+function markTurn(node, turn) {
+  if (turn.device_id) {
+    node.title = `Via ${turn.device_id}`;
+    node.dataset.device = turn.device_id;
+  }
+}
+async function showServerConversation(id, force = false) {
+  const revision = historyRevision;
+  const draft = say.value;
+  const response = await fetch(`/memory/conversations/${id}/turns`);
+  if (!response.ok) throw new Error("history unavailable");
+  const turns = await response.json();
+  if (!force && (send.disabled || say.value !== draft ||
+      revision !== historyRevision)) return;
+  historyRevision++;
+  rememberConversation(id);
+  log.replaceChildren();
+  for (const turn of turns) {
+    markTurn(bubble(turn.role === "user" ? "you" : "kai", turn.content), turn);
+  }
+  if (!turns.length) emptyLog();
+  setSyncStatus(`History synced · conversation ${id}`);
+}
+syncReady = historyReady.then(async () => {
+  const response = await fetch("/memory/conversations/active", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preferred_id: conversation }),
+  });
+  if (!response.ok) throw new Error("sync unavailable");
+  const active = await response.json();
+  if (!say.value.trim()) await showServerConversation(active.id);
+  else if (conversation && active.id !== conversation) setSyncConflict(active.id);
+  else {
+    if (!conversation) rememberConversation(active.id);
+    setSyncStatus("History online · draft kept");
+  }
+}).catch(() => setSyncStatus("History offline · draft stays here"));
 document.getElementById("new-chat").addEventListener("click", () => {
   if (send.disabled || recording) return;
-  historyRevision++;
-  conversation = null;
-  voice.stop();
-  try {
-    localStorage.removeItem(CHAT_ID_KEY);
-    localStorage.setItem(CHAT_DAY_KEY, localDay());
-  } catch (_) {}
-  emptyLog();
-  say.focus();
+  syncReady = syncReady.then(async () => {
+    const response = await fetch("/memory/conversations/active", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ new_chat: true }),
+    });
+    if (!response.ok) throw new Error("new chat unavailable");
+    pendingActiveId = null;
+    syncAdopt.hidden = true;
+    say.value = "";
+    uncertainPrompt = null;
+    try {
+      sessionStorage.removeItem(DRAFT_KEY);
+      sessionStorage.removeItem(UNCERTAIN_KEY);
+    } catch (_) {}
+    historyRevision++;
+    rememberConversation((await response.json()).id);
+    voice.stop();
+    emptyLog();
+    say.focus();
+    setSyncStatus(`History synced · conversation ${conversation}`);
+  }).catch(() => setSyncStatus("New chat unavailable · current chat kept"));
 });
+syncAdopt.addEventListener("click", async () => {
+  if (!pendingActiveId || send.disabled) return;
+  try {
+    if (uncertainPrompt && conversation) {
+      const response = await fetch(`/memory/conversations/${conversation}/turns`);
+      if (!response.ok) throw new Error("old history unavailable");
+      const turns = await response.json();
+      if (turns.some((turn) => turn.role === "user" &&
+          turn.content === uncertainPrompt)) {
+        say.value = "";
+        uncertainPrompt = null;
+        sessionStorage.removeItem(DRAFT_KEY);
+        sessionStorage.removeItem(UNCERTAIN_KEY);
+      }
+    }
+    await showServerConversation(pendingActiveId, true);
+    pendingActiveId = null;
+    syncAdopt.hidden = true;
+  } catch (_) { setSyncStatus("History offline · draft stays here"); }
+});
+async function adoptSharedConversation(id) {
+  const response = await fetch("/memory/conversations/active", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ new_chat: true, preferred_id: id }),
+  });
+  if (response.ok) setSyncStatus(`History synced · conversation ${id}`);
+}
+async function refreshSharedConversation() {
+  if (send.disabled || recording || document.hidden) return;
+  try {
+    const response = await fetch("/memory/conversations/active");
+    if (!response.ok) throw new Error("offline");
+    const active = await response.json();
+    if (!active || active.id === conversation) {
+      pendingActiveId = null;
+      syncAdopt.hidden = true;
+      setSyncStatus(`History synced · conversation ${conversation || "new"}`);
+      return;
+    }
+    if (say.value.trim()) {
+      setSyncConflict(active.id);
+      return;
+    }
+    pendingActiveId = null;
+    syncAdopt.hidden = true;
+    await showServerConversation(active.id);
+  } catch (_) { setSyncStatus("History offline · draft stays here"); }
+}
+setInterval(refreshSharedConversation, 20000);
+window.addEventListener("online", refreshSharedConversation);
 
-// A persona switch, however it happened: send the next message to the fresh
+// A persona switch adopts its fresh conversation for the other signed-in browsers.
 // conversation it opened, and mark the change in the log. The body follows
 // through the avatar (window.KaiPersonas); the greeting arrives as the reply.
 function followPersona(swap, before) {
   rememberConversation(swap.conversation_id);
+  adoptSharedConversation(swap.conversation_id);
   const line = bubble("kai", "— now talking to " + swap.display_name + " —");
   line.classList.add("divider");
   // Above the reply that is already on screen waiting for its words, so the
@@ -653,6 +1054,7 @@ function bubble(cls, text) {
 const followupCard = document.getElementById("followup-card");
 const followupEnabled = document.getElementById("followups-enabled");
 const followupActivity = document.getElementById("followup-activity");
+const followupInitiative = document.getElementById("followup-initiative");
 let followupSettings = null;
 let visibleFollowup = null;
 function showFollowup(row) {
@@ -662,6 +1064,18 @@ function showFollowup(row) {
   document.getElementById("followup-topic").textContent = row.topic;
   document.getElementById("followup-reason").textContent = "Why: " + row.reason;
   document.getElementById("followup-opener").textContent = row.opener;
+  if (followupSettings?.initiative === "spoken" && !quietMode &&
+      window.KaiPresence === "present" && window.KaiWorkloadBusy === false &&
+      window.KaiSpeakOffer) {
+    const key = "kai.spoken-followup-id";
+    let prior = null;
+    try { prior = localStorage.getItem(key); } catch (_) {}
+    if (prior !== String(row.id)) {
+      if (window.KaiSpeakOffer(row.opener)) {
+        try { localStorage.setItem(key, String(row.id)); } catch (_) {}
+      }
+    }
+  }
 }
 async function refreshFollowups() {
   try {
@@ -669,6 +1083,7 @@ async function refreshFollowups() {
     followupSettings = list.settings;
     followupEnabled.checked = Boolean(list.settings.enabled);
     followupActivity.value = list.settings.activity;
+    followupInitiative.value = list.settings.initiative || "visual";
     document.getElementById("followup-quiet-start").value = list.settings.quiet_start;
     document.getElementById("followup-quiet-end").value = list.settings.quiet_end;
     document.getElementById("followup-min-hours").value = list.settings.min_hours;
@@ -688,7 +1103,8 @@ async function refreshFollowups() {
       line.appendChild(clear);
       review.appendChild(line);
     }
-    if (!list.settings.enabled || document.hidden || currentActivity !== "idle"
+    if (!list.settings.enabled || quietMode || window.KaiWorkloadBusy === true ||
+        document.hidden || currentActivity !== "idle"
         || send.disabled) {
       showFollowup(null);
       return;
@@ -726,6 +1142,18 @@ followupActivity.addEventListener("change", async () => {
     else refreshFollowups();
   } catch (_) { followupActivity.value = followupSettings.activity; }
 });
+followupInitiative.addEventListener("change", async () => {
+  if (!followupSettings) return;
+  const response = await fetch("/followups/settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...followupSettings,
+      initiative: followupInitiative.value }),
+  }).catch(() => null);
+  if (response?.ok) {
+    followupSettings = await response.json();
+    refreshFollowups();
+  } else followupInitiative.value = followupSettings.initiative || "visual";
+});
 for (const id of ["followup-quiet-start", "followup-quiet-end", "followup-min-hours"]) {
   document.getElementById(id).addEventListener("change", async () => {
     if (!followupSettings) return;
@@ -752,9 +1180,12 @@ document.querySelectorAll("[data-followup-choice]").forEach((button) => {
     if (!response.ok) return;
     const row = await response.json();
     showFollowup(null);
-    if (choice === "talk" && row.conversation_id) {
+    if ((choice === "talk" || choice === "together") && row.conversation_id) {
+      if (choice === "together" && sharedActivity !== "running") toggleActivity();
+      openChat(true);
       historyRevision++;
       rememberConversation(row.conversation_id);
+      adoptSharedConversation(row.conversation_id);
       log.replaceChildren();
       bubble("kai", row.opener);
       say.focus();
@@ -1036,6 +1467,9 @@ async function sendVoice(blob, type) {
     const form = new FormData();
     form.append("audio", blob, "voice." + ext);
     form.append("conversation_id", await conversationId());
+    form.append("device_id", deviceControl.value);
+    const hints = currentHints();
+    for (const [key, value] of Object.entries(hints)) form.append(key, value);
     form.append("use_tools", document.getElementById("tools").checked);
     const res = await fetch("/chat/voice", { method: "POST", body: form });
     if (res.status === 501) throw new Error("no-speech");
@@ -1089,7 +1523,7 @@ adultBox.addEventListener("change", () => {
 });
 try { speakBox.checked = localStorage.getItem("kai-speak") !== "off"; } catch (_) {}
 function speaking() {
-  return voiceReady && speakBox.checked && window.KaiAudioOutputEnabled !== false;
+  return !quietMode && voiceReady && speakBox.checked && window.KaiAudioOutputEnabled !== false;
 }
 
 const voice = (() => {
@@ -1152,7 +1586,7 @@ const voice = (() => {
   }
 
   function say(text) {
-    if (!ctx || !speaking() || !/[\\p{L}\\p{N}]/u.test(text)) return;
+    if (!ctx || !speaking() || !/[\\p{L}\\p{N}]/u.test(text)) return false;
     const gen = generation;
     const measured = turn;
     const controller = new AbortController();
@@ -1195,6 +1629,7 @@ const voice = (() => {
       if (notice && gen === generation) await play(notice, measured);
       if (gen === generation) await play(got.main, measured);
     }).finally(() => { pending--; });
+    return true;
   }
 
   function fetchVoice(text, signal) {
@@ -1213,6 +1648,8 @@ const voice = (() => {
     return new Promise((resolve) => {
       const src = ctx.createBufferSource();
       src.buffer = buffer;
+      if (src.playbackRate) src.playbackRate.value =
+        [0.85, 1, 1.25, 1.5].includes(window.KaiVoiceRate) ? window.KaiVoiceRate : 1;
       src.connect(analyser);
       src.onended = () => {
         if (measured && measured.interruptionStopCallMs === null) {
@@ -1299,6 +1736,7 @@ const voice = (() => {
 
   return { unlock, say, stop, beginTurn, heard, endTurn };
 })();
+window.KaiSpeakOffer = (text) => voice.say(text);
 
 speakBox.addEventListener("change", () => {
   const on = speakBox.checked;
@@ -1425,13 +1863,58 @@ function talkFor(text) {
   talkStop = setTimeout(stopTalking, Math.min(7000, 700 + (text || "").length * 45));
 }
 
+function currentHints() {
+  const manual = followupActivity.value;
+  return {
+    presence_hint: window.KaiPresence || "unknown",
+    presence_source: presenceOverride ? "manual" :
+      window.KaiCameraState === "ready" ? "camera" : "unknown",
+    activity_hint: manual !== "available" ? manual :
+      window.KaiWorkloadBusy === true ? "busy" : "unknown",
+  };
+}
 
+
+let uncertainPrompt = null;
+try { uncertainPrompt = sessionStorage.getItem(UNCERTAIN_KEY); } catch (_) {}
 document.getElementById("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = say.value.trim();
   if (!prompt || send.disabled || recording) return;
+  await syncReady;
+  if (pendingActiveId) {
+    setSyncStatus("Choose Use current chat to keep this draft together");
+    return;
+  }
+  if (uncertainPrompt === prompt && conversation !== null) {
+    try {
+      const response = await fetch(`/memory/conversations/${conversation}/turns`);
+      if (!response.ok) throw new Error("history unavailable");
+      const turns = await response.json();
+      if (turns.some((turn) => turn.role === "user" && turn.content === prompt)) {
+        await showServerConversation(conversation, true);
+        say.value = "";
+        uncertainPrompt = null;
+        try {
+          sessionStorage.removeItem(DRAFT_KEY);
+          sessionStorage.removeItem(UNCERTAIN_KEY);
+        } catch (_) {}
+        return;
+      }
+      uncertainPrompt = null;
+      try { sessionStorage.removeItem(UNCERTAIN_KEY); } catch (_) {}
+    } catch (_) {
+      setSyncStatus("Delivery unconfirmed · reconnect before resending");
+      return;
+    }
+  }
 
   send.disabled = true; mic.disabled = true;
+  uncertainPrompt = prompt;
+  try {
+    sessionStorage.setItem(DRAFT_KEY, prompt);
+    sessionStorage.setItem(UNCERTAIN_KEY, prompt);
+  } catch (_) {}
   voice.unlock();                   // keep audio unlock in the submit gesture
   voice.stop();
   voice.beginTurn("text");
@@ -1471,6 +1954,8 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
       body: JSON.stringify({
         prompt,
         conversation_id: await conversationId(),
+        device_id: deviceControl.value,
+        ...currentHints(),
         // The box `/chat` has always had, and this page did not - so the
         // surface that replaced it could not reach a single one of Kai's
         // tools, `read_own_condition` included. Unticked by default: tool
@@ -1513,10 +1998,22 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     }
     spoken.flush();
     voice.endTurn();
+    uncertainPrompt = null;
+    try {
+      sessionStorage.removeItem(DRAFT_KEY);
+      sessionStorage.removeItem(UNCERTAIN_KEY);
+    } catch (_) {}
     if (first) answer.remove();
   } catch (err) {
     voice.endTurn();
     answer.remove();
+    uncertainPrompt = prompt;
+    if (!say.value.trim()) say.value = prompt;
+    try {
+      sessionStorage.setItem(DRAFT_KEY, say.value);
+      sessionStorage.setItem(UNCERTAIN_KEY, prompt);
+    } catch (_) {}
+    setSyncStatus("Delivery unconfirmed · draft kept for verification");
     bubble("err", "Kai did not answer: " + err.message);
   } finally {
     stopTalking();
