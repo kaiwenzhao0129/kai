@@ -210,6 +210,12 @@ uses `KAI_GAMING_PC_DIRECT_HOST`, it also tries the same URL through
 failed direct-link speed check remains a warning when the configured camera
 checks still succeed.
 
+If the workload URL times out, the state is unavailable, never idle. Phase 18
+adds an optional `gaming-pc[vision-deep]` role only when
+`KAI_DEEP_THINK_ENABLED=true`; the same camera workload gate remains required,
+and ordinary chat still cannot route to that node. The deployed `vision-only`
+role remains the default.
+
 To remove the PC detector, run elevated PowerShell:
 
 ```powershell

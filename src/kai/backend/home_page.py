@@ -248,7 +248,7 @@ body::after {
 .dots span:nth-child(3) { animation-delay: .32s; }
 @keyframes think { 0%,100% { opacity: .22; } 50% { opacity: .9; } }
 
-.compose { display: flex; gap: .55rem; padding: .7rem .8rem; align-items: flex-end;
+.compose { display: flex; flex-wrap: wrap; gap: .55rem; padding: .7rem .8rem; align-items: flex-end;
   border-top: 1px solid var(--edge); }
 #say {
   flex: 1; resize: none; min-height: 48px; max-height: 8.5rem; padding: .62rem .85rem;
@@ -264,6 +264,9 @@ body::after {
   font-weight: 500; transition: background 1.2s ease, opacity .2s ease;
 }
 #send:disabled { opacity: .45; cursor: default; }
+#deep-think { border: 1px solid var(--edge); border-radius: 14px; min-height: 48px;
+  padding: .55rem .8rem; cursor: pointer; background: rgba(127,127,127,.1);
+  color: var(--ink); font: inherit; touch-action: manipulation; }
 #new-chat {
   border: 1px solid var(--edge); border-radius: 14px; min-height: 48px;
   padding: .55rem .8rem; cursor: pointer; background: rgba(127,127,127,.1);
@@ -401,6 +404,7 @@ _BODY: Final[str] = """
       <button id="new-chat" type="button"
         title="Start a separate conversation">New chat</button>
       <button id="send" type="submit">Send</button>
+      <button id="deep-think" type="submit" title="Ask for a deliberate answer; Gaming PC only when verified idle">Deep Think</button>
     </form>
   </section>
 </div>
@@ -1879,6 +1883,7 @@ let uncertainPrompt = null;
 try { uncertainPrompt = sessionStorage.getItem(UNCERTAIN_KEY); } catch (_) {}
 document.getElementById("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const deepThink = event.submitter?.id === "deep-think";
   const prompt = say.value.trim();
   if (!prompt || send.disabled || recording) return;
   await syncReady;
@@ -1923,7 +1928,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
   bubble("you", prompt);
   say.value = ""; say.style.height = "auto";
   const reminder = /^remind me tomorrow to (.+?)[.!?]?$/i.exec(prompt);
-  if (reminder) {
+  if (reminder && !deepThink) {
     const topic = reminder[1].trim();
     const due = new Date();
     due.setDate(due.getDate() + 1);
@@ -1948,6 +1953,24 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
   let first = true;
 
   try {
+    if (deepThink) {
+      const response = await fetch("/chat/deep-think", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({prompt, conversation_id: await conversationId(),
+          device_id: deviceControl.value}),
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const result = await response.json();
+      if (result.notice) bubble("kai", result.notice);
+      answer.textContent = result.text;
+      answer.dataset.device = `${result.node} · ${result.model}`;
+      answer.title = `Answered on ${result.node} with ${result.model}`;
+      spoken.push(result.text); spoken.flush();
+      voice.endTurn();
+      uncertainPrompt = null;
+      try { sessionStorage.removeItem(DRAFT_KEY); sessionStorage.removeItem(UNCERTAIN_KEY); } catch (_) {}
+      return;
+    }
     const response = await fetch("/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

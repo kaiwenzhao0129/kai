@@ -1,4 +1,4 @@
-# Phases 14–19 — Trustworthy daily use
+# Phases 14–20 — Trustworthy daily use
 
 Planning baseline: 2026-10-09, following the owner's roadmap and the
 [Phase 13 local handoff](../docs/phase-13-handoff.md). Status notes below
@@ -6,8 +6,8 @@ identify subsequent implementation and live evidence separately from the
 remaining plan. Earlier Phase 13 work was preserved in the Phase 16 rollout
 commits. No additional subsystem is proposed.
 
-Priority: **reliability → voice → cross-day memory → ambient vision → routines
-→ richer embodiment**. Local inspection, small fixes, and focused tests may
+Priority: **reliability → voice → cross-day memory → ambient vision →
+console and optional reasoning → routines → richer embodiment**. Local inspection, small fixes, and focused tests may
 prepare later phases, but live acceptance proceeds in this order. Phase 13's
 physical touch/avatar checks are still open.
 
@@ -17,9 +17,9 @@ physical touch/avatar checks are still open.
   authorized the Phase 16 Venus deployment recorded in its handoff; future
   model loads, disk mounts, network/firewall changes, or live benchmarks still
   require the appropriate separate authorization.
-- Venus must remain useful without the Gaming PC. Keep the PC explicitly
-  vision-only; do not reload chat models there. Its only resident model in the
-  prior-session report was `qwen2.5vl:7b`, not a new measurement here.
+- Venus must remain useful without the Gaming PC. Its deployed Phase 17 role
+  remains `vision-only`; Phase 18 prepares a separately enabled `vision-deep`
+  role for user-invoked reasoning. No model is loaded by this local change.
 - Action approval and memory mutations retain the existing bearer-token
   boundary. Routines may prepare proposals, never approve themselves.
 - Do not invent or synthesize personal voice-reference recordings. Frames
@@ -128,14 +128,15 @@ requires a verified backup and migration/recovery plan before live use. See
 
 ## Phase 17 — Useful ambient vision
 
-**Local slice (2026-10-12):** See
+**Deployed to Venus at `24f9180` (2026-10-12):** See
 [Phase 17 local handoff](../docs/phase-17-local-handoff.md). Camera status now
 distinguishes disabled, user-paused, busy, unavailable, unknown, stale, and
 ready. Transient descriptions are deduplicated in memory, with no frame archive.
 The same slice adds conservative companion controls, voice speed, and a shared
 daily chat pointer to support the requested embodied experience. Local tests
 pass; physical camera, touch, GPU telemetry, and cross-device acceptance remain
-open. Phase 16 stays complete. Phase 18 and Phase 19 remain uncompleted.
+open. The Venus workload endpoint timed out after deployment, so live camera
+observation stayed fail-closed. Phase 16 stays complete.
 
 **Outcome:** relevant environmental observations without a silent video archive.
 
@@ -154,7 +155,24 @@ silently replayed after recovery.
 leave chat unaffected. Do not load a chat model to repair vision. See
 [vision](../docs/vision.md).
 
-## Phase 18 — Bounded personal routines
+## Phase 18 — Deep Think node and console clarity
+
+**Local preparation (2026-10-12):** See the
+[Phase 18 local handoff](../docs/phase-18-local-handoff.md). This phase is
+inserted before routines; the previous Phase 18 and 19 are now 19 and 20.
+The console reports separate machine status and workload uncertainty. Ordinary
+chat stays on Venus. Deep Think is user-invoked and disabled by default; a
+future live enablement requires an explicit role/configuration change and a
+verified PC workload endpoint. No model or machine state changed in this slice.
+
+**Acceptance scenario:** review Venus and Gaming PC cards, simulate stale and
+unavailable telemetry, then invoke Deep Think with the PC idle, busy, unknown,
+and offline. Confirm the result returns to the same Kai conversation, a fallback
+is visible, vision and reasoning do not overlap, and approvals stay token-only.
+Do not call this complete until the physical dashboard and GPU policy are
+checked on the actual machines.
+
+## Phase 19 — Bounded personal routines
 
 **Outcome:** dependable preparation without unreviewed external changes.
 
@@ -173,7 +191,7 @@ never replay a stale approved action merely because connectivity returned.
 an explicit safe retry. Do not add a second scheduler or independent approval
 system. See [tools](../docs/tools.md).
 
-## Phase 19 — A more convincing companion
+## Phase 20 — A more convincing companion
 
 **Outcome:** gestures, gaze, posture, and expression match what Kai says.
 

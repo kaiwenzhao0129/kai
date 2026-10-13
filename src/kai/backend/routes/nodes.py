@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter
 
@@ -79,6 +80,7 @@ def compute(nodes: NodesDep, config: ConfigDep) -> dict[str, Any]:
     """
     labels = dict(config.backend.node_labels)
     known = list(nodes.list())
+    local = config.nodes.local_name
     by_url = {node.base_url.rstrip("/"): node for node in known}
 
     def label(name: str | None) -> str | None:
@@ -113,9 +115,18 @@ def compute(nodes: NodesDep, config: ConfigDep) -> dict[str, Any]:
         machines.append(
             {
                 "name": node.name,
+                "local": node.name == local,
                 "label": label(node.name),
                 "status": node.status.value if held is None else "online",
                 "known": held is not None,
+                "last_seen": node.last_seen.isoformat() if node.last_seen else None,
+                "link": (
+                    "direct cable" if urlsplit(node.base_url).hostname ==
+                    config.backend.gaming_pc_direct_host else
+                    "Tailscale" if urlsplit(node.base_url).hostname ==
+                    config.backend.gaming_pc_tailscale_host else
+                    "local" if node.name == local else "unknown"
+                ),
                 "models": models,
             }
         )
@@ -141,7 +152,6 @@ def compute(nodes: NodesDep, config: ConfigDep) -> dict[str, Any]:
             }
         )
 
-    local = config.nodes.local_name
     vision_node = by_url.get(config.vision.base_url.rstrip("/"))
     vision_name = vision_node.name if vision_node else local
     routes: dict[str, Any] = {
@@ -152,6 +162,11 @@ def compute(nodes: NodesDep, config: ConfigDep) -> dict[str, Any]:
             "node": vision_name,
             "label": label(vision_name),
             "model": config.vision.model,
+        }
+    if config.deep_think.enabled:
+        routes["deep think"] = {
+            "node": "gaming-pc", "label": label("gaming-pc"),
+            "model": config.deep_think.model,
         }
     if config.brain.adult_model:
         routes["uncensored"] = {

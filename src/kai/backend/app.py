@@ -23,18 +23,17 @@ from kai.backend.actions import Registry as ActionRegistry
 from kai.backend.auth import install_auth
 from kai.backend.camera import CameraCapture
 from kai.backend.camera_monitor import CameraMonitor
-from kai.backend.fleet import FleetMonitor
 from kai.backend.device import Device, Touches
 from kai.backend.errors import install_handlers
+from kai.backend.fleet import FleetMonitor
 from kai.backend.interface import Interface
 from kai.backend.memory_worker import ConsolidationStatus
-from kai.backend.routine_agent import BriefingBus, DailyRoutineAgent
-from kai.backend.speech_interrupt import SpeechInterruptState
 from kai.backend.personas import PersonaService
 from kai.backend.routes import canvas as canvas_routes
 from kai.backend.routes import chat, pending, system
 from kai.backend.routes import companion as companion_routes
 from kai.backend.routes import console as console_routes
+from kai.backend.routes import deep_think as deep_think_routes
 from kai.backend.routes import device as device_routes
 from kai.backend.routes import diary as diary_routes
 from kai.backend.routes import events as event_routes
@@ -57,6 +56,7 @@ from kai.backend.routes import tasks as task_routes
 from kai.backend.routes import tools as tool_routes
 from kai.backend.routes import vision as vision_routes
 from kai.backend.routes import wardrobe as wardrobe_routes
+from kai.backend.routine_agent import BriefingBus, DailyRoutineAgent
 from kai.backend.routing import BrainProvider, Selector
 from kai.backend.runtime import Runtime
 from kai.backend.runtime_state import load_device_state, save_runtime_state
@@ -67,6 +67,7 @@ from kai.backend.scheduler import (
     ensure_self_check,
 )
 from kai.backend.speakup import Said
+from kai.backend.speech_interrupt import SpeechInterruptState
 from kai.backend.wardrobe_presets import WardrobePresets
 from kai.brain import Brain
 from kai.canvas import Canvas
@@ -792,7 +793,8 @@ def create_app(
     @app.middleware("http")
     async def interrupt_voice_on_new_turn(request, call_next):
         if request.method == "POST" and request.url.path in {
-            "/chat", "/chat/stream", "/chat/voice", "/chat/image"
+            "/chat", "/chat/stream", "/chat/voice", "/chat/image",
+            "/chat/deep-think",
         }:
             voice_engine = getattr(request.app.state, "voice", None)
             interrupt = getattr(voice_engine, "interrupt", None)
@@ -807,6 +809,7 @@ def create_app(
     install_handlers(app)
     app.include_router(system.router)
     app.include_router(chat.router)
+    app.include_router(deep_think_routes.router)
     app.include_router(memory_routes.router)
     app.include_router(diary_routes.router)
     app.include_router(login_routes.router)

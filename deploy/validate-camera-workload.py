@@ -101,8 +101,8 @@ def request_json_with_fallback(
     raise last_error  # type: ignore[misc]
 
 
-def vision_node_aligned(raw: str, vision_url: str) -> bool:
-    """Require one explicitly vision-only Ollama satellite, without probing it."""
+def vision_node_aligned(raw: str, vision_url: str, *, deep_enabled: bool = False) -> bool:
+    """Require the explicitly scoped Ollama satellite, without probing it."""
     gaming = []
     seen = set()
     for entry in raw.split(","):
@@ -115,7 +115,7 @@ def vision_node_aligned(raw: str, vision_url: str) -> bool:
             return False
         name = match.group(1).strip()
         role = (match.group(2) or "").strip().lower()
-        if not name or name in seen or role not in ("", "vision-only"):
+        if not name or name in seen or role not in ("", "vision-only", "vision-deep"):
             return False
         seen.add(name)
         if name == "gaming-pc":
@@ -127,7 +127,7 @@ def vision_node_aligned(raw: str, vision_url: str) -> bool:
                 )
             )
     return bool(vision_url) and gaming == [
-        ("vision-only", "ollama", vision_url.rstrip("/"))
+        ("vision-deep" if deep_enabled else "vision-only", "ollama", vision_url.rstrip("/"))
     ]
 
 
@@ -166,14 +166,17 @@ def main() -> int:
     tailnet_host = (
         env.get("KAI_GAMING_PC_TAILSCALE_HOST", "").strip() or "100.114.70.81"
     )
-    node_match = vision_node_aligned(env.get("KAI_NODES", ""), vision_url)
+    deep_enabled = env.get("KAI_DEEP_THINK_ENABLED", "false").lower() == "true"
+    node_match = vision_node_aligned(env.get("KAI_NODES", ""), vision_url,
+                                     deep_enabled=deep_enabled)
+    role_label = "vision-deep" if deep_enabled else "vision-only"
     failures += not check(
         "Gaming PC node alignment",
         node_match,
         (
-            "gaming-pc[vision-only] matches KAI_VISION_BASE_URL"
+            f"gaming-pc[{role_label}] matches KAI_VISION_BASE_URL"
             if node_match
-            else "set gaming-pc[vision-only] to the same URL as KAI_VISION_BASE_URL"
+            else "set the Gaming PC scoped role to the same URL as KAI_VISION_BASE_URL"
         ),
     )
     configured = bool(workload_url and vision_url and model)

@@ -44,6 +44,16 @@ case "${KAI_TEST_SCOPE:-full}" in
             tests/test_observability.py tests/test_phase16.py \
             tests/test_router.py tests/test_tasks.py tests/test_voice.py
         ;;
+    phase18)
+        # Focused Linux gate for the console, scoped reasoning, and preserved
+        # camera/vision/auth behavior before the running backend is restarted.
+        .venv/bin/python -m pytest -q \
+            tests/test_phase18.py tests/test_phase17.py \
+            tests/test_backend_console.py tests/test_console_noticed.py \
+            tests/test_backend_login.py tests/test_backend_vision.py \
+            tests/test_camera_validator.py tests/test_config.py \
+            tests/test_router.py tests/test_auth.py tests/test_home_history.py
+        ;;
     *)
         echo "unknown KAI_TEST_SCOPE: ${KAI_TEST_SCOPE}" >&2
         exit 2

@@ -12,6 +12,7 @@ import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import Future
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,9 @@ class CameraMonitor:
         self._guard_thread: threading.Thread | None = None
         self._observer_thread: threading.Thread | None = None
         self._pending_vision: Future | None = None
+        self._capturing = False
+        self._reasoning_active = False
+        self._manual_vision_count = 0
         self._enabled = bool(config.live_enabled)
         self._paused = False
         if control_path is not None and control_path.exists():
@@ -82,6 +86,9 @@ class CameraMonitor:
 
     def availability(self) -> tuple[bool, str]:
         """Unknown workload or unreachable Ollama always means do not capture."""
+        with self._lock:
+            if self._reasoning_active:
+                return False, "camera waiting for Deep Think to release the GPU"
         if not self.config.workload_url:
             return False, "Gaming PC workload monitor is not configured"
         vision_urls = [
@@ -200,7 +207,7 @@ class CameraMonitor:
             return result
         allowed, reason = self.availability()
         if not allowed:
-            result["state"] = ("busy" if reason.startswith("camera paused for")
+            result["state"] = ("busy" if reason.startswith(("camera paused for", "camera waiting for"))
                                else "unavailable")
         elif result["last_seen"] is None:
             result["state"] = "unknown"
@@ -241,7 +248,42 @@ class CameraMonitor:
 
     def _observation_enabled(self) -> bool:
         with self._lock:
-            return self._enabled and not self._paused
+            return self._enabled and not self._paused and not self._reasoning_active
+
+    def reasoning_available(self) -> bool:
+        with self._lock:
+            return not (self._reasoning_active or self._capturing or
+                        self._manual_vision_count or
+                        (self._pending_vision is not None and
+                         not self._pending_vision.done()))
+
+    def reserve_reasoning(self) -> bool:
+        """Reserve the PC GPU against this process's vision work."""
+        with self._lock:
+            if (self._reasoning_active or self._capturing or self._manual_vision_count or
+                    (self._pending_vision is not None and
+                     not self._pending_vision.done())):
+                return False
+            self._reasoning_active = True
+            self._idle.clear()
+            return True
+
+    def release_reasoning(self) -> None:
+        with self._lock:
+            self._reasoning_active = False
+
+    @contextmanager
+    def vision_lease(self):
+        """Keep an explicit vision request and Deep Think from overlapping."""
+        with self._lock:
+            if self._reasoning_active:
+                raise VisionUnavailableError("Gaming PC GPU is reserved for Deep Think")
+            self._manual_vision_count += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._manual_vision_count -= 1
 
     def _persist_control(self) -> None:
         if self.control_path is None:
@@ -295,7 +337,7 @@ class CameraMonitor:
 
     def _observe_once(self) -> None:
         with self._lock:
-            if not self._enabled or self._paused:
+            if not self._enabled or self._paused or self._reasoning_active:
                 return
             if self._pending_vision is not None and not self._pending_vision.done():
                 return
@@ -303,6 +345,10 @@ class CameraMonitor:
         if not allowed:
             self._publish(state="paused", reason=reason)
             return
+        with self._lock:
+            if not self._enabled or self._paused or self._reasoning_active:
+                return  # type: ignore[unreachable]  # state may change while availability probes
+            self._capturing = True
         try:
             self._publish(state="capturing", reason="capturing one transient frame")
             frame = self.camera.capture()
@@ -320,7 +366,7 @@ class CameraMonitor:
                 )
                 with self._lock:
                     if not self._enabled or self._paused:
-                        future.cancel()
+                        future.cancel()  # type: ignore[unreachable]  # user may stop during submit
                         return
                     self._pending_vision = future
                 self._publish(state="queued", reason="camera frame queued for vision")
@@ -333,6 +379,9 @@ class CameraMonitor:
             log.info("live camera observation paused: %s", exc)
             self._publish(state="paused", reason=str(exc))
             return
+        finally:
+            with self._lock:
+                self._capturing = False
         self._record_description(description)
 
     def _vision_completed(self, future: Future) -> None:
@@ -352,7 +401,7 @@ class CameraMonitor:
 
     def _record_description(self, description: Any) -> None:
         with self._lock:
-            if not self._enabled or self._paused:
+            if not self._enabled or self._paused or self._reasoning_active:
                 return
             previous = self._snapshot["last_description"]
             repeated = (previous is not None and

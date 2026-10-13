@@ -117,6 +117,7 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .pill.bad { color: var(--bad); border-color: var(--bad); }
 .pill.ok { color: var(--ok); border-color: var(--ok); }
+.pill.warn { color: var(--waiting); border-color: var(--waiting); }
 .empty { color: var(--muted); font-style: italic; }
 .left { color: var(--muted); }
 .soon { color: var(--waiting); font-weight: 600; }
@@ -191,6 +192,54 @@ details.token input {
   animation: spin .8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .compute .spin { animation: none; } }
+/* Phase 18: the same server-rendered console, arranged for quick scanning. */
+:root { --bg: #f4f0e8; --card: #fffdf9; --ink: #24231f;
+  --muted: #595d60; --rule: #d9d2c7; --accent: #275b70;
+  --ok: #17654b; --bad: #a32f31; --waiting: #8a580e; }
+body { padding: 0 1rem 3rem; background: radial-gradient(circle at 85% 0%, #e7ece8, transparent 36%), var(--bg); }
+main { max-width: 78rem; }
+.mast { padding: 1.5rem 0 1.15rem; display: flex; justify-content: space-between;
+  align-items: flex-start; gap: 1rem; }
+.mast h1 { font-size: clamp(1.75rem, 3vw, 2.65rem); letter-spacing: -.035em; }
+.mast .sub { max-width: 43rem; }
+.summary { display: inline-flex; align-items: center; gap: .45rem; border-radius: 999px;
+  padding: .35rem .7rem; border: 1px solid var(--rule); background: var(--card);
+  font-size: .86rem; font-weight: 700; white-space: nowrap; }
+.summary.ok { color: var(--ok); }.summary.bad { color: var(--bad); }
+.summary.warn { color: var(--waiting); }
+.jump { display: flex; flex-wrap: wrap; gap: .55rem; margin: 0 0 1.2rem; }
+.jump a { color: var(--accent); background: var(--card); border: 1px solid var(--rule);
+  border-radius: 999px; padding: .42rem .8rem; min-height: 44px; display: inline-flex;
+  align-items: center; text-decoration: none; font-weight: 650; }
+.jump a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.section { margin: 1.4rem 0 2rem; scroll-margin-top: 1rem; }
+.section h2 { font-size: 1rem; text-transform: none; letter-spacing: 0;
+  color: var(--ink); margin: 0 0 .7rem; }
+.section-note { color: var(--muted); margin: -.3rem 0 .8rem; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+.grid > .card { margin: 0; min-width: 0; }
+.system-card { min-height: 12rem; }
+.system-card h3 { margin: 0 0 .45rem; font-size: 1.1rem; }
+.system-card dl { display: grid; grid-template-columns: 7rem minmax(0,1fr); gap: .25rem .65rem;
+  margin: .6rem 0 0; font-size: .88rem; }
+.system-card dt { color: var(--muted); }.system-card dd { margin: 0; overflow-wrap: anywhere; }
+.alerts { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.alert { border: 1px solid var(--rule); border-left: 4px solid var(--waiting);
+  border-radius: 8px; background: var(--card); padding: .65rem .8rem; }
+.alert.bad { border-left-color: var(--bad); }.alert p { margin: .1rem 0 0; color: var(--muted); }
+.activity-list { display: grid; gap: .5rem; }
+.activity-row { background: var(--card); border: 1px solid var(--rule);
+  border-radius: 8px; padding: .65rem .8rem; }
+.activity-row strong { display: block; }.activity-row small { color: var(--muted); }
+.compute { position: static; margin: .6rem 0; box-shadow: none; }
+.card { border-radius: 12px; box-shadow: 0 8px 26px rgba(55,45,28,.045); }
+@media (max-width: 700px) { .grid { grid-template-columns: 1fr; }
+  .mast { display: block; }.summary { margin-top: .6rem; }
+  .actions { flex-wrap: wrap; }.rows { grid-template-columns: 1fr; }
+  .system-card dl { grid-template-columns: 6rem minmax(0,1fr); } }
+@media (prefers-color-scheme: dark) { :root { --bg: #181b1b; --card: #232827;
+  --ink: #f3f0e9; --muted: #b7bcb7; --rule: #59615d; --accent: #91cde0;
+  --ok: #83d9b5; --bad: #ffa5a0; --waiting: #f1c578; } }
 """
 
 # Kept small and readable on purpose. The page is server-rendered and this is the
@@ -531,15 +580,102 @@ function drawCompute(data) {
   }
   strip.append(g);
 }
+let lastCompute = null, lastComputeAt = null;
+let lastWorkload = null, lastWorkloadAt = null;
+function systemCard(name, node, workload, sampledAt, fresh, workloadAt) {
+  const card = el('article', 'card system-card');
+  const heading = el('h3', '', name);
+  const current = !!node?.known && fresh;
+  let status = !fresh && sampledAt ? 'stale' : !node || !node.known ? 'unavailable' : 'healthy';
+  if (name === 'Gaming PC' && status === 'healthy') {
+    status = workload?.state === 'idle' ? 'healthy' :
+      workload?.state === 'busy' ? 'busy' : workload?.state || 'unknown';
+  }
+  card.append(heading, el('span', 'pill ' + (status === 'healthy' ? 'ok' :
+    status === 'busy' || status === 'stale' || status === 'unknown' ? 'warn' : 'bad'), status));
+  const rows = el('dl');
+  function row(key, value) { rows.append(el('dt', '', key), el('dd', '', value)); }
+  row('Observed', sampledAt ? new Date(sampledAt).toLocaleTimeString() : 'never');
+  row('Device', node?.label || name);
+  row('Link', node?.link || 'unknown');
+  const models = node?.models || [];
+  row('Models', current ? (models.length ? models.map(m =>
+    `${short(m.name)} · ${gib(m.vram_mib)} GiB VRAM${m.spilled ? ' · CPU spill' : ''}`
+  ).join('; ') : 'none resident') : 'unavailable');
+  if (name === 'Gaming PC') {
+    const state = workload?.state || 'unavailable';
+    row('Workload', state + (workload?.reason ? ` · ${workload.reason}` : ''));
+    row('Signal checked', workloadAt ? new Date(workloadAt).toLocaleTimeString() : 'never');
+    row('GPU use', 'not reported by this endpoint');
+  } else {
+    const gpu = lastCompute?.gpus?.[0];
+    row('GPU', gpu ? `${gib(gpu.memory_used_mib)} / ${gib(gpu.memory_total_mib)} GiB · ${gpu.utilization_percent}%` : 'unavailable');
+  }
+  card.append(rows);
+  return card;
+}
+function showTelemetry(data, workload, camera, sampledAt, fresh) {
+  const cards = document.getElementById('system-cards');
+  const nodes = data?.nodes || [];
+  cards.replaceChildren(
+    systemCard('Venus', nodes.find(n => n.local), null, sampledAt, fresh, null),
+    systemCard('Gaming PC', nodes.find(n => n.name === 'gaming-pc'), workload, sampledAt, fresh, lastWorkloadAt));
+  const activity = document.getElementById('compute-activity');
+  activity.replaceChildren();
+  for (const job of ['chat', 'vision', 'deep think']) {
+    const route = data?.routes?.[job];
+    const active = data?.busy?.find(call => call.node === route?.node && call.model === route?.model);
+    const gated = job === 'deep think' && workload?.state !== 'idle';
+    const state = !fresh ? 'stale' : active?.state ||
+      (job === 'vision' ? camera?.state || 'unavailable' :
+       gated ? 'unavailable' : route ? 'idle' : 'unavailable');
+    const reason = job === 'vision' ? camera?.reason : gated ? workload?.reason : null;
+    const line = el('div', 'activity-row');
+    line.append(el('strong', '', job + ' · ' + state),
+      el('small', '', (route ? `${route.label || route.node} · ${short(route.model)}` : 'No verified route')
+        + (reason ? ` · ${reason}` : '')));
+    activity.append(line);
+  }
+  if (['unavailable', 'unknown', 'stale'].includes(workload?.state)) {
+    const alert = document.getElementById('workload-alert') || el('div', 'alert bad');
+    alert.id = 'workload-alert';
+    alert.replaceChildren(el('strong', '', 'Gaming PC workload signal unavailable'),
+      el('p', '', 'Camera and Deep Think stay gated. Check the private workload endpoint and link from Venus; a model API response alone is not an idle signal.'));
+    document.getElementById('alerts').append(alert);
+  } else document.getElementById('workload-alert')?.remove();
+  const pc = nodes.find(n => n.name === 'gaming-pc');
+  if (!fresh || !pc?.known) {
+    const alert = document.getElementById('pc-link-alert') || el('div', 'alert bad');
+    alert.id = 'pc-link-alert';
+    alert.replaceChildren(el('strong', '', 'Gaming PC model link unavailable'),
+      el('p', '', 'Check the private link and model API from Venus. Kai continues on Venus; do not infer generation ability from cached node status.'));
+    document.getElementById('alerts').append(alert);
+  } else document.getElementById('pc-link-alert')?.remove();
+}
 async function pollCompute() {
-  try {
-    const response = await fetch('/nodes/compute', { credentials: 'same-origin' });
-    if (response.ok) drawCompute(await response.json());
-  } catch (_) { /* the next poll will say */ }
+  const [computeResult, workloadResult, cameraResult] = await Promise.allSettled([
+    fetch('/nodes/compute', {credentials: 'same-origin'}).then(r => {
+      if (!r.ok) throw Error('compute ' + r.status); return r.json(); }),
+    fetch('/vision/workload', {credentials: 'same-origin'}).then(r => {
+      if (!r.ok) throw Error('workload ' + r.status); return r.json(); }),
+    fetch('/vision/camera/live', {credentials: 'same-origin'}).then(r => {
+      if (!r.ok) throw Error('camera ' + r.status); return r.json(); }),
+  ]);
+  const data = computeResult.status === 'fulfilled' ? computeResult.value : null;
+  const workload = workloadResult.status === 'fulfilled' ? workloadResult.value :
+    {state: lastWorkload ? 'stale' : 'unavailable', reason: 'endpoint did not answer'};
+  if (workloadResult.status === 'fulfilled') {
+    lastWorkload = workload; lastWorkloadAt = new Date().toISOString();
+  }
+  if (data) { lastCompute = data; lastComputeAt = new Date().toISOString(); drawCompute(data); }
+  else document.getElementById('compute').textContent = 'Compute telemetry unavailable';
+  const camera = cameraResult.status === 'fulfilled' ? cameraResult.value :
+    {state: 'unavailable', reason: 'camera status endpoint did not answer'};
+  showTelemetry(data || lastCompute, workload, camera, lastComputeAt, !!data);
 }
 if (document.getElementById('compute')) {
   pollCompute();
-  setInterval(pollCompute, 3000);
+  setInterval(pollCompute, 10000);
 }
 
 """
@@ -625,10 +761,8 @@ def _noticed(count: int) -> str:
         f'<div class="noticed"><p class="what">Kai has noticed {count} '
         f"{things} about how you want it to behave.</p>"
         '<p class="summary">Nothing here is shaping replies. It will not until '
-        "you agree to it, one at a time.</p>"
-        '<button class="go" id="show-noticed">Show me</button>'
-        '<span class="said" id="noticed-said"></span>'
-        '<div id="noticed-list"></div></div>'
+        "you agree to it, one at a time. Review personal memory in its "
+        "dedicated view.</p></div>"
     )
 
 
@@ -656,10 +790,7 @@ def _candidates(count: int) -> str:
         "you have agreed to keep coming up.</p>"
         '<p class="summary">They already shape replies. Making one a trait '
         "changes who Kai is, which is more permanent - so it asks you for a "
-        "word, and nothing happens until you give one.</p>"
-        '<button class="go" id="show-candidates">Show me</button>'
-        '<span class="said" id="candidates-said"></span>'
-        '<div id="candidates-list"></div></div>'
+        "word in the dedicated memory view.</p></div>"
     )
 
 
@@ -837,6 +968,31 @@ def _health(dash: Any) -> str:
     )
 
 
+def _overview(dash: Any) -> tuple[str, str, str]:
+    """Summarise recorded checks without upgrading missing or old data."""
+    if dash.stopped:
+        return "Stopped", "bad", "Kai is stopped. Review the stop reason below."
+    if dash.checks_unreadable:
+        return "Checks unavailable", "bad", "The check recorder could not be read; inspect the recorder before trusting health."
+    if not dash.checks:
+        return "Health unknown", "warn", "No recorded checks are available yet."
+    now = datetime.now(UTC)
+    stale = [c for c in dash.checks if now - c.at > timedelta(minutes=dash.checks_stale_after_minutes)]
+    failing = [c for c in dash.checks if c.verdict == "fail" and c not in stale]
+    if failing:
+        names = ", ".join(c.name for c in failing)
+        return "Needs attention", "bad", f"Failing checks: {names}. Open Health for evidence and recovery details."
+    if stale:
+        return "Checks stale", "warn", "Some recorded checks are old. Run or inspect the health checks before acting on them."
+    if any(c.verdict not in {"pass", "skipped"} for c in dash.checks):
+        return "Health uncertain", "warn", "Some checks are unknown or unavailable. Read their recorded reasons below."
+    if all(c.verdict == "skipped" for c in dash.checks):
+        return "Checks skipped", "warn", "No check has passed in this snapshot."
+    if any(c.verdict == "skipped" for c in dash.checks):
+        return "Checks incomplete", "warn", "Some checks were skipped. Read their recorded reasons below."
+    return "Kai is responding", "ok", "Recorded checks have no current failures."
+
+
 def render(
     *,
     dashboard: Any,
@@ -865,20 +1021,43 @@ def render(
         if dashboard.stopped
         else ""
     )
+    headline, tone, explanation = _overview(dashboard)
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         "<title>Kai</title>"
         f"<style>{STYLE}</style></head><body><main>"
-        "<h1>Kai</h1>"
-        f'<p class="sub">What is waiting for you, and what it is doing. '
-        f'<a href="/">Talk to Kai</a>. '
-        f'<span class="asof">as of {_when(rendered_at)} &middot; '
-        f'<a href="/console">refresh</a></span></p>'
-        '<div class="compute" id="compute" aria-live="off">'
-        '<span class="grp"><span class="k">compute</span> checking...</span></div>'
+        '<header class="mast"><div><h1>Kai operations</h1>'
+        '<p class="sub">A clear view of the companion, both machines, and what needs a decision. '
+        '<a href="/">Talk to Kai</a> · '
+        f'<span class="asof">updated as of {_when(rendered_at)} · '
+        '<a href="/console">refresh</a></span></p></div>'
+        f'<span class="summary {tone}" role="status">{escape(headline)}</span></header>'
+        '<nav class="jump" aria-label="Console areas">'
+        '<a href="#overview">Overview</a><a href="#systems">Systems</a>'
+        '<a href="#activity">Activity</a><a href="#approvals">Approvals</a></nav>'
         f"{stopped}"
-        "<h2>Waiting for you</h2>"
+        '<section class="section" id="overview"><h2>Overview</h2>'
+        f'<div class="alerts" id="alerts" aria-live="polite"><div class="alert {tone}">'
+        f'<strong>{escape(headline)}</strong><p>{escape(explanation)}</p></div></div>'
+        f'{_health(dashboard)}</section>'
+        '<section class="section" id="systems"><h2>Systems</h2>'
+        '<p class="section-note">Fresh telemetry is labelled by observation time. '
+        'A reachable model server does not prove the workload gate is idle.</p>'
+        '<div class="grid" id="system-cards" aria-live="polite">'
+        '<div class="card system-card">Venus · checking telemetry…</div>'
+        '<div class="card system-card">Gaming PC · checking telemetry…</div></div>'
+        '<div class="compute" id="compute" aria-live="off">'
+        '<span class="grp"><span class="k">compute</span> checking...</span></div></section>'
+        '<section class="section" id="activity"><h2>Activity</h2>'
+        '<div class="activity-list" id="compute-activity" aria-live="polite">'
+        '<div class="activity-row">Waiting for telemetry…</div></div>'
+        '<h2>Runs and plans</h2>'
+        f'{_in_flight(running, plans, activity)}'
+        '<h2>Model usage</h2>'
+        f'{_usage(dashboard.models)}</section>'
+        '<section class="section" id="approvals"><h2>Approvals</h2>'
+        '<h2>Waiting for you</h2>'
         f"{_waiting(awaiting, remaining)}"
         "<h2>What Kai has noticed</h2>"
         f"{_noticed(noticed)}"
@@ -891,12 +1070,7 @@ def render(
         "never stored on the server."
         '<input id="token" type="password" autocomplete="off" '
         'placeholder="Bearer token"></label></details>'
-        "<h2>In flight</h2>"
-        f"{_in_flight(running, plans, activity)}"
-        "<h2>What the models did</h2>"
-        f"{_usage(dashboard.models)}"
-        "<h2>Health</h2>"
-        f"{_health(dashboard)}"
+        '</section>'
         "<h2>What Kai has noticed about itself</h2>"
         f"{_critique(findings or [])}"
         f"<footer>Kai {escape(version)} &middot; browsing uses your signed-in "

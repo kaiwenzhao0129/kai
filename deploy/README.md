@@ -396,3 +396,9 @@ an address.
 
 Install it to the host with `cp deploy/deploy.sh ~/kai/deploy.sh` — it runs from
 `~/kai/`, one level above this checkout.
+
+`KAI_TEST_SCOPE=phase18` selects the console, Deep Think, vision, camera,
+configuration, routing, authentication, and conversation-continuity tests for
+the Phase 18 rollout. The default remains the full suite. Set
+`KAI_SKIP_WARMUP=1` for a code-only rollout that does not issue model or voice
+warm-up requests.

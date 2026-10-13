@@ -262,6 +262,14 @@ that test rather than discovering the problem at runtime.
 
 ## What it does not do yet
 
+Phase 18 adds an explicit Deep Think path alongside this router. It is disabled
+by default and does not change ordinary chat routing: both `vision-only` and
+the future `vision-deep` Gaming PC role remain excluded from the general chat
+candidate set. The deliberate Deep Think request uses the configured PC model
+only after a definite idle workload signal and GPU lease; otherwise Venus
+answers with a visible notice. See
+[the local handoff](phase-18-local-handoff.md) for the configuration and limits.
+
 - **Nothing consumes it.** Chat still uses the configured brain directly.
   Wiring the request path through the router is worth doing when there is a
   second local model to choose between; today it would change no outcome and

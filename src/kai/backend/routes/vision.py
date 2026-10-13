@@ -12,6 +12,7 @@ Neither stores the image. See `kai/vision/__init__.py`.
 from __future__ import annotations
 
 import base64
+from contextlib import nullcontext
 
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -33,6 +34,10 @@ router = APIRouter(prefix="/vision", tags=["vision"])
 class LiveCameraControl(BaseModel):
     enabled: bool
     paused: bool = False
+
+
+def _vision_lease(camera_monitor, config):
+    return camera_monitor.vision_lease() if config.deep_think.enabled else nullcontext()
 
 
 def _to_schema(description: Description) -> ImageDescription:
@@ -60,26 +65,31 @@ def status(vision: VisionDep) -> VisionStatus:
 
 
 @router.post("/describe", response_model=ImageDescription, summary="Look at this")
-def describe(request: DescribeImageRequest, vision: VisionDep) -> ImageDescription:
+def describe(request: DescribeImageRequest, vision: VisionDep,
+             camera_monitor: CameraMonitorDep, config: ConfigDep) -> ImageDescription:
     """Describe a base64 image. The bytes are dropped once described."""
     try:
         data = base64.b64decode(request.image, validate=True)
     except Exception as exc:
         raise VisionError("image is not valid base64") from exc
 
-    return _to_schema(
-        vision.look(
-            data,
-            detail=Detail(request.detail),
-            source=request.source,
-            prompt=request.prompt,
+    with _vision_lease(camera_monitor, config):
+        if config.deep_think.enabled:
+            camera_monitor.require_available()
+        return _to_schema(
+            vision.look(
+                data,
+                detail=Detail(request.detail),
+                source=request.source,
+                prompt=request.prompt,
+            )
         )
-    )
 
 
 @router.post("/describe-path", response_model=ImageDescription, summary="Look at that")
 def describe_path(
-    request: DescribePathRequest, vision: VisionDep, config: ConfigDep
+    request: DescribePathRequest, vision: VisionDep, config: ConfigDep,
+    camera_monitor: CameraMonitorDep,
 ) -> ImageDescription:
     """Describe an image already on this machine.
 
@@ -88,7 +98,10 @@ def describe_path(
     first time they disagreed one of them would be wrong.
     """
     image = vision.read(request.path, allowed=config.tools.allowed_paths)
-    return _to_schema(vision.describe(image, Detail(request.detail), request.prompt))
+    with _vision_lease(camera_monitor, config):
+        if config.deep_think.enabled:
+            camera_monitor.require_available()
+        return _to_schema(vision.describe(image, Detail(request.detail), request.prompt))
 
 
 @router.post(
@@ -101,6 +114,7 @@ def describe_camera(
     camera: CameraDep,
     camera_monitor: CameraMonitorDep,
     vision: VisionDep,
+    config: ConfigDep,
 ) -> ImageDescription:
     """Capture one frame only for this explicit request, then describe and drop it."""
     if not vision.available:
@@ -109,18 +123,18 @@ def describe_camera(
             "requesting a camera frame."
         )
     camera_monitor.require_available()
-    frame = camera.capture()
-    # Capturing is local and quick; confirm the remote workload gate again
-    # immediately before transferring any pixels to the model.
-    camera_monitor.require_available()
-    return _to_schema(
-        vision.look(
-            frame,
-            detail=Detail(request.detail),
-            source="camera",
-            prompt=request.prompt,
+    with _vision_lease(camera_monitor, config):
+        frame = camera.capture()
+        # Confirm the gate immediately before transferring pixels to the PC.
+        camera_monitor.require_available()
+        return _to_schema(
+            vision.look(
+                frame,
+                detail=Detail(request.detail),
+                source="camera",
+                prompt=request.prompt,
+            )
         )
-    )
 
 
 @router.get("/camera/live", summary="Live camera recognition status")

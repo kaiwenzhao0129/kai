@@ -723,6 +723,17 @@ class CameraConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class DeepThinkConfig:
+    """Explicitly invoked reasoning on the shared Gaming PC GPU."""
+
+    enabled: bool = False
+    model: str = ""
+    base_url: str = ""
+    timeout_s: float = 120.0
+    context_tokens: int = 8192
+
+
+@dataclass(frozen=True, slots=True)
 class OutboundConfig:
     """How Kai reaches the user, if it can.
 
@@ -1058,6 +1069,7 @@ class Config:
     events: EventsConfig = EventsConfig()
     vision: VisionConfig = VisionConfig()
     camera: CameraConfig = CameraConfig()
+    deep_think: DeepThinkConfig = DeepThinkConfig()
     outbound: OutboundConfig = OutboundConfig()
     voice: VoiceConfig = VoiceConfig()
 
@@ -1103,9 +1115,9 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
         if name.endswith("]") and "[" in name:
             name, _, role = name.rpartition("[")
             role = role[:-1].strip().lower()
-            if role not in {"vision-only"}:
+            if role not in {"vision-only", "vision-deep"}:
                 raise ConfigError(
-                    f"KAI_NODES role {role!r} is unsupported; expected 'vision-only'"
+                    f"KAI_NODES role {role!r} is unsupported; expected 'vision-only' or 'vision-deep'"
                 )
         if "[" in name or "]" in name:
             raise ConfigError("KAI_NODES has malformed role brackets")
@@ -1556,6 +1568,19 @@ def load_config(
             "KAI_CAMERA_INTERVAL_S", get("KAI_CAMERA_INTERVAL_S", "60"), minimum=30
         ),
     )
+    deep_think = DeepThinkConfig(
+        enabled=_bool("KAI_DEEP_THINK_ENABLED", get("KAI_DEEP_THINK_ENABLED", "false")),
+        model=get("KAI_DEEP_THINK_MODEL", "").strip(),
+        base_url=get("KAI_DEEP_THINK_BASE_URL", "").strip().rstrip("/"),
+        timeout_s=_optional_float(
+            "KAI_DEEP_THINK_TIMEOUT_S", get("KAI_DEEP_THINK_TIMEOUT_S", "120"),
+            low=5.0, high=300.0,
+        ) or 120.0,
+        context_tokens=_int(
+            "KAI_DEEP_THINK_CONTEXT_TOKENS",
+            get("KAI_DEEP_THINK_CONTEXT_TOKENS", "8192"), minimum=1024,
+        ),
+    )
 
     events = EventsConfig(
         producers=frozenset(
@@ -1639,18 +1664,30 @@ def load_config(
         )
         if (
             vision_node is None
-            or vision_node.role != "vision-only"
+            or vision_node.role not in {"vision-only", "vision-deep"}
             or vision_node.runtime != "ollama"
             or vision_node.base_url.rstrip("/") != vision.base_url.rstrip("/")
         ):
             raise ConfigError(
-                "camera vision must use the gaming-pc[vision-only] Ollama node; "
+                "camera vision must use the gaming-pc[vision-only|vision-deep] Ollama node; "
                 "local fallback is forbidden"
             )
         if not camera.workload_url:
             raise ConfigError(
                 "KAI_CAMERA_LIVE_ENABLED requires KAI_CAMERA_WORKLOAD_URL; "
                 "camera processing fails closed without the PC workload monitor"
+            )
+
+    if deep_think.enabled:
+        deep_node = next((n for n in nodes.remote if n.name == "gaming-pc"), None)
+        if (not deep_think.model or not deep_think.base_url or
+                not camera.workload_url or deep_node is None or
+                deep_node.role != "vision-deep" or deep_node.runtime != "ollama" or
+                deep_node.base_url.rstrip("/") != deep_think.base_url or
+                vision.base_url.rstrip("/") != deep_think.base_url):
+            raise ConfigError(
+                "Deep Think requires a gaming-pc[vision-deep] Ollama node matching "
+                "the vision URL, a model, and the PC workload endpoint"
             )
 
     # Fail closed. These combinations are not "unusual" - they are an
@@ -1684,6 +1721,7 @@ def load_config(
         events=events,
         vision=vision,
         camera=camera,
+        deep_think=deep_think,
         outbound=outbound,
         personality=personality,
         speech=speech,

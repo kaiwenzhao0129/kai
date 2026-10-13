@@ -99,6 +99,7 @@ COOKIE_PATHS = frozenset(
         "/followups/current",
         "/vision/camera/live",
         "/vision/workload",
+        "/chat/deep-think/status",
         "/memory/conversations/active",
     }
 )
@@ -189,6 +190,7 @@ COOKIE_POSTS = frozenset(
     {
         "/chat/stream",
         "/chat/voice",
+        "/chat/deep-think",
         "/memory/conversations",
         "/memory/conversations/active",
         "/speech/say",
