@@ -31,6 +31,8 @@ from datetime import UTC, datetime, timedelta
 from html import escape
 from typing import Any
 
+from kai.backend.ui_theme import THEME_STYLE
+
 STYLE = """
 :root {
   color-scheme: light dark;
@@ -240,6 +242,119 @@ main { max-width: 78rem; }
 @media (prefers-color-scheme: dark) { :root { --bg: #181b1b; --card: #232827;
   --ink: #f3f0e9; --muted: #b7bcb7; --rule: #59615d; --accent: #91cde0;
   --ok: #83d9b5; --bad: #ffa5a0; --waiting: #f1c578; } }
+"""
+
+STYLE += THEME_STYLE + """
+/* The operations book belongs to the same room as Kai, with firmer hierarchy. */
+:root {
+  --bg:var(--kai-paper); --card:var(--kai-surface); --ink:var(--kai-ink);
+  --muted:var(--kai-muted); --rule:var(--kai-border);
+  --ok:var(--kai-good); --bad:var(--kai-bad); --waiting:var(--kai-gold);
+  --accent:var(--kai-forest);
+}
+body {
+  font-family:var(--kai-ui); color:var(--kai-ink);
+  background: radial-gradient(ellipse at 90% 0%, rgba(120,159,138,.17), transparent 44%),
+    repeating-linear-gradient(90deg, transparent 0 114px, rgba(83,67,43,.022) 115px 116px),
+    var(--kai-paper);
+  padding:1rem 1rem 3rem;
+}
+main { max-width:82rem; }
+.mast {
+  position:relative; padding:1.45rem 1.65rem; margin-bottom:.9rem;
+  border:1px solid var(--kai-border); border-radius:22px;
+  background:linear-gradient(115deg, var(--kai-raised), var(--kai-surface) 70%,
+    rgba(173,123,58,.12)); box-shadow:var(--kai-shadow);
+  align-items:center;
+}
+.mast::after { content:""; position:absolute; inset:.35rem; pointer-events:none;
+  border:1px solid rgba(173,123,58,.22); border-radius:17px; }
+.mast-identity { display:flex; gap:.85rem; align-items:center; min-width:0; }
+.mast h1 { font:clamp(1.9rem,3.1vw,2.8rem)/1.05 var(--kai-display);
+  letter-spacing:-.035em; color:var(--kai-ink); }
+.mast .sub { margin:.35rem 0 0; color:var(--kai-muted); max-width:48rem; }
+.mast a, footer a { color:var(--kai-forest); }
+.mast-actions { display:flex; flex-direction:column; gap:.4rem; align-items:flex-end;
+  z-index:1; }
+.summary { background:var(--kai-raised); border-color:var(--kai-border);
+  box-shadow:0 2px 0 rgba(83,64,37,.13); }
+.summary::before, .pill::before { content:""; display:inline-block; width:.55rem;
+  height:.55rem; margin-right:.15rem; border-radius:50%; background:currentColor; }
+.decision-count { font-size:.82rem; font-weight:700; text-decoration:none; }
+.jump { position:sticky; top:.35rem; z-index:6; padding:.35rem;
+  width:max-content; max-width:100%; border:1px solid var(--kai-border);
+  border-radius:16px; background:var(--kai-surface); box-shadow:var(--kai-shadow);
+  gap:.25rem; margin:0 0 1.3rem; }
+.jump a { color:var(--kai-ink); background:transparent; border-color:transparent;
+  border-radius:11px; min-height:48px; padding:.5rem .9rem; }
+.jump a:hover, .jump a:focus-visible { color:var(--kai-forest);
+  background:rgba(173,123,58,.14); border-color:var(--kai-border); }
+.section { scroll-margin-top:5.3rem; margin:1.4rem 0 2.2rem; }
+.section > h2:first-child { display:flex; align-items:center; gap:.55rem;
+  font:clamp(1.35rem,2vw,1.75rem)/1.1 var(--kai-display);
+  margin:0 0 .8rem; color:var(--kai-ink); }
+.chapter-number { display:grid; place-items:center; width:2rem; height:2rem;
+  border:1px solid var(--kai-gold); border-radius:50%;
+  color:var(--kai-forest); background:var(--kai-raised);
+  font:700 .65rem var(--kai-ui); letter-spacing:.05em; }
+.section > h2:not(:first-child) { font:1.25rem/1.2 var(--kai-display);
+  color:var(--kai-ink); margin:1.4rem 0 .65rem; }
+.section-note { color:var(--kai-muted); }
+.card, .alert, .activity-row, .compute {
+  border:1px solid var(--kai-border); background:var(--kai-surface);
+  box-shadow:0 5px 18px rgba(67,52,31,.055);
+}
+.card { border-radius:16px; }
+.grid { gap:.85rem; }
+.system-card { position:relative; overflow:hidden; min-height:14rem;
+  background:linear-gradient(155deg, var(--kai-raised), var(--kai-surface)); }
+.system-card::after { content:""; position:absolute; width:7.5rem; height:7.5rem;
+  right:-2rem; top:-2.5rem; border:1px solid rgba(173,123,58,.2);
+  border-radius:50%; pointer-events:none; }
+.system-card h3 { display:flex; align-items:center; gap:.55rem;
+  font:1.35rem/1.1 var(--kai-display); }
+.machine-glyph { display:grid; place-items:center; width:2rem; height:2rem;
+  flex:none; border-radius:10px; color:var(--kai-forest);
+  border:1px solid var(--kai-border); background:var(--kai-paper);
+  font:1.1rem/1 var(--kai-display); }
+.system-card dl { grid-template-columns:7.4rem minmax(0,1fr); gap:.4rem .7rem; }
+.system-card dt { color:var(--kai-muted); font-weight:650; }
+.system-card dd { color:var(--kai-ink); }
+.pill { line-height:1.65; background:var(--kai-raised); }
+.alert { border-radius:12px; border-left:4px solid var(--kai-gold);
+  background:var(--kai-raised); }
+.alert.bad { border-left-color:var(--kai-bad); }
+.alert strong { color:var(--kai-ink); }
+.alert p { color:var(--kai-muted); }
+.activity-row { border-radius:13px; border-left:3px solid var(--kai-forest); }
+.activity-row strong { font-family:var(--kai-display); font-size:1.12rem; }
+.activity-row small { color:var(--kai-muted); font-size:.82rem; }
+.compute { border-radius:13px; }
+.compute .chip { background:var(--kai-raised); }
+.card.waiting { border-left:4px solid var(--kai-gold);
+  background:linear-gradient(120deg, var(--kai-raised), var(--kai-surface)); }
+.card.waiting .goal { font:1.25rem/1.2 var(--kai-display); }
+button { border-radius:11px; font-weight:700; }
+button.go { color:var(--kai-surface); background:var(--kai-forest);
+  border-color:var(--kai-forest); }
+button.go:hover { background:var(--kai-forest-hover); }
+button.no { color:var(--kai-bad); }
+details.token { padding:.75rem 1rem; border:1px solid var(--kai-border);
+  border-radius:12px; background:var(--kai-surface); }
+footer { border-top:1px solid var(--kai-border); padding-top:1rem; }
+@media (max-width:900px) {
+  body { padding:.45rem .55rem 2rem; }
+  .mast { padding:1.2rem; }
+  .mast-identity { align-items:flex-start; }
+  .mast-actions { align-items:flex-start; margin:.7rem 0 0 3.3rem; }
+  .jump { width:100%; justify-content:space-around; flex-wrap:wrap; }
+  .jump a { flex:1; justify-content:center; padding:.5rem .55rem; }
+  .grid { grid-template-columns:1fr; }
+  .system-card dl { grid-template-columns:6.7rem minmax(0,1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .compute .spin { animation:none; }
+}
 """
 
 # Kept small and readable on purpose. The page is server-rendered and this is the
@@ -582,9 +697,21 @@ function drawCompute(data) {
 }
 let lastCompute = null, lastComputeAt = null;
 let lastWorkload = null, lastWorkloadAt = null;
+function observedTime(value) {
+  if (!value) return 'never';
+  const then = new Date(value);
+  if (Number.isNaN(then.getTime())) return 'unknown';
+  const seconds = Math.max(0, Math.floor((Date.now() - then.getTime()) / 1000));
+  const age = seconds < 60 ? `${seconds}s ago` :
+    seconds < 3600 ? `${Math.floor(seconds / 60)}m ago` :
+    `${Math.floor(seconds / 3600)}h ago`;
+  return `${then.toLocaleTimeString()} · ${age}`;
+}
 function systemCard(name, node, workload, sampledAt, fresh, workloadAt) {
   const card = el('article', 'card system-card');
-  const heading = el('h3', '', name);
+  const heading = el('h3');
+  heading.append(el('span', 'machine-glyph', name === 'Venus' ? '✦' : '◈'),
+    el('span', '', name));
   const current = !!node?.known && fresh;
   let status = !fresh && sampledAt ? 'stale' : !node || !node.known ? 'unavailable' : 'healthy';
   if (name === 'Gaming PC' && status === 'healthy') {
@@ -595,7 +722,7 @@ function systemCard(name, node, workload, sampledAt, fresh, workloadAt) {
     status === 'busy' || status === 'stale' || status === 'unknown' ? 'warn' : 'bad'), status));
   const rows = el('dl');
   function row(key, value) { rows.append(el('dt', '', key), el('dd', '', value)); }
-  row('Observed', sampledAt ? new Date(sampledAt).toLocaleTimeString() : 'never');
+  row('Observed', observedTime(sampledAt) + (!fresh && sampledAt ? ' · cached' : ''));
   row('Device', node?.label || name);
   row('Link', node?.link || 'unknown');
   const models = node?.models || [];
@@ -605,7 +732,8 @@ function systemCard(name, node, workload, sampledAt, fresh, workloadAt) {
   if (name === 'Gaming PC') {
     const state = workload?.state || 'unavailable';
     row('Workload', state + (workload?.reason ? ` · ${workload.reason}` : ''));
-    row('Signal checked', workloadAt ? new Date(workloadAt).toLocaleTimeString() : 'never');
+    row('Signal checked', observedTime(workloadAt) +
+      (state === 'stale' ? ' · cached' : ''));
     row('GPU use', 'not reported by this endpoint');
   } else {
     const gpu = lastCompute?.gpus?.[0];
@@ -1027,21 +1155,26 @@ def render(
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         "<title>Kai</title>"
         f"<style>{STYLE}</style></head><body><main>"
-        '<header class="mast"><div><h1>Kai operations</h1>'
-        '<p class="sub">A clear view of the companion, both machines, and what needs a decision. '
-        '<a href="/">Talk to Kai</a> · '
+        '<header class="mast"><div class="mast-identity">'
+        '<span class="kai-emblem" aria-hidden="true">✦</span><div>'
+        '<span class="kai-kicker">Kai · operations book</span><h1>Kai operations</h1>'
+        '<p class="sub">Both machines, current work, and decisions waiting for you. '
+        '<a href="/">Return to Kai</a> · '
         f'<span class="asof">updated as of {_when(rendered_at)} · '
-        '<a href="/console">refresh</a></span></p></div>'
-        f'<span class="summary {tone}" role="status">{escape(headline)}</span></header>'
+        '<a href="/console">refresh</a></span></p></div></div>'
+        '<div class="mast-actions">'
+        f'<span class="summary {tone}" role="status">{escape(headline)}</span>'
+        f'<a class="decision-count" href="#approvals">{len(awaiting)} '
+        f'{"decision" if len(awaiting) == 1 else "decisions"} waiting →</a></div></header>'
         '<nav class="jump" aria-label="Console areas">'
         '<a href="#overview">Overview</a><a href="#systems">Systems</a>'
         '<a href="#activity">Activity</a><a href="#approvals">Approvals</a></nav>'
         f"{stopped}"
-        '<section class="section" id="overview"><h2>Overview</h2>'
+        '<section class="section" id="overview"><h2><span class="chapter-number" aria-hidden="true">01</span>Overview</h2>'
         f'<div class="alerts" id="alerts" aria-live="polite"><div class="alert {tone}">'
         f'<strong>{escape(headline)}</strong><p>{escape(explanation)}</p></div></div>'
         f'{_health(dashboard)}</section>'
-        '<section class="section" id="systems"><h2>Systems</h2>'
+        '<section class="section" id="systems"><h2><span class="chapter-number" aria-hidden="true">02</span>Systems</h2>'
         '<p class="section-note">Fresh telemetry is labelled by observation time. '
         'A reachable model server does not prove the workload gate is idle.</p>'
         '<div class="grid" id="system-cards" aria-live="polite">'
@@ -1049,14 +1182,14 @@ def render(
         '<div class="card system-card">Gaming PC · checking telemetry…</div></div>'
         '<div class="compute" id="compute" aria-live="off">'
         '<span class="grp"><span class="k">compute</span> checking...</span></div></section>'
-        '<section class="section" id="activity"><h2>Activity</h2>'
+        '<section class="section" id="activity"><h2><span class="chapter-number" aria-hidden="true">03</span>Activity</h2>'
         '<div class="activity-list" id="compute-activity" aria-live="polite">'
         '<div class="activity-row">Waiting for telemetry…</div></div>'
         '<h2>Runs and plans</h2>'
         f'{_in_flight(running, plans, activity)}'
         '<h2>Model usage</h2>'
         f'{_usage(dashboard.models)}</section>'
-        '<section class="section" id="approvals"><h2>Approvals</h2>'
+        '<section class="section" id="approvals"><h2><span class="chapter-number" aria-hidden="true">04</span>Approvals</h2>'
         '<h2>Waiting for you</h2>'
         f"{_waiting(awaiting, remaining)}"
         "<h2>What Kai has noticed</h2>"

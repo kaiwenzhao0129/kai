@@ -200,14 +200,14 @@ def test_console_script_parses():
     if not shutil.which("node"):
         pytest.skip("Node unavailable")
     checked = subprocess.run(["node", "--check", "-"], input=SCRIPT,
-                             text=True, capture_output=True, timeout=10)
+                             text=True, encoding="utf-8", capture_output=True, timeout=10)
     assert checked.returncode == 0, checked.stderr
 
 
 def test_console_pc_card_does_not_turn_missing_or_old_workload_green():
     if not shutil.which("node"):
         pytest.skip("Node unavailable")
-    function = "function systemCard" + SCRIPT.split("function systemCard", 1)[1].split(
+    function = "function observedTime" + SCRIPT.split("function observedTime", 1)[1].split(
         "function showTelemetry", 1)[0]
     script = f"""
     function el(tag, cls, text) {{ return {{tag, className: cls || '',

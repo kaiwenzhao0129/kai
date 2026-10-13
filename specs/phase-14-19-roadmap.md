@@ -1,4 +1,4 @@
-# Phases 14–20 — Trustworthy daily use
+# Phases 14–21 — Trustworthy daily use
 
 Planning baseline: 2026-10-09, following the owner's roadmap and the
 [Phase 13 local handoff](../docs/phase-13-handoff.md). Status notes below
@@ -7,7 +7,7 @@ remaining plan. Earlier Phase 13 work was preserved in the Phase 16 rollout
 commits. No additional subsystem is proposed.
 
 Priority: **reliability → voice → cross-day memory → ambient vision →
-console and optional reasoning → routines → richer embodiment**. Local inspection, small fixes, and focused tests may
+console and optional reasoning → crafted interface → routines → richer embodiment**. Local inspection, small fixes, and focused tests may
 prepare later phases, but live acceptance proceeds in this order. Phase 13's
 physical touch/avatar checks are still open.
 
@@ -157,9 +157,10 @@ leave chat unaffected. Do not load a chat model to repair vision. See
 
 ## Phase 18 — Deep Think node and console clarity
 
-**Local preparation (2026-10-12):** See the
+**Deployed to Venus at `294d311` (2026-10-12):** See the
 [Phase 18 local handoff](../docs/phase-18-local-handoff.md). This phase is
-inserted before routines; the previous Phase 18 and 19 are now 19 and 20.
+inserted before routines. Deep Think remains disabled by default after deployment;
+its live GPU and workload acceptance is still open.
 The console reports separate machine status and workload uncertainty. Ordinary
 chat stays on Venus. Deep Think is user-invoked and disabled by default; a
 future live enablement requires an explicit role/configuration change and a
@@ -172,7 +173,23 @@ is visible, vision and reasoning do not overlap, and approvals stay token-only.
 Do not call this complete until the physical dashboard and GPU policy are
 checked on the actual machines.
 
-## Phase 19 — Bounded personal routines
+## Phase 19 — Kai's room and operations book
+
+**Local implementation (2026-10-13):** See the
+[Phase 19 local handoff](../docs/phase-19-local-handoff.md). The home and console
+share an original game-inspired visual language. Kai's avatar stays central,
+chat opens on request, and configuration moves into a separate room menu.
+The console retains Overview, Systems, Activity, and Approvals, with explicit
+observation ages and distinct workload evidence. This is local design and test
+evidence, not a deployed or physically calibrated touchscreen result.
+
+**Acceptance scenario:** on the actual ten-inch display, use portrait and
+landscape layouts to open and close chat, pet/feed/hug Kai, change voice and
+camera settings, read system and approval status, and deliberately invoke a
+Deep Think request. Verify touch reach, avatar rendering, live data ages,
+contrast, interruption, and safe fallback on busy/unknown/offline PC states.
+
+## Phase 20 — Bounded personal routines
 
 **Outcome:** dependable preparation without unreviewed external changes.
 
@@ -191,7 +208,7 @@ never replay a stale approved action merely because connectivity returned.
 an explicit safe retry. Do not add a second scheduler or independent approval
 system. See [tools](../docs/tools.md).
 
-## Phase 20 — A more convincing companion
+## Phase 21 — A more convincing companion
 
 **Outcome:** gestures, gaze, posture, and expression match what Kai says.
 

@@ -64,6 +64,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from kai.backend.ui_theme import THEME_STYLE
+
 _STYLE: Final[str] = """
 :root {
   color-scheme: light dark;
@@ -337,29 +339,221 @@ body::after {
 }
 """
 
+_GAME_STYLE: Final[str] = """
+/* A quiet character-menu language: paper, enamel, brass, and a room for Kai. */
+[hidden] { display:none !important; }
+:root {
+  --bg: var(--kai-paper); --panel: var(--kai-surface);
+  --edge: var(--kai-border); --ink: var(--kai-ink);
+  --muted: var(--kai-muted); --faint: var(--kai-muted);
+  --ok: var(--kai-good); --warn: var(--kai-gold); --dead: var(--kai-bad);
+  --bubble-you: rgba(41, 93, 84, .13);
+}
+body {
+  font-family: var(--kai-ui);
+  background: var(--kai-paper);
+}
+body::before {
+  background: radial-gradient(ellipse at 50% 38%, hsl(var(--mood) / .13), transparent 60%),
+    radial-gradient(circle at 8% 94%, rgba(173, 123, 58, .13), transparent 32%);
+}
+body::after {
+  background: repeating-linear-gradient(90deg, transparent 0 96px,
+      rgba(83, 67, 43, .025) 97px 98px),
+    linear-gradient(140deg, rgba(255,255,255,.24), transparent 55%);
+  mix-blend-mode: normal;
+}
+.shell { gap: .85rem; padding: .85rem; }
+.glass {
+  background: var(--kai-surface); border: 1px solid var(--kai-border);
+  border-radius: 24px; box-shadow: var(--kai-shadow);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.stage {
+  justify-content: flex-start; gap: .25rem; padding: 4.5rem 1.1rem 1.15rem;
+  background: radial-gradient(circle at 50% 34%, hsl(var(--mood) / .12), transparent 42%),
+    linear-gradient(155deg, var(--kai-raised), var(--kai-surface) 65%, var(--kai-paper));
+  isolation: isolate;
+}
+.stage::before, .stage::after {
+  content: ""; position: absolute; pointer-events: none; z-index: -1;
+  border: 1px solid rgba(173,123,58,.3); border-radius: 25px;
+}
+.stage::before { inset: .48rem; }
+.stage::after { inset: .8rem; border-color: rgba(173,123,58,.12); }
+.room-head {
+  position: absolute; top: 1.3rem; left: 1.55rem; right: 1.55rem;
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+}
+.room-identity { display: flex; align-items: center; gap: .7rem; }
+.room-identity strong { display:block; font: 1.1rem/1.1 var(--kai-display); }
+.room-actions { display:flex; gap:.5rem; align-items:center; }
+.room-actions a, .settings-toggle {
+  position: static; font-size: .85rem; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: .4rem; padding: .45rem .75rem; z-index: 4;
+}
+.room-actions a { color: var(--kai-ink); }
+.settings-toggle { font-weight: 700; }
+#stage {
+  flex: none; width: min(78%, 540px); height: min(46vh, 460px);
+  margin: .15rem auto .3rem; border-radius: 45% 45% 24px 24px;
+  border: 1px solid rgba(173,123,58,.36);
+  background: radial-gradient(ellipse at 50% 58%, hsl(var(--mood) / .2), transparent 62%),
+    linear-gradient(180deg, rgba(181,204,180,.16), rgba(236,214,168,.1));
+  box-shadow: inset 0 -26px 40px rgba(88,73,48,.09),
+    0 10px 25px rgba(85,67,37,.08);
+  overflow: hidden;
+}
+#stage::before { content:""; position:absolute; inset: .65rem; pointer-events:none;
+  border:1px solid rgba(173,123,58,.21); border-radius:inherit; }
+.shell:not(.chat-open) #stage { width:min(72%, 580px); height:min(47vh, 480px); }
+#stage.has-board { width:min(92%, 660px); }
+.name { font: clamp(1.75rem, 2.7vw, 2.3rem)/1.1 var(--kai-display);
+  color:var(--kai-ink); margin-top:.15rem; }
+.mood { color:var(--kai-forest); letter-spacing:.16em; font-weight:700; }
+.room-state { display:flex; flex-wrap:wrap; gap:.2rem .7rem; justify-content:center;
+  align-items:center; margin:.35rem 0 .55rem; font-size:.78rem; color:var(--kai-muted); }
+.room-state > * { margin:0; }
+#camera-indicator { color:var(--kai-forest); }
+.settings-panel #sync-status, .settings-panel #presence-status {
+  text-align:left; margin:.25rem 0; color:var(--kai-muted);
+}
+.stage-controls {
+  width:min(100%, 950px); display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:.55rem; margin:.35rem auto .15rem; align-items:stretch;
+}
+.control-group {
+  padding:.65rem; border:1px solid var(--kai-border); border-radius:18px;
+  background:rgba(255,255,255,.22); min-width:0;
+}
+.control-group h2 { margin:0 0 .5rem; color:var(--kai-forest);
+  font:700 .68rem/1.2 var(--kai-ui); letter-spacing:.15em; text-transform:uppercase; }
+.control-row { display:flex; flex-wrap:wrap; gap:.4rem; }
+.stage-controls button { display:inline-flex; align-items:center; justify-content:center;
+  gap:.35rem; min-height:54px; flex:1 1 auto; padding:.45rem .65rem;
+  border-radius:12px; font-weight:700; line-height:1.15; white-space:nowrap; }
+.stage-controls button[aria-pressed="true"] {
+  background:rgba(173,123,58,.18); border-color:var(--kai-gold);
+}
+.stage-controls button.tapped { background:rgba(173,123,58,.22);
+  border-color:var(--kai-gold); transform:translateY(1px); }
+.control-icon { display:inline-grid; place-items:center; width:1.25rem;
+  color:var(--kai-forest); font:1.2rem/1 var(--kai-display); }
+#touch-feedback { min-height:1.25rem; color:var(--kai-forest);
+  font:.78rem/1.3 var(--kai-ui); text-align:center; }
+.followup-card { width:min(100%, 800px); background:var(--kai-raised);
+  border-color:var(--kai-gold); box-shadow:var(--kai-shadow); }
+.followup-actions button { color:var(--kai-ink); background:var(--kai-surface);
+  border:1px solid var(--kai-border); border-radius:10px; }
+.settings-panel {
+  border:1px solid var(--kai-border); border-radius:22px 0 0 22px;
+  background:var(--kai-surface); box-shadow:-22px 0 60px rgba(31,49,40,.28);
+  padding:1.4rem; width:min(500px,calc(100vw - 1rem));
+}
+.settings-panel h2 { margin:0; font:2rem/1.1 var(--kai-display); }
+.settings-panel label { justify-content:space-between; gap:1rem; }
+.settings-panel select, .settings-panel input {
+  color:var(--kai-ink); background:var(--kai-raised);
+  border:1px solid var(--kai-border); border-radius:9px; padding:.3rem .55rem;
+}
+.settings-panel .tiles { justify-content:flex-start; margin:.8rem 0; }
+.settings-panel .links { justify-content:flex-start; }
+.settings-panel .links a { background:var(--kai-raised); border-color:var(--kai-border); }
+.settings-section { margin-top:1.15rem; padding-top:.85rem;
+  border-top:1px solid var(--kai-border); }
+.settings-section h3 { margin:0 0 .55rem; font:1.2rem/1.2 var(--kai-display); }
+.talk { border-color:var(--kai-border); background:var(--kai-surface); }
+.talk-head { display:flex; align-items:center; justify-content:space-between; gap:.5rem;
+  padding:.7rem .9rem; border-bottom:1px solid var(--kai-border); }
+.talk-head h2 { margin:.1rem 0 0; font:1.45rem/1.1 var(--kai-display); }
+.talk-head button { font:inherit; padding:.4rem .7rem; cursor:pointer; }
+#log { padding:1rem; }
+.msg { border-radius:15px; }
+.msg.kai { background:var(--kai-raised); border-color:var(--kai-border); }
+.msg.you { background:rgba(41,93,84,.13); border-color:var(--kai-border); }
+.compose { background:var(--kai-raised); border-color:var(--kai-border); }
+#say { background:var(--kai-surface); border-color:var(--kai-border); }
+#send { background:var(--kai-forest); color:var(--kai-surface); font-weight:700; }
+#send:hover { background:var(--kai-forest-hover); }
+#deep-think { border-color:var(--kai-gold); color:var(--kai-ink);
+  background:rgba(173,123,58,.16); font-weight:700; }
+#mic, #new-chat { background:var(--kai-surface); border:1px solid var(--kai-border); }
+#mic.recording { background:var(--kai-coral); color:#fff; }
+@media (min-width: 861px) and (orientation: landscape) {
+  .shell.chat-open { grid-template-columns:minmax(0,1.22fr) minmax(340px,.78fr); }
+  .shell.chat-open #stage { height:min(35vh,360px); width:min(76%,420px); }
+  .shell.chat-open .stage-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .shell.chat-open .control-group:last-child { grid-column:1 / -1; }
+}
+@media (max-width: 860px), (orientation: portrait) {
+  body { overflow:auto; }
+  .shell, .shell.chat-open, .shell.layout-horizontal.chat-open,
+  .shell.layout-vertical.chat-open { display:grid; grid-template-columns:1fr;
+    grid-template-rows:auto auto; height:auto; }
+  .stage { min-height:min(100svh, 820px); }
+  .shell:not(.chat-open) #stage, #stage { width:min(80%, 490px); height:min(43vh,490px); }
+  .stage-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .control-group:last-child { grid-column:1 / -1; }
+  .talk { min-height:70vh; height:auto; }
+  #log { min-height:30vh; }
+  .compose #say { flex-basis:100%; }
+}
+@media (max-width: 560px) {
+  .shell { padding:.35rem; }
+  .stage { padding:4.4rem .7rem 1rem; border-radius:17px; }
+  .room-head { left:1.1rem; right:1.1rem; }
+  .room-actions a { font-size:0; width:48px; }
+  .room-actions a::before { content:"◈"; font-size:1.2rem; }
+  .stage-controls { grid-template-columns:1fr; }
+  .control-group:last-child { grid-column:auto; }
+  .settings-panel { inset:.25rem; width:auto; border-radius:17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #avatar3d, #stage, body::before, body::after, .stage-controls button {
+    transition:none !important; animation:none !important; }
+}
+"""
+
 _BODY: Final[str] = """
 <div class="shell">
   <section class="glass stage">
-    <button type="button" class="settings-toggle" id="settings-open" aria-label="Open settings">Settings</button>
+    <header class="room-head">
+      <div class="room-identity"><span class="kai-emblem" aria-hidden="true">✦</span>
+        <div><span class="kai-kicker">Companion</span><strong>Kai's room</strong></div></div>
+      <div class="room-actions">
+        <a class="kai-button" href="/console" aria-label="Open system status">System status</a>
+        <button type="button" class="kai-button settings-toggle" id="settings-open"
+          aria-label="Open settings" aria-controls="settings-panel">Settings</button>
+      </div>
+    </header>
     <div id="stage">
       <div id="avatar3d" aria-hidden="true"></div>
     </div>
     <div class="name">Kai</div>
     <div class="mood" id="mood">connecting</div>
-    <div id="activity-status" aria-live="polite">Quietly here</div>
-    <div id="presence-status">Presence: unknown</div>
-    <div id="camera-indicator">Camera off</div>
-    <div id="sync-status">History: connecting</div>
+    <div class="room-state">
+      <div id="activity-status" aria-live="polite">Quietly here</div>
+      <div id="camera-indicator">Camera off</div>
+    </div>
+    <div id="touch-feedback" role="status" aria-live="polite"></div>
     <button type="button" id="sync-adopt" hidden>Use current chat for draft</button>
     <div class="stage-controls" aria-label="Interact with Kai">
-      <button type="button" id="chat-toggle" aria-expanded="false">Talk</button>
-      <button type="button" id="quick-mic">Listen</button>
-      <button type="button" data-touch="pat">Pet</button>
-      <button type="button" data-touch="feed">Feed</button>
-      <button type="button" data-touch="hug">Hug</button>
-      <button type="button" id="activity-toggle">Join me</button>
-      <button type="button" id="activity-end" hidden>End activity</button>
-      <button type="button" id="quiet-toggle" aria-pressed="false">Quiet mode</button>
+      <div class="control-group"><h2>Conversation</h2><div class="control-row">
+        <button class="kai-button" type="button" id="chat-toggle" aria-expanded="false"
+          aria-controls="conversation-panel"><span class="control-icon" aria-hidden="true">❝</span><span class="control-label">Talk</span></button>
+        <button class="kai-button" type="button" id="quick-mic"><span class="control-icon" aria-hidden="true">◉</span>Listen</button>
+      </div></div>
+      <div class="control-group"><h2>A little affection</h2><div class="control-row">
+        <button class="kai-button" type="button" data-touch="pat"><span class="control-icon" aria-hidden="true">♡</span>Pet</button>
+        <button class="kai-button" type="button" data-touch="feed"><span class="control-icon" aria-hidden="true">◒</span>Feed</button>
+        <button class="kai-button" type="button" data-touch="hug"><span class="control-icon" aria-hidden="true">✦</span>Hug</button>
+      </div></div>
+      <div class="control-group"><h2>Time together</h2><div class="control-row">
+        <button class="kai-button" type="button" id="activity-toggle"><span class="control-icon" aria-hidden="true">✧</span><span class="control-label">Join me</span></button>
+        <button class="kai-button" type="button" id="activity-end" hidden>End activity</button>
+        <button class="kai-button" type="button" id="quiet-toggle" aria-pressed="false"><span class="control-icon" aria-hidden="true">☾</span><span class="control-label">Quiet mode</span></button>
+      </div></div>
     </div>
     <div class="followup-card" id="followup-card" hidden aria-live="polite">
       <strong id="followup-topic"></strong>
@@ -373,21 +567,14 @@ _BODY: Final[str] = """
         <button type="button" data-followup-choice="disable">Don't bring this up again</button>
       </div>
     </div>
-    <div class="tiles">
-      <span class="tile" id="t-nodes">nodes <b>-</b></span>
-      <span class="tile" id="t-checks">checks <b>-</b></span>
-      <span class="tile" id="t-memories">memories <b>-</b></span>
-      <span class="tile" id="t-model">model <b>-</b></span>
-    </div>
-    <div class="links">
-      <a href="/console">System status</a>
-      <a href="/diary">Diary</a>
-      <a href="#" id="framing">Full body</a>
-      <a href="/avatar/" id="layout-switch">Character only</a>
-    </div>
   </section>
 
-  <section class="glass talk">
+  <section class="glass talk" id="conversation-panel" aria-label="Conversation with Kai">
+    <header class="talk-head"><div><span class="kai-kicker">Your story</span>
+      <h2>Conversation</h2></div>
+      <div><button class="kai-button" type="button" id="layout-open"
+        aria-label="Choose conversation layout">View</button>
+      <button class="kai-button" type="button" id="chat-close" aria-label="Close conversation">Close</button></div></header>
     <div id="log"><p class="empty">Say something to Kai.</p></div>
     <form class="compose" id="compose">
       <textarea id="say" rows="1" placeholder="Talk to Kai&#8230;"
@@ -409,7 +596,9 @@ _BODY: Final[str] = """
   </section>
 </div>
 <aside class="glass settings-panel" id="settings-panel" hidden aria-label="Kai settings">
-  <header><h2>Settings</h2><button type="button" id="settings-close">Close</button></header>
+  <header><div><span class="kai-kicker">The room menu</span><h2>Settings</h2></div>
+    <button class="kai-button" type="button" id="settings-close">Close</button></header>
+  <div class="settings-section"><h3>Voice &amp; view</h3>
   <label>Speaking rate
     <select id="voice-rate" aria-label="Kai speaking rate">
       <option value="0.85">0.85×</option><option value="1">1×</option>
@@ -430,6 +619,12 @@ _BODY: Final[str] = """
       <option value="vertical">Stacked</option>
     </select>
   </label>
+  <div class="links">
+    <a href="/diary">Diary</a>
+    <a href="#" id="framing">Full body</a>
+    <a href="/avatar/" id="layout-switch">Character only</a>
+  </div></div>
+  <div class="settings-section"><h3>Awareness &amp; privacy</h3>
   <label>Camera observation <select id="camera-mode">
     <option value="disabled">Off</option><option value="paused">Paused</option>
     <option value="enabled">On</option>
@@ -442,6 +637,15 @@ _BODY: Final[str] = """
     </select>
   </label>
   <p id="camera-note">Camera status unavailable.</p>
+  <div id="presence-status">Presence: unknown</div>
+  <div id="sync-status">History: connecting</div>
+  <div class="tiles">
+    <span class="tile" id="t-nodes">nodes <b>-</b></span>
+    <span class="tile" id="t-checks">checks <b>-</b></span>
+    <span class="tile" id="t-memories">memories <b>-</b></span>
+    <span class="tile" id="t-model">model <b>-</b></span>
+  </div></div>
+  <div class="settings-section"><h3>Follow-ups &amp; permissions</h3>
   <div class="lets-row">
       <label class="lets"><input type="checkbox" id="followups-enabled">
         <span>Let Kai offer follow-ups</span></label>
@@ -488,6 +692,7 @@ _BODY: Final[str] = """
       </div>
       <div id="followup-list"></div>
     </details>
+  </div>
 </aside>
 """
 
@@ -518,13 +723,26 @@ applyLayout();
 layoutMode.addEventListener("change", applyLayout);
 const settingsPanel = document.getElementById("settings-panel");
 const chatToggle = document.getElementById("chat-toggle");
+function setControlLabel(button, label) {
+  const text = button.querySelector(".control-label");
+  if (text) text.textContent = label;
+  else button.textContent = label;
+}
 function openChat(open) {
   shell.classList.toggle("chat-open", open);
   chatToggle.setAttribute("aria-expanded", String(open));
-  chatToggle.textContent = open ? "Hide chat" : "Talk";
-  if (open) document.getElementById("say").focus();
+  setControlLabel(chatToggle, open ? "Hide chat" : "Talk");
+  if (open) {
+    const stacked = matchMedia("(max-width: 860px), (orientation: portrait)").matches;
+    if (stacked) document.getElementById("conversation-panel").scrollIntoView({block: "start"});
+    document.getElementById("say").focus({preventScroll: stacked});
+  }
 }
 chatToggle.addEventListener("click", () => openChat(!shell.classList.contains("chat-open")));
+document.getElementById("chat-close").addEventListener("click", () => {
+  openChat(false);
+  chatToggle.focus();
+});
 document.getElementById("quick-mic").addEventListener("click", () => {
   openChat(true);
   document.getElementById("mic").click();
@@ -536,6 +754,20 @@ document.getElementById("settings-open").addEventListener("click", () => {
 document.getElementById("settings-close").addEventListener("click", () => {
   settingsPanel.hidden = true;
   document.getElementById("settings-open").focus();
+});
+document.getElementById("layout-open").addEventListener("click", () => {
+  settingsPanel.hidden = false;
+  layoutMode.focus();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (!settingsPanel.hidden) {
+    settingsPanel.hidden = true;
+    document.getElementById("settings-open").focus();
+  } else if (shell.classList.contains("chat-open")) {
+    openChat(false);
+    chatToggle.focus();
+  }
 });
 const rateControl = document.getElementById("voice-rate");
 try { rateControl.value = localStorage.getItem("kai.voice-rate") || "1"; } catch (_) {}
@@ -553,22 +785,23 @@ try { quietMode = localStorage.getItem("kai.quiet-mode") === "on"; } catch (_) {
 function setQuiet(on) {
   quietMode = on;
   quietToggle.setAttribute("aria-pressed", String(on));
-  quietToggle.textContent = on ? "Resume sound" : "Quiet mode";
+  setControlLabel(quietToggle, on ? "Resume sound" : "Quiet mode");
   if (on) voice.stop();
   try { localStorage.setItem("kai.quiet-mode", on ? "on" : "off"); } catch (_) {}
   if (on) showFollowup(null);
   else refreshFollowups();
 }
 quietToggle.setAttribute("aria-pressed", String(quietMode));
-quietToggle.textContent = quietMode ? "Resume sound" : "Quiet mode";
+setControlLabel(quietToggle, quietMode ? "Resume sound" : "Quiet mode");
 quietToggle.addEventListener("click", () => setQuiet(!quietMode));
 
 let sharedActivity = "stopped";
 const activityButton = document.getElementById("activity-toggle");
 const activityEnd = document.getElementById("activity-end");
 function updateActivity() {
-  activityButton.textContent = sharedActivity === "running" ? "Stop activity" :
-    sharedActivity === "paused" ? "Resume together" : "Join me";
+  setControlLabel(activityButton, sharedActivity === "running" ? "Stop activity" :
+    sharedActivity === "paused" ? "Resume together" : "Join me");
+  activityButton.setAttribute("aria-pressed", String(sharedActivity === "running"));
   document.getElementById("activity-status").textContent =
     sharedActivity === "running" ? "Resting together · tap to stop" :
     sharedActivity === "paused" ? "Activity paused" : "Quietly here";
@@ -605,6 +838,12 @@ document.querySelectorAll("[data-touch]").forEach((button) => {
     const action = button.dataset.touch;
     if (action === "pat") window.KaiBody?.pat();
     else window.KaiBody?.ask(action);
+    const feedback = document.getElementById("touch-feedback");
+    feedback.textContent = {pat: "A gentle pet", feed: "A little treat", hug: "A warm hug"}[action] || "Interaction";
+    button.classList.add("tapped");
+    setTimeout(() => button.classList.remove("tapped"), 350);
+    clearTimeout(window.KaiTouchFeedbackTimer);
+    window.KaiTouchFeedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 2500);
   });
 });
 
@@ -2044,7 +2283,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     say.focus();
   }
 });
-say.focus();
+if (shell.classList.contains("chat-open")) say.focus({preventScroll: true});
 """
 
 # The 3D avatar is an ES module served from /avatar (Module 35), and it pulls
@@ -2135,7 +2374,8 @@ PAGE: Final[str] = (
     '<!doctype html>\n<html lang="en">\n<head>\n'
     '<meta charset="utf-8">\n'
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-    "<title>Kai</title>\n" + _IMPORTMAP + "<style>" + _STYLE + "</style>\n</head>\n"
+    "<title>Kai</title>\n" + _IMPORTMAP + "<style>" + THEME_STYLE + _STYLE + _GAME_STYLE
+    + "</style>\n</head>\n"
     "<body>\n"
     + _BODY
     + "<script>\n"
