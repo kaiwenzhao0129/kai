@@ -81,3 +81,16 @@ after the last style adjustment: **3 passed**, same warning. Ruff F/I/B/UP/SIM
 on the changed Python files, Python compileall, and `git diff --check` passed.
 No unrelated test failure occurred in these focused runs. The repository-wide
 suite and mypy were not rerun for this presentation-only slice.
+
+## Header overlap follow-up
+
+After the first Phase 19 rollout, the owner found System status, Wardrobe, and
+Settings overlapping. The wardrobe HUD still used its old top-right position
+inside the stage. The follow-up gives it a dedicated slot between the other
+two header controls; its expanded panel opens below that row. Local mock-HUD
+renders at 1280×800, 800×1280, and 500×844 show separate controls, including
+the expanded wardrobe at 500×844. The real avatar and physical touch display
+still need owner acceptance. The regression test checks the docking contract.
+The local Phase 19/home/avatar/Phase 17 focused set passed **43 tests** with
+one existing Starlette/httpx deprecation warning; Ruff, Node syntax checking,
+and `git diff --check` passed.

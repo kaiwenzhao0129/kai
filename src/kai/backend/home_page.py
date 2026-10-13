@@ -384,10 +384,12 @@ body::after {
 .room-head {
   position: absolute; top: 1.3rem; left: 1.55rem; right: 1.55rem;
   display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  z-index: 5;
 }
 .room-identity { display: flex; align-items: center; gap: .7rem; }
 .room-identity strong { display:block; font: 1.1rem/1.1 var(--kai-display); }
 .room-actions { display:flex; gap:.5rem; align-items:center; }
+#wardrobe-dock { position:relative; flex:none; width:130px; min-height:48px; }
 .room-actions a, .settings-toggle {
   position: static; font-size: .85rem; text-decoration: none;
   display: inline-flex; align-items: center; justify-content: center;
@@ -505,6 +507,11 @@ body::after {
   .room-head { left:1.1rem; right:1.1rem; }
   .room-actions a { font-size:0; width:48px; }
   .room-actions a::before { content:"◈"; font-size:1.2rem; }
+  #wardrobe-dock { width:48px; }
+  #wardrobe-dock .kai-hud.collapsed header { justify-content:center; padding:0; min-height:48px; }
+  #wardrobe-dock .kai-hud.collapsed header b,
+  #wardrobe-dock .kai-hud.collapsed header .dot,
+  #wardrobe-dock .kai-hud.collapsed header .chev { display:none; }
   .stage-controls { grid-template-columns:1fr; }
   .control-group:last-child { grid-column:auto; }
   .settings-panel { inset:.25rem; width:auto; border-radius:17px; }
@@ -523,6 +530,7 @@ _BODY: Final[str] = """
         <div><span class="kai-kicker">Companion</span><strong>Kai's room</strong></div></div>
       <div class="room-actions">
         <a class="kai-button" href="/console" aria-label="Open system status">System status</a>
+        <div id="wardrobe-dock" aria-label="Wardrobe controls"></div>
         <button type="button" class="kai-button settings-toggle" id="settings-open"
           aria-label="Open settings" aria-controls="settings-panel">Settings</button>
       </div>
@@ -2349,9 +2357,8 @@ if (!window.WebGLRenderingContext) {
     container: host,
     feed: true,
     framing,
-    // Dock the wardrobe in the avatar's column: floating over the window, it
-    // covered the chat whenever it was opened.
-    hudContainer: document.querySelector(".stage"),
+    // Keep Wardrobe beside the room controls, clear of System status and Settings.
+    hudContainer: document.getElementById("wardrobe-dock"),
     // The avatar's feed is this page's only feed, so route its state into the
     // room lighting and the mood label that FACE_JS used to drive.
     onStatus: (s) => {

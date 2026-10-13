@@ -39,7 +39,22 @@ const STYLES = `
 .kai-hud footer .msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .kai-hud footer .gpu{flex:none;white-space:nowrap}
 .kai-hud.err footer .msg{color:#ff9aa6;opacity:1}
-.kai-hud.docked{position:absolute;max-height:calc(100% - 24px)}
+.kai-hud.docked{position:relative;top:auto;right:auto;width:100%;max-height:none;
+  color:var(--kai-ink,#283b37);background:var(--kai-raised,#fffdf7);
+  border-color:var(--kai-border,#c7b99f);opacity:1;box-sizing:border-box}
+.kai-hud.docked.collapsed{background:var(--kai-raised,#fffdf7);color:var(--kai-ink,#283b37)}
+.kai-hud.docked.collapsed:hover{background:var(--kai-surface,#fffaf0)}
+.kai-hud.docked:not(.collapsed){position:absolute;top:calc(100% + 8px);right:0;
+  width:min(320px,calc(100vw - 24px));max-height:min(70vh,650px);
+  background:var(--kai-surface,#fffaf0);box-shadow:var(--kai-shadow,0 14px 34px rgba(0,0,0,.2))}
+.kai-hud.docked .body{min-height:0}
+.kai-hud.docked select,.kai-hud.docked input[type=search],.kai-hud.docked .seg button,
+.kai-hud.docked .sets button{color:var(--kai-ink,#283b37);background:var(--kai-raised,#fffdf7);
+  border-color:var(--kai-border,#c7b99f)}
+.kai-hud.docked .seg button[aria-pressed=true],.kai-hud.docked .sets button[aria-pressed=true]{
+  color:var(--kai-surface,#fffaf0);background:var(--kai-forest,#295d54);
+  border-color:var(--kai-forest,#295d54)}
+.kai-hud.docked .chk input{accent-color:var(--kai-forest,#295d54)}
 /* Collapsed, it is a button - and must look like one. It used to be a 55%-opaque
    grey card with a status line, which on the home page's light panel read as a
    smudge; "where is the wardrobe?" was the result. Solid, labelled, no footer. */

@@ -47,3 +47,14 @@ def test_shared_theme_console_privacy_and_approval_boundary(client, memory):
     assert 'id="approval-credentials"' in console
     assert "/runs/1/approve" not in COOKIE_POSTS
     assert "prefers-reduced-motion" in home and "prefers-reduced-motion" in console
+
+
+def test_wardrobe_has_a_separate_header_slot_and_opens_below_it(client):
+    actions = _BODY.split('class="room-actions"', 1)[1].split("</header>", 1)[0]
+    assert actions.index('href="/console"') < actions.index('id="wardrobe-dock"')
+    assert actions.index('id="wardrobe-dock"') < actions.index('id="settings-open"')
+    assert 'hudContainer: document.getElementById("wardrobe-dock")' in PAGE
+
+    hud = client.get("/avatar/wardrobe/hud.js").text
+    assert ".kai-hud.docked{position:relative;top:auto;right:auto" in hud
+    assert ".kai-hud.docked:not(.collapsed){position:absolute;top:calc(100% + 8px)" in hud
