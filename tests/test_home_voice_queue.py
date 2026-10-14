@@ -24,7 +24,8 @@ let sayCount = 0;
 const initialRate = Number(process.argv[1]);
 const motionEvents = [];
 global.CustomEvent = class { constructor(type) { this.type = type; } };
-global.window = {KaiVoiceRate: initialRate, dispatchEvent: event => motionEvents.push(event.type)};
+global.window = {KaiVoiceRate: initialRate,
+  dispatchEvent: event => motionEvents.push(event.type)};
 global.speaking = () => true;
 global.requestAnimationFrame = () => 1;
 global.fetch = (url, options) => {

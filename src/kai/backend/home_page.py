@@ -546,13 +546,15 @@ body::after {
 #room-zone { font-size:.6rem; color:var(--kai-muted); }
 #room-connection { display:block; margin-top:.3rem; padding:.25rem .5rem;
   border-radius:8px; background:var(--kai-surface); font-size:.7rem; }
-#room-connection[data-state="stale"] { color:var(--kai-gold); border:1px dashed currentColor; }
+#room-connection[data-state="stale"] { color:var(--kai-gold);
+  border:1px dashed currentColor; }
 #room-connection[data-state="unknown"] { color:var(--kai-muted); }
 #room-connection[data-state="unavailable"] { color:var(--kai-bad); }
 .stage-controls { width:100%; margin:0; flex:none; }
 .settings-panel #room-info-note { color:var(--kai-bad); font-size:.8rem; }
 @media (min-width:700px) {
-  .shell:not(.chat-open) .stage-controls { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .shell:not(.chat-open) .stage-controls {
+    grid-template-columns:repeat(3,minmax(0,1fr)); }
   .shell:not(.chat-open) .control-group:last-child { grid-column:auto; }
 }
 @media (max-width:860px), (orientation:portrait) {
@@ -2445,14 +2447,20 @@ PAGE: Final[str] = (
     '<!doctype html>\n<html lang="en">\n<head>\n'
     '<meta charset="utf-8">\n'
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-    "<title>Kai</title>\n" + _IMPORTMAP + "<style>" + THEME_STYLE + _STYLE + _GAME_STYLE
+    "<title>Kai</title>\n"
+    + _IMPORTMAP
+    + "<style>"
+    + THEME_STYLE
+    + _STYLE
+    + _GAME_STYLE
     + "</style>\n</head>\n"
     "<body>\n"
     + _BODY
     + "<script>\n"
     + _JS
     + "\n</script>\n"
-    + '<script type="module">import { mountRoomInfo } from "/avatar/room-info.js"; mountRoomInfo();</script>\n'
+    + '<script type="module">import { mountRoomInfo } from "/avatar/room-info.js";'
+    + "mountRoomInfo();</script>\n"
     + '<script type="module">\n'
     + _AVATAR_JS
     + "\n</script>\n</body>\n</html>\n"
