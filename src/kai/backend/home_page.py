@@ -693,11 +693,14 @@ _BODY: Final[str] = """
     <a href="/avatar/" id="layout-switch">Character only</a>
   </div></div>
   <div class="settings-section"><h3>Awareness &amp; privacy</h3>
-  <label><span>Show date &amp; time</span><input id="room-clock-enabled" type="checkbox" checked></label>
-  <label>Time zone <input id="room-timezone" type="text" aria-describedby="room-info-note"
+  <label><span>Show date &amp; time</span>
+    <input id="room-clock-enabled" type="checkbox" checked></label>
+  <label>Time zone <input id="room-timezone" type="text"
+    aria-describedby="room-info-note"
     placeholder="America/Los_Angeles" spellcheck="false"></label>
   <p id="room-info-note" role="status"></p>
-  <label><span>Show connection</span><input id="room-connection-enabled" type="checkbox"></label>
+  <label><span>Show connection</span>
+    <input id="room-connection-enabled" type="checkbox"></label>
   <label>Camera observation <select id="camera-mode">
     <option value="disabled">Off</option><option value="paused">Paused</option>
     <option value="enabled">On</option>
@@ -1012,7 +1015,8 @@ window.onKaiState = (state) => {
 // A dropped stream dims the room rather than announcing itself: the face
 // already falls asleep, and two ways of saying the same thing is one too many.
 window.onKaiLive = (yes, why) => {
-  window.dispatchEvent(new CustomEvent("kai-room-signal", { detail: { connected: yes } }));
+  window.dispatchEvent(new CustomEvent("kai-room-signal",
+    { detail: { connected: yes } }));
   if (!yes) document.getElementById("mood").textContent = why || "asleep";
 };
 
