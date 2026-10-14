@@ -301,6 +301,7 @@ class Avatar {
     this.currentActivity = "idle";
     this._lastExpression = null; // the feed's derived preset, re-applied on swaps
     this.onStatus = () => {}; // overridden by the page for the debug HUD
+    this.motionPreference = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   }
 
   /** The live VRM. Owned by the wardrobe; null while a model is swapping in. */
@@ -353,13 +354,13 @@ class Avatar {
     // A soft floor disc under the feet — grounds the avatar and makes the lit
     // scene obviously 3D before (and if) the VRM loads. Purely cosmetic.
     const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(0.85, 48),
+      new THREE.CircleGeometry(0.48, 32),
       new THREE.MeshStandardMaterial({
-        color: 0x1b2233,
+        color: 0x4b584e,
         roughness: 0.9,
         metalness: 0.0,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.23,
       }),
     );
     disc.rotation.x = -Math.PI / 2;
@@ -611,7 +612,7 @@ class Avatar {
   _updateBreathing(dt = 0) {
     if (!this.vrm) return;
     this.breathPhase += dt * CONFIG.breathRate * this.idle.breath * Math.PI * 2;
-    const sway = Math.sin(this.breathPhase);
+    const sway = Math.sin(this.breathPhase) * (this.motionPreference?.matches ? 0.2 : 1);
     // Spine and chest sway together but the chest a little more, so the breath
     // reads in the shoulders. Applied on top of the captured rest rotation so
     // it never accumulates.
@@ -691,6 +692,10 @@ class Avatar {
   }
 
   _updateSaccades(dt) {
+    if (this.motionPreference?.matches) {
+      this.gazeSaccade = { yaw:0, pitch:0 };
+      return;
+    }
     this.saccadeT += dt;
     if (this.saccadeT >= this.saccadeNextAt) {
       // Jump to a new small offset, biased upward/aside while thinking.
@@ -1027,10 +1032,12 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
     target.pathname = target.pathname.replace(/\/ws\/?$/, "/stream");
     fallback = new EventSource(target);
     fallback.addEventListener("state", (ev) => {
-      try { applyFrame(JSON.parse(ev.data)); } catch (e) {
+      try { applyFrame(JSON.parse(ev.data)); onConn(true); } catch (e) {
         console.warn("[kai-avatar] bad fallback state frame", e);
       }
     });
+    fallback.addEventListener("heartbeat", () => onConn(true));
+    fallback.onerror = () => onConn(false);
   };
 
   const open = () => {
@@ -1051,6 +1058,7 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
     socket.onmessage = (ev) => {
       try {
         const message = JSON.parse(ev.data);
+        onConn(true); // Each received frame refreshes connection evidence, including heartbeats.
         if (message?.type === "heartbeat") return;
         if (message?.type === "speech_interrupt") {
           window.dispatchEvent(new CustomEvent("kai-speech-interrupt", { detail: message }));

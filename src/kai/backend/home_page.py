@@ -520,6 +520,57 @@ body::after {
   #avatar3d, #stage, body::before, body::after, .stage-controls button {
     transition:none !important; animation:none !important; }
 }
+/* Presence takes the room; the menu and touch dock occupy its edges. */
+.stage { padding:.85rem; gap:.55rem; }
+.room-head { position:relative; inset:auto; width:100%; flex:none; flex-wrap:wrap; }
+.room-actions { margin-left:auto; }
+.shell:not(.chat-open) #stage, .shell.chat-open #stage, #stage {
+  width:100%; height:calc(100svh - 220px); min-height:340px; max-width:none;
+  border-radius:22px; margin:0; flex:1 0 auto;
+}
+#stage.has-board { width:100%; }
+.scene-caption { position:absolute; left:1rem; bottom:.8rem; z-index:2;
+  max-width:48%; pointer-events:none; padding:.45rem .65rem; border-radius:14px;
+  background:var(--kai-surface); opacity:.93; }
+.scene-caption .name { font-size:1.3rem; margin:0; }
+.scene-caption .mood { font-size:.65rem; }
+.scene-caption .room-state { justify-content:flex-start; margin:.25rem 0 0; }
+.scene-caption #touch-feedback { min-height:0; text-align:left; }
+.room-info { position:absolute; top:.8rem; left:1rem; z-index:2; pointer-events:none;
+  max-width:80%; color:var(--kai-ink); }
+#room-clock { display:flex; flex-direction:column; padding:.55rem .8rem;
+  border:1px solid var(--kai-border); border-radius:14px;
+  background:var(--kai-surface); opacity:.94; }
+#room-time { font:1.6rem/1.1 var(--kai-display); font-variant-numeric:tabular-nums; }
+#room-date { font-size:.8rem; }
+#room-zone { font-size:.6rem; color:var(--kai-muted); }
+#room-connection { display:block; margin-top:.3rem; padding:.25rem .5rem;
+  border-radius:8px; background:var(--kai-surface); font-size:.7rem; }
+#room-connection[data-state="stale"] { color:var(--kai-gold); border:1px dashed currentColor; }
+#room-connection[data-state="unknown"] { color:var(--kai-muted); }
+#room-connection[data-state="unavailable"] { color:var(--kai-bad); }
+.stage-controls { width:100%; margin:0; flex:none; }
+.settings-panel #room-info-note { color:var(--kai-bad); font-size:.8rem; }
+@media (min-width:700px) {
+  .shell:not(.chat-open) .stage-controls { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .shell:not(.chat-open) .control-group:last-child { grid-column:auto; }
+}
+@media (max-width:860px), (orientation:portrait) {
+  .stage { min-height:calc(100svh - 1.7rem); }
+  .shell:not(.chat-open) #stage { height:calc(100svh - 300px); }
+  .shell.chat-open #stage { height:65svh; }
+}
+@media (max-width:560px) {
+  .stage { padding:.6rem; }
+  .room-head { gap:.5rem; }
+  .room-identity { gap:.4rem; }
+  .room-identity .kai-emblem { display:none; }
+  .room-actions { gap:.35rem; }
+  .shell:not(.chat-open) #stage { height:70svh; }
+  .scene-caption { left:.5rem; bottom:.5rem; max-width:65%; }
+  .room-info { left:.5rem; top:.5rem; }
+  #room-time { font-size:1.25rem; }
+}
 """
 
 _BODY: Final[str] = """
@@ -537,7 +588,12 @@ _BODY: Final[str] = """
     </header>
     <div id="stage">
       <div id="avatar3d" aria-hidden="true"></div>
-    </div>
+      <div class="room-info" aria-label="Room information">
+        <div id="room-clock" hidden><time id="room-time"></time>
+          <span id="room-date"></span><small id="room-zone"></small></div>
+        <span id="room-connection" hidden data-state="unknown">Connection unknown</span>
+      </div>
+      <div class="scene-caption">
     <div class="name">Kai</div>
     <div class="mood" id="mood">connecting</div>
     <div class="room-state">
@@ -545,6 +601,8 @@ _BODY: Final[str] = """
       <div id="camera-indicator">Camera off</div>
     </div>
     <div id="touch-feedback" role="status" aria-live="polite"></div>
+      </div>
+    </div>
     <button type="button" id="sync-adopt" hidden>Use current chat for draft</button>
     <div class="stage-controls" aria-label="Interact with Kai">
       <div class="control-group"><h2>Conversation</h2><div class="control-row">
@@ -633,6 +691,11 @@ _BODY: Final[str] = """
     <a href="/avatar/" id="layout-switch">Character only</a>
   </div></div>
   <div class="settings-section"><h3>Awareness &amp; privacy</h3>
+  <label><span>Show date &amp; time</span><input id="room-clock-enabled" type="checkbox" checked></label>
+  <label>Time zone <input id="room-timezone" type="text" aria-describedby="room-info-note"
+    placeholder="America/Los_Angeles" spellcheck="false"></label>
+  <p id="room-info-note" role="status"></p>
+  <label><span>Show connection</span><input id="room-connection-enabled" type="checkbox"></label>
   <label>Camera observation <select id="camera-mode">
     <option value="disabled">Off</option><option value="paused">Paused</option>
     <option value="enabled">On</option>
@@ -947,6 +1010,7 @@ window.onKaiState = (state) => {
 // A dropped stream dims the room rather than announcing itself: the face
 // already falls asleep, and two ways of saying the same thing is one too many.
 window.onKaiLive = (yes, why) => {
+  window.dispatchEvent(new CustomEvent("kai-room-signal", { detail: { connected: yes } }));
   if (!yes) document.getElementById("mood").textContent = why || "asleep";
 };
 
@@ -1938,6 +2002,7 @@ const voice = (() => {
     // Wait for the server to acknowledge cancellation before sending the next
     // sentence. Otherwise a delayed cancel can kill the *new* turn's synthesis.
     if (notify && active) {
+      window.dispatchEvent(new CustomEvent("kai-motion-cancel"));
       cancelBarrier = cancelBarrier.then(() =>
         fetch("/speech/cancel", { method: "POST" }))
         .catch(() => {});
@@ -2335,10 +2400,9 @@ const note = (text) => {
 if (!window.WebGLRenderingContext) {
   note("This device can't show the 3D avatar (no WebGL).");
 } else {
-  // Waist up by default on this page; "full body" in the links shows her head
-  // to toe, and the choice is remembered. `?framing=` still wins.
-  let framing = "waist";
-  try { framing = localStorage.getItem("kai.framing") || "waist"; } catch {}
+  // Full body by default; preserve the user's saved choice. `?framing=` wins.
+  let framing = "full";
+  try { framing = localStorage.getItem("kai.framing") || "full"; } catch {}
   const asked = new URLSearchParams(location.search).get("framing");
   if (asked) framing = asked;
   const framingLink = document.getElementById("framing");
@@ -2388,6 +2452,7 @@ PAGE: Final[str] = (
     + "<script>\n"
     + _JS
     + "\n</script>\n"
+    + '<script type="module">import { mountRoomInfo } from "/avatar/room-info.js"; mountRoomInfo();</script>\n'
     + '<script type="module">\n'
     + _AVATAR_JS
     + "\n</script>\n</body>\n</html>\n"

@@ -22,7 +22,9 @@ const first = deferred(), cancel = deferred();
 const calls = [], sources = [];
 let sayCount = 0;
 const initialRate = Number(process.argv[1]);
-global.window = {KaiVoiceRate: initialRate};
+const motionEvents = [];
+global.CustomEvent = class { constructor(type) { this.type = type; } };
+global.window = {KaiVoiceRate: initialRate, dispatchEvent: event => motionEvents.push(event.type)};
 global.speaking = () => true;
 global.requestAnimationFrame = () => 1;
 global.fetch = (url, options) => {
@@ -57,6 +59,7 @@ const voice = (() => { VOICE_CODE
   await tick();
   assert.equal(sayCount, 1);
   voice.stop();                    // during synthesis
+  assert.deepEqual(motionEvents, ['kai-motion-cancel']);
   voice.beginTurn('text');
   voice.say('second');
   await tick();
@@ -69,6 +72,7 @@ const voice = (() => { VOICE_CODE
   voice.say('queued');
   await tick();
   voice.stop();                    // during playback, with another WAV queued
+  assert.deepEqual(motionEvents, ['kai-motion-cancel', 'kai-motion-cancel']);
   await tick();
   assert.equal(sources.length, 1, 'old queue must not resume');
   voice.beginTurn('text');

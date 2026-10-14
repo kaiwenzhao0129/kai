@@ -95,3 +95,10 @@ night sky after. It is checked once a minute.
 
 Pick one from the **Scene** row in the wardrobe panel; Kai can also change it
 with her `set_scene` tool.
+
+## Phase 20 local presence update
+
+See [Phase 20 handoff](phase-20-local-handoff.md) for the responsive full-body
+room, local clock settings, gesture transition/cancellation behavior, and
+remaining physical acceptance. Existing clip/procedural ownership is preserved;
+no new motion subsystem or character assets are required.

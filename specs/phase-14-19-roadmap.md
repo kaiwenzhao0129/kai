@@ -175,13 +175,13 @@ checked on the actual machines.
 
 ## Phase 19 — Kai's room and operations book
 
-**Local implementation (2026-10-13):** See the
+**Deployed through header fix `3d32aad` (read-only runtime check 2026-10-13):** See the
 [Phase 19 local handoff](../docs/phase-19-local-handoff.md). The home and console
 share an original game-inspired visual language. Kai's avatar stays central,
 chat opens on request, and configuration moves into a separate room menu.
 The console retains Overview, Systems, Activity, and Approvals, with explicit
-observation ages and distinct workload evidence. This is local design and test
-evidence, not a deployed or physically calibrated touchscreen result.
+observation ages and distinct workload evidence. The runtime revision and active backend were checked read-only. Physical
+touchscreen calibration remains open.
 
 **Acceptance scenario:** on the actual ten-inch display, use portrait and
 landscape layouts to open and close chat, pet/feed/hug Kai, change voice and
@@ -189,26 +189,13 @@ camera settings, read system and approval status, and deliberately invoke a
 Deep Think request. Verify touch reach, avatar rendering, live data ages,
 contrast, interruption, and safe fallback on busy/unknown/offline PC states.
 
-## Phase 20 — Bounded personal routines
+## Phase 20 — Companion presence, motion, and room information
 
-**Outcome:** dependable preparation without unreviewed external changes.
-
-Start with read-only health/calendar/reminder briefings using existing
-connections and scheduler. Inspect existing routine and run history before
-adding anything. Show what ran, its data sources/freshness, what it proposed,
-and what the user approved. A source outage must not become invented news.
-
-**Acceptance scenario:** run one morning briefing, then test a missed schedule,
-stale data, an offline service, and duplicate triggers. Verify one intended run
-or an explicit skipped/missed record, no duplicate side effects, and no mutation
-without the existing valid approval. Define catch-up behavior per routine;
-never replay a stale approved action merely because connectivity returned.
-
-**Recovery:** disable the affected routine, preserve its run evidence, and allow
-an explicit safe retry. Do not add a second scheduler or independent approval
-system. See [tools](../docs/tools.md).
-
-## Phase 21 — A more convincing companion
+**Local implementation (2026-10-13), not deployed:** See the
+[Phase 20 handoff](../docs/phase-20-local-handoff.md). Enlarged responsive scene,
+layered room, configurable clock, connection freshness, gesture crossfades,
+and interruption recovery reuse the existing pipeline. Bounded routines move
+to Phase 21; physical motion acceptance remains open.
 
 **Outcome:** gestures, gaze, posture, and expression match what Kai says.
 
@@ -226,6 +213,25 @@ pose tests alone cannot certify naturalness.
 **Recovery:** retain procedural fallbacks and the prior asset/config set. A
 missing or invalid clip must not break the avatar or chat. See
 [embodiment](../docs/embodiment.md).
+
+## Phase 21 — Bounded personal routines
+
+**Outcome:** dependable preparation without unreviewed external changes.
+
+Start with read-only health/calendar/reminder briefings using existing
+connections and scheduler. Inspect existing routine and run history before
+adding anything. Show what ran, its data sources/freshness, what it proposed,
+and what the user approved. A source outage must not become invented news.
+
+**Acceptance scenario:** run one morning briefing, then test a missed schedule,
+stale data, an offline service, and duplicate triggers. Verify one intended run
+or an explicit skipped/missed record, no duplicate side effects, and no mutation
+without the existing valid approval. Define catch-up behavior per routine;
+never replay a stale approved action merely because connectivity returned.
+
+**Recovery:** disable the affected routine, preserve its run evidence, and allow
+an explicit safe retry. Do not add a second scheduler or independent approval
+system. See [tools](../docs/tools.md).
 
 ## Model and VRAM experiments
 
