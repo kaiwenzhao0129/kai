@@ -268,6 +268,8 @@ export function createGestures({ avatar, flip }) {
     grabbed: false, released: false,
     next: 0, // which thing the next pickup brings
     queue: [], // gestures to run after this one: [name, kind]
+    lastPose: {}, lastBody: { lean:0, shoulders:0, headTilt:0 },
+    transition: null, transitionTime: 0, cupTilt: 0,
   };
   const v = new THREE.Vector3();
 
@@ -291,12 +293,32 @@ export function createGestures({ avatar, flip }) {
     }
     // A new model: anything she held stays behind.
     dropProp(true);
+    g.name = g.def = null;
+    g.queue = [];
+    g.lastPose = {};
+    g.lastBody = { lean:0, shoulders:0, headTilt:0 };
+    g.transition = null;
+    g.cupTilt = 0;
+  }
+
+  function beginTransition() {
+    g.transition = { pose: g.lastPose, body: g.lastBody };
+    g.transitionTime = 0;
+  }
+
+  function cancel() {
+    beginTransition();
+    g.name = g.def = null;
+    g.queue = [];
+    g.tableWanted = 0;
+    // Keep an already-held object safely in its grip while the arms settle.
   }
 
   // A drink needs a cup: one is picked up first, and anything else she holds
   // is put down before that - raised to her mouth, a book looked eaten.
   function play(name, kind = null) {
     if (!DEFS[name]) return false;
+    if (avatar.vrm && avatar.vrm.scene !== g.root) capture();
     g.queue = [];
     if (name === "drink" && g.holding?.userData.kind !== "cup") {
       if (g.holding) g.queue.push(["putdown"]);
@@ -326,6 +348,7 @@ export function createGestures({ avatar, flip }) {
 
   function start(name, kind) {
     if (name === "putdown" && !g.holding) return next(); // nothing to put down
+    beginTransition();
     g.name = name;
     g.def = DEFS[name];
     g.t = 0;
@@ -416,7 +439,7 @@ export function createGestures({ avatar, flip }) {
   const thumbAt = new THREE.Vector3();
   const handQ = new THREE.Quaternion();
   const facing = new THREE.Quaternion();
-  function placeHeld() {
+  function placeHeld(dt = 0) {
     const prop = g.holding;
     const humanoid = avatar.vrm?.humanoid;
     const hand = humanoid?.getRawBoneNode("rightHand");
@@ -434,9 +457,10 @@ export function createGestures({ avatar, flip }) {
     prop.quaternion.copy(handQ.multiply(facing));
     // A drink should tilt a little as it reaches her lips and settle level as
     // she lowers it, instead of hovering at her mouth like a rigid prop.
-    if (prop.userData.kind === "cup" && g.name === "drink") {
-      const sip = smooth(Math.min((g.t - 0.7) / 0.35, (2.35 - g.t) / 0.35));
-      prop.rotateX(-0.22 * sip);
+    if (prop.userData.kind === "cup") {
+      const sip = g.name === "drink" ? smooth(Math.min((g.t - 0.7) / 0.35, (2.35 - g.t) / 0.35)) : 0;
+      g.cupTilt = mix(g.cupTilt, -0.22 * sip, 1 - Math.exp(-12 * dt));
+      prop.rotateX(g.cupTilt);
     }
     prop.position.copy(hand.worldToLocal(grip));
   }
@@ -480,6 +504,7 @@ export function createGestures({ avatar, flip }) {
 
   // -- every frame ----------------------------------------------------------------
   function update(dt, walking) {
+    dt = Math.max(0, Math.min(dt, 0.05)); // a resumed tab must not skip contact phases
     const vrm = avatar.vrm;
     if (!vrm) return;
     if (vrm.scene !== g.root) capture();
@@ -525,40 +550,52 @@ export function createGestures({ avatar, flip }) {
     // Arms and fingers: rest, blended toward the target by k. A bone the
     // target does not name is at rest (and body.js's walking swing, which
     // sets the upper arms' X, survives on the side not being used).
+    g.transitionTime += dt;
+    const transitionK = smooth(g.transitionTime / 0.35);
+    const rendered = {};
     for (const [name, rest] of Object.entries(g.rest)) {
       const b = bone(name);
       if (!b) continue;
       const want = target[name];
-      if (!want) {
+      if (!want && !g.transition) {
         if (b.userData.kaiGesture) {
           b.rotation.y = rest[1];
           b.rotation.z = rest[2];
           if (!name.endsWith("UpperArm")) b.rotation.x = rest[0];
           b.userData.kaiGesture = false;
         }
+        // Leave idle clip tracks intact when this layer does not own the bone.
+        rendered[name] = [b.rotation.x, b.rotation.y, b.rotation.z];
         continue;
       }
-      const kk = k;
       const baseX = name.endsWith("UpperArm") ? b.rotation.x : rest[0];
-      b.rotation.set(
-        mix(baseX, -f * want[0], kk),
-        mix(rest[1], want[1], kk),
-        mix(rest[2], -f * want[2], kk),
-      );
-      b.userData.kaiGesture = kk > 0;
+      const desired = want ? [mix(baseX, -f * want[0], k),
+        mix(rest[1], want[1], k), mix(rest[2], -f * want[2], k)] : [baseX, rest[1], rest[2]];
+      const from = g.transition?.pose[name];
+      const angles = from ? desired.map((value, i) => mix(from[i], value, transitionK)) : desired;
+      b.rotation.set(...angles);
+      b.userData.kaiGesture = k > 0 || !!g.transition;
+      rendered[name] = angles;
     }
+    g.lastPose = rendered;
+    for (const key of ["lean", "headTilt", "shoulders"]) {
+      const desired = (body[key] || 0) * k;
+      body[key] = g.transition ? mix(g.transition.body[key], desired, transitionK) : desired;
+    }
+    g.lastBody = { lean:body.lean, headTilt:body.headTilt, shoulders:body.shoulders };
+    if (transitionK >= 1) g.transition = null;
 
     // The rest of her joins in: a lean to reach, shoulders up for a shrug.
     // Forward is +X times `flip`, as for the pat's head dip in body.js.
     if (body.lean) {
       for (const [name, share] of [["spine", 0.5], ["chest", 0.35], ["upperChest", 0.15]]) {
         const b = bone(name);
-        if (b) b.rotation.x += f * body.lean * share * k;
+        if (b) b.rotation.x += f * body.lean * share;
       }
     }
     if (body.headTilt) {
       const head = bone("head");
-      if (head) head.rotation.x += f * body.headTilt * k;
+      if (head) head.rotation.x += f * body.headTilt;
     }
     // Set, not added to: nothing else resets the shoulders each frame, so an
     // addition piled up until a shrug became arms over her head (seen
@@ -566,10 +603,10 @@ export function createGestures({ avatar, flip }) {
     for (const [name, sign] of [["rightShoulder", 1], ["leftShoulder", -1]]) {
       const b = bone(name);
       const rest = g.shoulders[name];
-      if (b && rest !== undefined) b.rotation.z = rest + sign * -f * body.shoulders * k;
+      if (b && rest !== undefined) b.rotation.z = rest + sign * -f * body.shoulders;
     }
 
-    if (g.holding) placeHeld();
+    if (g.holding) placeHeld(dt);
 
     // The table fades in for a pickup and out once it is empty.
     if (g.table) {
@@ -584,7 +621,7 @@ export function createGestures({ avatar, flip }) {
   }
 
   return {
-    play, update, holdNow,
+    play, update, holdNow, cancel,
     get playing() { return g.name; },
     get holding() { return g.holding?.userData.kind || null; },
   };

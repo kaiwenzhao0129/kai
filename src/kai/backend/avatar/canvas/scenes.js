@@ -10,6 +10,7 @@
 // window or the moon sits beside the head rather than behind it.
 
 import * as THREE from "three";
+import { roomHour } from "../room-info.js";
 
 const WALL_Z = -1.6;
 
@@ -55,7 +56,7 @@ function box(w, h, d, color, x, y, z) {
 
 // The window's sky follows the time of day where the page is open: a room whose
 // window shows noon at midnight reads as a picture of a room.
-function skyNow(hour = new Date().getHours()) {
+function skyNow(hour = roomHour()) {
   if (hour >= 7 && hour < 17) return { stops: ["#7fb8f5", "#d9ecff"], stars: 0 };
   if (hour >= 17 && hour < 20) return { stops: ["#5b4b8a", "#f08a5d", "#ffc58a"], stars: 0 };
   if (hour >= 5 && hour < 7) return { stops: ["#6a7fc0", "#f6b6a0"], stars: 0 };
@@ -105,7 +106,51 @@ function room() {
     leaf.position.set(-0.36 + dx, 1.355 + dy, WALL_Z + 0.08);
     g.add(leaf);
   }
-  return { group: g, tick() {} };
+  // Full-body depth: distant window, middle-ground furniture, and a floor.
+  // Keep the central standing/walking area clear; no extra lights or shadows.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), flat("#bfa689"));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, -0.012, -0.8);
+  g.add(floor);
+  for (let i = -5; i <= 5; i++) {
+    g.add(box(0.012, 0.002, 6, "#b1987c", i * 0.48, -0.01, -0.8));
+  }
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(0.82, 40), flat("#8bafa0"));
+  rug.rotation.x = -Math.PI / 2;
+  rug.scale.set(1.6, 0.75, 1);
+  rug.position.set(0, -0.006, -0.45);
+  g.add(rug);
+  g.add(box(0.55, 0.4, 0.3, "#927052", -0.87, 0.3, -1.05));
+  g.add(box(0.59, 0.035, 0.34, "#d7bb91", -0.87, 0.52, -1.05));
+  for (const dx of [-0.2, 0.2]) {
+    g.add(box(0.045, 0.12, 0.045, "#72513c", -0.87 + dx, 0.06, -0.96));
+  }
+  g.add(box(0.18, 0.025, 0.13, "#546e66", -0.94, 0.55, -1.02));
+  g.add(box(0.15, 0.02, 0.12, "#c39865", -0.93, 0.575, -1.02));
+  const lamp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.15, 12), flat("#f6ddaa"));
+  lamp.position.set(-0.73, 0.76, -1.08);
+  g.add(lamp, box(0.018, 0.16, 0.018, "#9c815c", -0.73, 0.62, -1.08));
+  const curtains = [-1, 1].map((side) => {
+    const curtain = box(0.13, 0.8, 0.035, "#87a998", 0.5 + side * 0.36, 1.55, -1.49);
+    g.add(curtain);
+    return curtain;
+  });
+  const planter = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.08, 0.2, 12), flat("#bf8769"));
+  planter.position.set(0.95, 0.1, -0.9);
+  const foliage = new THREE.Group();
+  foliage.position.set(0.95, 0.22, -0.9);
+  for (let i = 0; i < 5; i++) {
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), flat(i % 2 ? "#547e62" : "#719676"));
+    leaf.scale.set(0.55, 1.6, 0.7);
+    leaf.position.set(Math.sin(i * 2.4) * 0.11, 0.15 + i * 0.025, Math.cos(i * 2.4) * 0.07);
+    leaf.rotation.z = Math.sin(i * 2.4) * 0.5;
+    foliage.add(leaf);
+  }
+  g.add(planter, foliage);
+  return { group: g, tick(t) {
+    curtains.forEach((curtain, i) => { curtain.rotation.z = Math.sin(t * 0.45 + i) * 0.009; });
+    foliage.rotation.z = Math.sin(t * 0.35) * 0.012;
+  } };
 }
 
 function night() {
@@ -353,7 +398,7 @@ export const SCENES = ["plain", "room", "night", "sunset", "sakura", "seaside", 
 
 // `auto`: the scene for the hour where the page is open. Morning in her room,
 // the afternoon outside, the sun going down in the evening, the night sky after.
-export function sceneForHour(hour = new Date().getHours()) {
+export function sceneForHour(hour = roomHour()) {
   if (hour >= 5 && hour < 11) return "room";
   if (hour >= 11 && hour < 17) return "seaside";
   if (hour >= 17 && hour < 20) return "sunset";
@@ -370,6 +415,7 @@ export class Backdrop {
     this.checked = 0;
     this.current = null;
     this.leaving = [];
+    this.motionPreference = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   }
 
   set(name) {
@@ -398,7 +444,8 @@ export class Backdrop {
   }
 
   tick(dt, time) {
-    const FADE = 0.45;
+    const reduced = this.motionPreference?.matches === true;
+    const FADE = reduced ? 0.001 : 0.45;
     // `auto` follows the clock: looked at once a minute, changed when the hour
     // moves it on.
     if (this.name === "auto" && time - this.checked > 60) {
@@ -411,7 +458,7 @@ export class Backdrop {
       this.current.group.traverse((o) => {
         if (o.material) o.material.opacity = (o.material.userData.full ?? 1) * k;
       });
-      if (k >= 1) this.current.tick(time);
+      if (k >= 1) this.current.tick(reduced ? 0 : time);
     }
     this.leaving = this.leaving.filter((old) => {
       old.t += dt;

@@ -180,6 +180,9 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       try {
         const url = CLIPS_URL + encodeURIComponent(file);
         const clip = file.toLowerCase().endsWith(".vrma") ? await loadVrma(url, vrm) : await loadMixamo(url, vrm);
+        if (!clip.tracks.length || !Number.isFinite(clip.duration) || clip.duration <= 0) {
+          throw new Error("clip contains no usable motion");
+        }
         if (avatar.vrm !== vrm) return; // the model changed while this loaded
         mixer ??= new THREE.AnimationMixer(vrm.scene);
         const act = mixer.clipAction(clip);
@@ -262,13 +265,13 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     const dz = s.tz - s.z;
     const far = Math.hypot(dx, dz);
     const moving = far > 0.004 && s.sit < 0.06;
+    s.walk = lerpTo(s.walk, moving ? Math.min(1, far / 0.14) : 0, 6, dt);
     if (moving) {
-      const step = Math.min(far, SPEED * dt);
+      const step = Math.min(far, SPEED * dt * s.walk);
       s.x += (dx / far) * step;
       s.z += (dz / far) * step;
-      s.phase += dt * STRIDES * Math.PI * 2;
+      s.phase += (step / SPEED) * STRIDES * Math.PI * 2;
     }
-    s.walk = lerpTo(s.walk, moving ? 1 : 0, 9, dt);
     // Turn toward where she is going - most of the way, never her back to you.
     const heading = moving ? clamp(Math.atan2(dx, Math.abs(dz) + 0.15), -1.1, 1.1) : 0;
     s.yaw = lerpTo(s.yaw, heading, 6, dt);
@@ -349,7 +352,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     // A pat: her head dips under the hand and wobbles, and hearts go up.
     if (s.pat > 0) {
       s.pat = Math.max(0, s.pat - dt);
-      const k = Math.sin(Math.PI * (1 - s.pat / PAT_SECONDS));
+      const k = Math.sin(Math.PI * (1 - s.pat / PAT_SECONDS)) * (avatar.motionPreference?.matches ? 0.3 : 1);
       const head = avatar._bone("head");
       const neck = avatar._bone("neck");
       if (head) {
@@ -391,7 +394,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     s.pat = PAT_SECONDS;
     avatar.setKaiState("happy"); // at once; the feed confirms it a moment later
     heartMap ??= heartTexture();
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (avatar.motionPreference?.matches ? 0 : 4); i++) {
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({ map: heartMap, transparent: true, depthWrite: false, depthTest: false }),
       );
@@ -458,6 +461,13 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     if (action === "pat") pat();
     else if (GESTURES.includes(action)) hands.play(action);
   });
+  const cancelMotion = () => {
+    hands.cancel();
+    s.tx = s.x;
+    s.tz = s.z;
+  };
+  window.addEventListener("kai-speech-interrupt", cancelMotion);
+  window.addEventListener("kai-motion-cancel", cancelMotion);
 
   async function ask(action) {
     const res = await fetchImpl("/device/motion", {
