@@ -44,7 +44,7 @@ export function mountRoomInfo() {
   const save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
   zone.value = timeZone;
   showClock.checked = read('kai.room-clock', 'on') === 'on';
-  showConnection.checked = read('kai.room-connection', 'off') === 'on';
+  showConnection.checked = read('kai.room-connection', 'on') === 'on';
   save('kai.room-timezone', timeZone);
   function render() {
     const now = new Date(), formatted = roomClock(now, timeZone);
@@ -57,7 +57,11 @@ export function mountRoomInfo() {
     const status = signalView(signal, performance.now());
     connection.hidden = !showConnection.checked;
     connection.dataset.state = status.state;
-    connection.textContent = status.text;
+    connection.textContent = status.text +
+      (typeof location !== 'undefined' ? ' · ' + location.host : '') +
+      (signal?.wallAt
+      ? ' · signal ' + new Date(signal.wallAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      : ' · no signal yet');
   }
   zone.addEventListener('change', () => {
     const valid = timeZoneOrNull(zone.value.trim());
@@ -73,7 +77,8 @@ export function mountRoomInfo() {
     control.addEventListener('change', () => { save(key, control.checked ? 'on' : 'off'); render(); });
   }
   window.addEventListener('kai-room-signal', (event) => {
-    signal = { connected: event.detail?.connected === true, at: performance.now() };
+    signal = { connected: event.detail?.connected === true,
+      at: performance.now(), wallAt: Date.now() };
     render();
   });
   document.addEventListener('visibilitychange', render);

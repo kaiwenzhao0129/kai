@@ -433,6 +433,13 @@ class Avatar {
       y = hy * (full ? 0.56 : 0.9);
       z = hy * (full ? 2.4 : 1.35);
       this.camera.fov = full ? 30 : 28;
+      if (full) {
+        // Portrait narrows the horizontal field. Back the camera up just
+        // enough for her arms and a small walk without shrinking the stage.
+        const halfWidth = 0.78;
+        const aspect = Math.max(0.35, this.camera.aspect);
+        z = Math.max(z, halfWidth / (Math.tan(THREE.MathUtils.degToRad(15)) * aspect));
+      }
     } else {
       y = hy + CONFIG.frameOffset;
       z = 1.35;
@@ -968,6 +975,7 @@ class Avatar {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.vrm && CONFIG.framing === "full") this._frameHead();
   }
 }
 

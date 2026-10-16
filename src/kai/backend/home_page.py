@@ -440,6 +440,52 @@ body::after {
 }
 .stage-controls button.tapped { background:rgba(173,123,58,.22);
   border-color:var(--kai-gold); transform:translateY(1px); }
+.stage-controls button, .room-actions .kai-button, .settings-panel button,
+.settings-panel select, .settings-panel input, .talk button {
+  transition:background-color .18s ease, border-color .18s ease,
+    box-shadow .18s ease, transform .18s ease;
+}
+.stage-controls button:focus-visible, .room-actions .kai-button:focus-visible,
+.settings-panel button:focus-visible, .settings-panel select:focus-visible,
+.settings-panel input:focus-visible, .talk button:focus-visible,
+#say:focus-visible {
+  outline:3px solid var(--kai-gold); outline-offset:2px;
+}
+.stage-controls button:active, .settings-panel button:active, .talk button:active {
+  transform:translateY(1px);
+}
+.settings-nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:.35rem; position:sticky; top:-1.4rem; z-index:2; padding:.55rem 0;
+  margin:.2rem 0 .55rem; background:var(--kai-surface); }
+.settings-nav button { min-height:46px; padding:.35rem .5rem;
+  border:1px solid var(--kai-border);
+  border-radius:12px; color:var(--kai-muted); background:var(--kai-raised);
+  font:700 .78rem/1.15 var(--kai-ui); cursor:pointer; touch-action:manipulation; }
+.settings-nav button[aria-selected="true"] { color:var(--kai-surface);
+  background:var(--kai-forest);
+  border-color:var(--kai-forest); }
+.settings-section[hidden] { display:none; }
+.settings-section { scroll-margin-top:4.4rem; }
+.ui-check-card { padding:.75rem; border-radius:15px;
+  background:var(--kai-raised); border:1px solid var(--kai-border); }
+.ui-check-card h4 { margin:.3rem 0; font:1.25rem/1.2 var(--kai-display); }
+.ui-check-card p { margin:.45rem 0; }
+.ui-check-choices, .ui-check-nav { display:flex; flex-wrap:wrap; gap:.4rem;
+  margin:.6rem 0; }
+.ui-check-choices button, .ui-check-nav button { min-height:48px;
+  min-width:86px; flex:1 1 auto; padding:.4rem .65rem;
+  border:1px solid var(--kai-border); border-radius:12px;
+  color:var(--kai-ink); background:var(--kai-surface);
+  font:700 .82rem/1.2 var(--kai-ui); cursor:pointer; }
+.ui-check-choices button[aria-pressed="true"] {
+  color:var(--kai-surface); background:var(--kai-forest);
+  border-color:var(--kai-forest); }
+.ui-check-card textarea { box-sizing:border-box; width:100%; min-height:72px;
+  padding:.55rem; border:1px solid var(--kai-border);
+  border-radius:10px; background:var(--kai-surface);
+  color:var(--kai-ink); font:inherit; resize:vertical; }
+#ui-check-summary { white-space:pre-wrap; overflow-wrap:anywhere;
+  font:.78rem/1.4 var(--kai-ui); }
 .control-icon { display:inline-grid; place-items:center; width:1.25rem;
   color:var(--kai-forest); font:1.2rem/1 var(--kai-display); }
 #touch-feedback { min-height:1.25rem; color:var(--kai-forest);
@@ -573,6 +619,97 @@ body::after {
   .room-info { left:.5rem; top:.5rem; }
   #room-time { font-size:1.25rem; }
 }
+/* The kiosk is one room, not a scrolling dashboard. The menu gets its own
+   surface and the stage resizes so Kai stays in view while it is open. */
+body { overflow:hidden; }
+.shell, .shell.chat-open { height:100svh; min-height:0; overflow:hidden; }
+.stage { min-height:0; overflow:hidden; }
+.stage::before, .stage::after, #stage::before { display:none; }
+.room-head { min-height:48px; }
+.room-actions #wardrobe-open { min-height:48px; }
+.shell:not(.chat-open) #stage, .shell.chat-open #stage, #stage {
+  flex:1 1 auto; min-height:0; height:auto; width:100%;
+}
+.stage-controls { display:flex; flex-wrap:wrap; gap:.35rem; width:100%; }
+.control-group, .control-row { display:contents; }
+.control-group h2 { display:none; }
+.stage-controls button { flex:1 1 85px; min-height:54px; }
+.scene-caption { max-width:min(48%,340px); }
+.settings-panel { inset:.5rem .5rem .5rem auto; width:min(440px,44vw);
+  max-width:none; overflow:auto; }
+.shell.menu-open { padding-right:calc(min(440px,44vw) + 1rem); }
+.shell.menu-open .stage-controls { display:none; }
+#settings-panel #wardrobe-dock { width:100%; min-height:0; }
+#settings-panel #wardrobe-dock .kai-hud.docked:not(.collapsed) {
+  position:relative; top:auto; right:auto; width:100%; max-height:32svh;
+  box-shadow:none; }
+#settings-panel #wardrobe-dock .kai-hud.docked .body { overflow:auto; }
+#settings-panel #wardrobe-dock .kai-hud.docked .scenes button,
+#settings-panel #wardrobe-dock .kai-hud.docked .personas button,
+#settings-panel #wardrobe-dock .kai-hud.docked .presets button {
+  color:var(--kai-ink); background:var(--kai-raised); border-color:var(--kai-border); }
+#settings-panel #wardrobe-dock .kai-hud.docked .scenes button[aria-pressed="true"],
+#settings-panel #wardrobe-dock .kai-hud.docked .personas button[aria-pressed="true"],
+#settings-panel #wardrobe-dock .kai-hud.docked .sets button[aria-pressed="true"],
+#settings-panel #wardrobe-dock .kai-hud.docked .presets button.save {
+  color:var(--kai-surface); background:var(--kai-forest); border-color:var(--kai-forest); }
+#settings-panel #wardrobe-dock .kai-hud.docked
+  .scenes button:not([aria-pressed="true"]):not(:disabled):hover,
+#settings-panel #wardrobe-dock .kai-hud.docked
+  .personas button:not([aria-pressed="true"]):not(:disabled):hover,
+#settings-panel #wardrobe-dock .kai-hud.docked
+  .sets button:not([aria-pressed="true"]):not(:disabled):hover,
+#settings-panel #wardrobe-dock .kai-hud.docked
+  .presets button:not(.save):not(:disabled):hover {
+  background:var(--kai-surface); }
+#settings-panel #wardrobe-dock .kai-hud button:disabled {
+  opacity:.55; cursor:not-allowed; }
+#settings-panel #wardrobe-dock .kai-hud header:focus-visible,
+#settings-panel #wardrobe-dock .kai-hud button:focus-visible,
+#settings-panel #wardrobe-dock .kai-hud select:focus-visible,
+#settings-panel #wardrobe-dock .kai-hud input:focus-visible,
+.settings-panel summary:focus-visible, .settings-panel a:focus-visible {
+  outline:3px solid var(--kai-gold); outline-offset:2px; }
+.settings-panel textarea:focus-visible {
+  outline:3px solid var(--kai-gold); outline-offset:2px; }
+#settings-panel #wardrobe-dock .kai-hud button,
+#settings-panel #wardrobe-dock .kai-hud select,
+#settings-panel #wardrobe-dock .kai-hud header { min-height:44px; }
+#avatar-loading { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  z-index:1; padding:.7rem 1rem; border-radius:14px; background:var(--kai-surface);
+  color:var(--kai-ink); text-align:center; max-width:80%; }
+#avatar-loading[hidden] { display:none; }
+#voice-state { font:.72rem/1.25 var(--kai-ui); color:var(--kai-muted); }
+#voice-state[data-state="listening"], #voice-state[data-state="speaking"] {
+  color:var(--kai-forest); font-weight:700; }
+#voice-state[data-state="unavailable"] { color:var(--kai-bad); }
+@media (max-width:860px), (orientation:portrait) {
+  .shell, .shell.chat-open, .shell.layout-horizontal.chat-open,
+  .shell.layout-vertical.chat-open { display:grid; grid-template-columns:1fr;
+    grid-template-rows:minmax(0,1fr); height:100svh; }
+  .stage { min-height:0; padding:.6rem; }
+  .shell:not(.chat-open) #stage, .shell.chat-open #stage { height:auto; }
+  .shell.chat-open { grid-template-rows:minmax(0,42%) minmax(0,58%); }
+  .shell.chat-open .stage-controls { display:none; }
+  .talk { min-height:0; height:auto; overflow:hidden; }
+  #log { min-height:0; overflow:auto; }
+  .shell.menu-open { height:50svh; padding-right:.5rem; }
+  .shell.menu-open .stage { height:100%; }
+  .settings-panel { inset:auto .5rem .5rem; width:auto; height:calc(50svh - .75rem);
+    border-radius:20px; }
+}
+@media (max-width:560px) {
+  .room-actions #wardrobe-open { font-size:.75rem; padding:.25rem .4rem; }
+  .stage-controls button { flex-basis:75px; min-height:48px; }
+  .scene-caption { max-width:65%; }
+  .settings-nav { gap:.25rem; }
+  .settings-nav button { padding:.25rem .2rem; font-size:.7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-controls button, .room-actions .kai-button, .settings-panel button,
+  .settings-panel select, .settings-panel input, .talk button {
+    transition:none !important; animation:none !important; }
+}
 """
 
 _BODY: Final[str] = """
@@ -583,13 +720,17 @@ _BODY: Final[str] = """
         <div><span class="kai-kicker">Companion</span><strong>Kai's room</strong></div></div>
       <div class="room-actions">
         <a class="kai-button" href="/console" aria-label="Open system status">System status</a>
-        <div id="wardrobe-dock" aria-label="Wardrobe controls"></div>
+        <button type="button" class="kai-button" id="wardrobe-open"
+          aria-controls="settings-panel" aria-expanded="false">Wardrobe</button>
         <button type="button" class="kai-button settings-toggle" id="settings-open"
-          aria-label="Open settings" aria-controls="settings-panel">Settings</button>
+          aria-label="Open settings" aria-controls="settings-panel"
+          aria-expanded="false">Settings</button>
       </div>
     </header>
     <div id="stage">
       <div id="avatar3d" aria-hidden="true"></div>
+      <div id="avatar-loading" role="status" aria-live="polite">
+        Kai is getting ready…</div>
       <div class="room-info" aria-label="Room information">
         <div id="room-clock" hidden><time id="room-time"></time>
           <span id="room-date"></span><small id="room-zone"></small></div>
@@ -603,6 +744,8 @@ _BODY: Final[str] = """
       <div id="camera-indicator">Camera off</div>
     </div>
     <div id="touch-feedback" role="status" aria-live="polite"></div>
+    <div id="voice-state" role="status" aria-live="polite">
+      Voice ready when you tap Listen</div>
       </div>
     </div>
     <button type="button" id="sync-adopt" hidden>Use current chat for draft</button>
@@ -666,7 +809,28 @@ _BODY: Final[str] = """
 <aside class="glass settings-panel" id="settings-panel" hidden aria-label="Kai settings">
   <header><div><span class="kai-kicker">The room menu</span><h2>Settings</h2></div>
     <button class="kai-button" type="button" id="settings-close">Close</button></header>
-  <div class="settings-section"><h3>Voice &amp; view</h3>
+  <nav class="settings-nav" role="tablist" aria-label="Settings categories">
+    <button type="button" role="tab" id="settings-tab-look"
+      aria-controls="settings-look"
+      aria-selected="false" tabindex="-1">Look</button>
+    <button type="button" role="tab" id="settings-tab-voice"
+      aria-controls="settings-voice"
+      aria-selected="true" tabindex="0">Voice &amp; view</button>
+    <button type="button" role="tab" id="settings-tab-room"
+      aria-controls="settings-room"
+      aria-selected="false" tabindex="-1">Room</button>
+    <button type="button" role="tab" id="settings-tab-kai" aria-controls="settings-kai"
+      aria-selected="false" tabindex="-1">Kai</button>
+    <button type="button" role="tab" id="settings-tab-check"
+      aria-controls="settings-check" aria-selected="false"
+      tabindex="-1">UI check</button>
+  </nav>
+  <div class="settings-section" id="settings-look" role="tabpanel"
+    aria-labelledby="settings-tab-look" hidden><h3>Wardrobe &amp; movement</h3>
+    <div id="wardrobe-dock" aria-label="Wardrobe controls"></div>
+  </div>
+  <div class="settings-section" id="settings-voice" role="tabpanel"
+    aria-labelledby="settings-tab-voice"><h3>Voice &amp; view</h3>
   <label>Speaking rate
     <select id="voice-rate" aria-label="Kai speaking rate">
       <option value="0.85">0.85×</option><option value="1">1×</option>
@@ -692,7 +856,8 @@ _BODY: Final[str] = """
     <a href="#" id="framing">Full body</a>
     <a href="/avatar/" id="layout-switch">Character only</a>
   </div></div>
-  <div class="settings-section"><h3>Awareness &amp; privacy</h3>
+  <div class="settings-section" id="settings-room" role="tabpanel"
+    aria-labelledby="settings-tab-room" hidden><h3>Awareness &amp; privacy</h3>
   <label><span>Show date &amp; time</span>
     <input id="room-clock-enabled" type="checkbox" checked></label>
   <label>Time zone <input id="room-timezone" type="text"
@@ -720,8 +885,9 @@ _BODY: Final[str] = """
     <span class="tile" id="t-checks">checks <b>-</b></span>
     <span class="tile" id="t-memories">memories <b>-</b></span>
     <span class="tile" id="t-model">model <b>-</b></span>
-  </div></div>
-  <div class="settings-section"><h3>Follow-ups &amp; permissions</h3>
+  </div><p id="status-checked">System readings have not arrived.</p></div>
+  <div class="settings-section" id="settings-kai" role="tabpanel"
+    aria-labelledby="settings-tab-kai" hidden><h3>Follow-ups &amp; permissions</h3>
   <div class="lets-row">
       <label class="lets"><input type="checkbox" id="followups-enabled">
         <span>Let Kai offer follow-ups</span></label>
@@ -754,11 +920,20 @@ _BODY: Final[str] = """
         <span>Kai speaks aloud</span>
       </label>
     </div>
-    <form id="followup-form">
+    <p>Kai notices direct “Remind me tomorrow to…” requests in conversation.
+      Review or dismiss them here. You can also add one yourself.</p>
+    <div id="followup-suggestion" class="followup-card" hidden>
+      <strong>Possible follow-up from our conversation</strong>
+      <p id="followup-suggestion-text"></p>
+      <div class="followup-actions">
+        <button type="button" id="suggestion-save">Set follow-up</button>
+        <button type="button" id="suggestion-dismiss">Dismiss</button></div>
+    </div>
+    <details><summary>Add a specific reminder</summary><form id="followup-form">
       <input id="followup-text" placeholder="Something to revisit" aria-label="Follow-up topic">
       <input id="followup-when" type="datetime-local" aria-label="Follow-up time">
       <button type="submit">Remind me</button>
-    </form>
+    </form></details>
     <details><summary>Review follow-ups and quiet hours</summary>
       <div class="followup-actions">
         <label>Quiet from <input id="followup-quiet-start" type="time"></label>
@@ -768,6 +943,45 @@ _BODY: Final[str] = """
       </div>
       <div id="followup-list"></div>
     </details>
+  </div>
+  <div class="settings-section" id="settings-check" role="tabpanel"
+    aria-labelledby="settings-tab-check" hidden>
+    <h3>Guided UI check</h3>
+    <p>Results stay in this browser only. No chat, camera, or microphone
+      content is saved. Close this menu to try a step, then return to resume.</p>
+    <div class="ui-check-card">
+      <div id="ui-check-progress" role="status" aria-live="polite"></div>
+      <h4 id="ui-check-title" tabindex="-1"></h4>
+      <p id="ui-check-action"></p>
+      <p><strong>Pass looks like:</strong> <span id="ui-check-expect"></span></p>
+      <div class="ui-check-choices" role="group" aria-label="Result for this step">
+        <button type="button" data-ui-check-result="pass">Pass</button>
+        <button type="button" data-ui-check-result="issue">Issue found</button>
+        <button type="button" data-ui-check-result="unavailable">Not available</button>
+        <button type="button" data-ui-check-result="skip">Skip</button>
+      </div>
+      <label for="ui-check-note">Optional observation
+        (stays here; never exported)</label>
+      <textarea id="ui-check-note" maxlength="400"
+        placeholder="Describe a visual issue. Do not enter private content."></textarea>
+      <div id="ui-check-done-at"></div>
+      <div class="ui-check-nav">
+        <button type="button" id="ui-check-back">Back</button>
+        <button type="button" id="ui-check-try">Close menu to try</button>
+        <button type="button" id="ui-check-next">Next</button>
+        <button type="button" id="ui-check-finish">Finish</button>
+      </div>
+      <div id="ui-check-finished" hidden>
+        <h4>Check summary</h4>
+        <pre id="ui-check-summary"></pre>
+        <div class="ui-check-nav">
+          <button type="button" id="ui-check-copy">Copy summary</button>
+          <button type="button" id="ui-check-download">Download summary</button>
+          <button type="button" id="ui-check-resume">Review steps</button>
+        </div>
+      </div>
+      <p id="ui-check-message" role="status" aria-live="polite"></p>
+    </div>
   </div>
 </aside>
 """
@@ -799,6 +1013,33 @@ applyLayout();
 layoutMode.addEventListener("change", applyLayout);
 const settingsPanel = document.getElementById("settings-panel");
 const chatToggle = document.getElementById("chat-toggle");
+let settingsOpener = document.getElementById("settings-open");
+let settingsReturnToChat = false;
+const settingsTabs = Array.from(
+  document.querySelectorAll(".settings-nav [role='tab']"));
+const settingsPanels = settingsTabs.map((tab) =>
+  document.getElementById(tab.getAttribute("aria-controls")));
+function selectSettingsTab(index, moveFocus = false) {
+  const selected = ((index % settingsTabs.length) + settingsTabs.length)
+    % settingsTabs.length;
+  settingsTabs.forEach((tab, i) => {
+    const active = i === selected;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    settingsPanels[i].hidden = !active;
+  });
+  if (moveFocus) settingsTabs[selected].focus();
+}
+settingsTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectSettingsTab(index));
+  tab.addEventListener("keydown", (event) => {
+    const next = event.key === "ArrowRight" || event.key === "ArrowDown" ? index + 1
+      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? index - 1
+      : event.key === "Home" ? 0 : event.key === "End" ? settingsTabs.length - 1 : null;
+    if (next === null) return;
+    event.preventDefault(); selectSettingsTab(next, true);
+  });
+});
 function setControlLabel(button, label) {
   const text = button.querySelector(".control-label");
   if (text) text.textContent = label;
@@ -809,9 +1050,7 @@ function openChat(open) {
   chatToggle.setAttribute("aria-expanded", String(open));
   setControlLabel(chatToggle, open ? "Hide chat" : "Talk");
   if (open) {
-    const stacked = matchMedia("(max-width: 860px), (orientation: portrait)").matches;
-    if (stacked) document.getElementById("conversation-panel").scrollIntoView({block: "start"});
-    document.getElementById("say").focus({preventScroll: stacked});
+    document.getElementById("say").focus({preventScroll: true});
   }
 }
 chatToggle.addEventListener("click", () => openChat(!shell.classList.contains("chat-open")));
@@ -823,23 +1062,44 @@ document.getElementById("quick-mic").addEventListener("click", () => {
   openChat(true);
   document.getElementById("mic").click();
 });
-document.getElementById("settings-open").addEventListener("click", () => {
+function showSettings(opener, focus) {
+  settingsReturnToChat = shell.classList.contains("chat-open");
+  if (settingsReturnToChat) openChat(false);
+  settingsOpener = opener;
   settingsPanel.hidden = false;
-  document.getElementById("settings-close").focus();
-});
-document.getElementById("settings-close").addEventListener("click", () => {
+  shell.classList.add("menu-open");
+  document.getElementById("settings-open").setAttribute("aria-expanded", "true");
+  document.getElementById("wardrobe-open").setAttribute("aria-expanded", "true");
+  (focus || document.getElementById("settings-close")).focus();
+}
+function hideSettings() {
   settingsPanel.hidden = true;
-  document.getElementById("settings-open").focus();
+  shell.classList.remove("menu-open");
+  document.getElementById("settings-open").setAttribute("aria-expanded", "false");
+  document.getElementById("wardrobe-open").setAttribute("aria-expanded", "false");
+  if (settingsReturnToChat) openChat(true);
+  settingsReturnToChat = false;
+  settingsOpener.focus();
+}
+document.getElementById("settings-open").addEventListener("click",
+  (event) => { selectSettingsTab(1); showSettings(event.currentTarget); });
+document.getElementById("wardrobe-open").addEventListener("click", () => {
+  selectSettingsTab(0);
+  showSettings(document.getElementById("wardrobe-open"),
+    document.querySelector("#wardrobe-dock .kai-hud header") ||
+      document.getElementById("settings-tab-look"));
+  const hud = document.querySelector("#wardrobe-dock .kai-hud");
+  if (hud?.classList.contains("collapsed")) hud.querySelector("header")?.click();
 });
-document.getElementById("layout-open").addEventListener("click", () => {
-  settingsPanel.hidden = false;
-  layoutMode.focus();
+document.getElementById("settings-close").addEventListener("click", hideSettings);
+document.getElementById("layout-open").addEventListener("click", (event) => {
+  selectSettingsTab(1);
+  showSettings(event.currentTarget, layoutMode);
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!settingsPanel.hidden) {
-    settingsPanel.hidden = true;
-    document.getElementById("settings-open").focus();
+    hideSettings();
   } else if (shell.classList.contains("chat-open")) {
     openChat(false);
     chatToggle.focus();
@@ -866,6 +1126,9 @@ function setQuiet(on) {
   try { localStorage.setItem("kai.quiet-mode", on ? "on" : "off"); } catch (_) {}
   if (on) showFollowup(null);
   else refreshFollowups();
+  document.getElementById("touch-feedback").textContent = on
+    ? "Quiet mode on · Kai will stay silent until you resume sound"
+    : "Sound resumed";
 }
 quietToggle.setAttribute("aria-pressed", String(quietMode));
 setControlLabel(quietToggle, quietMode ? "Resume sound" : "Quiet mode");
@@ -882,6 +1145,10 @@ function updateActivity() {
     sharedActivity === "running" ? "Resting together · tap to stop" :
     sharedActivity === "paused" ? "Activity paused" : "Quietly here";
   activityEnd.hidden = sharedActivity === "stopped";
+  document.getElementById("touch-feedback").textContent = sharedActivity === "running"
+    ? "Spending time together · tap Stop activity to end"
+    : sharedActivity === "paused" ? "Activity paused · tap Resume together"
+    : "Activity ended · Kai is standing naturally";
 }
 function toggleActivity() {
   sharedActivity = sharedActivity === "running" ? "paused" : "running";
@@ -915,7 +1182,9 @@ document.querySelectorAll("[data-touch]").forEach((button) => {
     if (action === "pat") window.KaiBody?.pat();
     else window.KaiBody?.ask(action);
     const feedback = document.getElementById("touch-feedback");
-    feedback.textContent = {pat: "A gentle pet", feed: "A little treat", hug: "A warm hug"}[action] || "Interaction";
+    feedback.textContent = {pat: "A gentle pet · momentary",
+      feed: "A little treat · momentary",
+      hug: "A warm hug · momentary"}[action] || "Interaction";
     button.classList.add("tapped");
     setTimeout(() => button.classList.remove("tapped"), 350);
     clearTimeout(window.KaiTouchFeedbackTimer);
@@ -1031,7 +1300,9 @@ let voiceReady = false;   // does this host have a voice? (`/status`)
 
 async function refreshStatus() {
   try {
-    const status = await (await fetch("/status")).json();
+    const response = await fetch("/status");
+    if (!response.ok) throw new Error("status unavailable");
+    const status = await response.json();
     const nodes = `${status.nodes_present}/${status.nodes}`;
     tile("t-nodes", nodes, status.nodes_present < status.nodes ? "warn" : "");
     tile("t-memories", status.memories);
@@ -1050,11 +1321,26 @@ async function refreshStatus() {
     // never promises speech that would come back 501.
     voiceReady = !!status.voice_available;
     document.getElementById("speak-row").hidden = !voiceReady;
+    if (!voiceReady && !recording)
+      setVoiceState("unavailable",
+        "Kai's voice playback is unavailable · text still works");
+    else if (voiceReady && !recording && voiceState.dataset.state === "unavailable")
+      setVoiceState("ready", "Voice ready when you tap Listen");
     // The owner's uncensored mode: offered only where the host names a model
     // for it. The first reply after switching waits while the model loads.
     document.getElementById("adult-row").hidden = !status.adult_available;
+    document.getElementById("status-checked").textContent =
+      `Status fetched ${new Date().toLocaleTimeString()} · ` +
+      "model availability is reported, not a generation check.";
   } catch (err) {
+    tile("t-nodes", "unavailable", "bad");
+    tile("t-memories", "unavailable", "bad");
     tile("t-model", "unreachable", "bad");
+    if (!recording)
+      setVoiceState("unavailable",
+        "Voice service status unavailable · text still works");
+    document.getElementById("status-checked").textContent =
+      `Status unavailable · last attempt ${new Date().toLocaleTimeString()}`;
   }
 }
 refreshStatus();
@@ -1071,8 +1357,14 @@ async function refreshHealth() {
     const state = health.checks_state || "unknown";
     const tone = ["failing", "unavailable"].includes(state) ? "bad" : "warn";
     tile("t-checks", state, state === "passing" ? "" : tone);
+    if (typeof document !== "undefined") document.getElementById("t-checks").title =
+      health.checks_last_run
+        ? `Checks last ran ${new Date(health.checks_last_run).toLocaleString()}`
+        : "No recorded check run";
   } catch (_) {
     tile("t-checks", "unavailable", "bad");
+    if (typeof document !== "undefined")
+      document.getElementById("t-checks").title = "Health endpoint unavailable";
   } finally {
     clearTimeout(timeout);
   }
@@ -1178,14 +1470,23 @@ try { say.value = sessionStorage.getItem(DRAFT_KEY) || ""; } catch (_) {}
 say.addEventListener("input", () => {
   try { sessionStorage.setItem(DRAFT_KEY, say.value); } catch (_) {}
 });
-try { deviceControl.value = localStorage.getItem("kai.device-id") || "unknown"; } catch (_) {}
+const hostName = location.hostname.toLowerCase();
+const inferredDevice = hostName === "100.68.170.10" || hostName.includes("venus")
+  ? "venus" : hostName === "10.10.10.2" || hostName.includes("gaming-pc")
+  ? "gaming-pc" : "unknown";
+try { deviceControl.value = localStorage.getItem("kai.device-id") || inferredDevice; }
+catch (_) { deviceControl.value = inferredDevice; }
+if (deviceControl.value === "unknown" && inferredDevice !== "unknown")
+  deviceControl.value = inferredDevice;
 if (!["unknown", "venus", "gaming-pc"].includes(deviceControl.value)) deviceControl.value = "unknown";
 deviceControl.addEventListener("change", () => {
   try { localStorage.setItem("kai.device-id", deviceControl.value); } catch (_) {}
 });
 function setSyncStatus(text) {
+  const label = deviceControl.value === "unknown"
+    ? "unlabeled browser" : deviceControl.value;
   document.getElementById("sync-status").textContent =
-    `${text} · this browser: ${deviceControl.value}`;
+    `${text} · this browser: ${label}`;
 }
 function markTurn(node, turn) {
   if (turn.device_id) {
@@ -1378,6 +1679,56 @@ const followupActivity = document.getElementById("followup-activity");
 const followupInitiative = document.getElementById("followup-initiative");
 let followupSettings = null;
 let visibleFollowup = null;
+const suggestionBox = document.getElementById("followup-suggestion");
+let suggestion = null;
+function renderSuggestion() {
+  suggestionBox.hidden = !suggestion;
+  if (suggestion) document.getElementById("followup-suggestion-text").textContent =
+    `You mentioned revisiting ${suggestion.topic} tomorrow. ` +
+    "Set a follow-up for 9:00 AM?";
+}
+function clearSuggestion() {
+  suggestion = null;
+  renderSuggestion();
+}
+function suggestFromConversation(text, sourceId) {
+  // Suggest only from an explicit future-oriented statement; vague or
+  // sensitive inferences must not become proactive topics on their own.
+  const match = /^(?:let's|we should|can we) (?:revisit|check|follow up on) (.+?) tomorrow[.!?]?$/i
+    .exec(text.trim());
+  if (!match || !sourceId) return;
+  const topic = match[1].trim();
+  if (!topic || topic.length > 160) return;
+  const due = new Date();
+  due.setDate(due.getDate() + 1);
+  due.setHours(9, 0, 0, 0);
+  suggestion = { topic, due_at: due.toISOString(), conversation_id: sourceId };
+  renderSuggestion();
+  document.getElementById("touch-feedback").textContent =
+    "Possible follow-up · review it in Settings";
+}
+renderSuggestion();
+document.getElementById("new-chat").addEventListener("click", clearSuggestion);
+document.getElementById("suggestion-dismiss").addEventListener(
+  "click", clearSuggestion);
+document.getElementById("suggestion-save").addEventListener("click", async () => {
+  if (!suggestion) return;
+  const row = suggestion;
+  const response = await fetch("/followups", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...row,
+      reason: "You suggested revisiting this in conversation",
+      opener: `You mentioned revisiting ${row.topic}. Want to talk about it?` }),
+  }).catch(() => null);
+  if (!response?.ok) {
+    document.getElementById("followup-suggestion-text").textContent =
+      "Could not save this follow-up. Try again when Kai is connected.";
+    return;
+  }
+  clearSuggestion();
+  refreshFollowups();
+  document.getElementById("touch-feedback").textContent = "Follow-up set for tomorrow";
+});
 function showFollowup(row) {
   visibleFollowup = row;
   followupCard.hidden = !row;
@@ -1587,6 +1938,11 @@ say.addEventListener("keydown", (event) => {
 // (Safari records mp4, Chrome webm/opus) - a WAV whisper always reads, and a
 // tenth the bytes over the dorm wifi.
 const mic = document.getElementById("mic");
+const voiceState = document.getElementById("voice-state");
+function setVoiceState(state, text) {
+  voiceState.dataset.state = state;
+  voiceState.textContent = text;
+}
 let recorder = null, chunks = [], recording = false, mediaStream = null;
 let recordingEndedAt = null;
 let vadCtx = null, vadRAF = null, hardCap = null, heardSpeech = false;
@@ -1595,6 +1951,8 @@ let vadCtx = null, vadRAF = null, hardCap = null, heardSpeech = false;
 // than offer one that cannot work.
 if (!navigator.mediaDevices || !window.MediaRecorder) {
   mic.style.display = "none";
+  document.getElementById("quick-mic").disabled = true;
+  setVoiceState("unavailable", "Microphone unavailable in this browser or connection");
 }
 
 // Record in whatever this browser actually supports; let it choose if none of
@@ -1611,15 +1969,20 @@ function pickMime() {
 
 async function startRecording() {
   if (window.KaiAudioInputEnabled === false) {
+    setVoiceState("unavailable", "Microphone muted on Venus");
     bubble("kai", "Microphone input is muted on Venus.");
     return;
   }
   voice.stop();
+  setVoiceState("permission", "Waiting for microphone permission…");
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
   } catch (err) {
+    setVoiceState("unavailable", err?.name === "NotAllowedError"
+      ? "Microphone permission denied · allow it in browser settings"
+      : "Microphone unavailable · check the device and try again");
     bubble("kai", "I can't reach a microphone - allow mic access and try again.");
     return;
   }
@@ -1630,6 +1993,7 @@ async function startRecording() {
                     : new MediaRecorder(mediaStream);
   } catch (err) {
     teardownStream();
+    setVoiceState("unavailable", "This browser cannot record audio");
     bubble("kai", "This browser can't record audio (" + (err.message || err) + ").");
     return;
   }
@@ -1637,6 +2001,7 @@ async function startRecording() {
   recorder.onstop = onRecorderStop;
   recorder.start(200);            // flush every 200ms so a short clip is never lost
   recording = true;
+  setVoiceState("listening", "Listening · pause or tap to send");
   mic.classList.add("recording");
   mic.title = "Stop and send";
   startVAD();                     // auto-stop after a pause
@@ -1656,6 +2021,7 @@ function stopRecording() {
     try { recorder.stop(); } catch (_) { /* already stopping */ }
   }
   recording = false;
+  if (recorder) setVoiceState("processing", "Processing your voice…");
   mic.classList.remove("recording");
   mic.title = "Talk to Kai";
   stopVAD();
@@ -1718,7 +2084,10 @@ async function onRecorderStop() {
   teardownStream();
   const mime = (recorder && recorder.mimeType) || "audio/webm";
   const blob = new Blob(chunks, { type: mime });
-  if (!blob.size) return;         // nothing captured - stay silent, do not send
+  if (!blob.size) {
+    setVoiceState("ready", "No sound captured · tap Listen to retry");
+    return;
+  }
   let payload = blob, type = blob.type || "audio/webm";
   try { payload = await toWav16k(blob); type = "audio/wav"; }
   catch (_) { /* decode failed; send the raw clip and let the server try */ }
@@ -1773,6 +2142,7 @@ async function sendVoice(blob, type) {
   if (send.disabled) return;
   send.disabled = true; mic.disabled = true;
   voice.beginTurn("voice", recordingEndedAt ?? performance.now());
+  setVoiceState("processing", "Processing your voice…");
   await historyReady;
   const heard = bubble("you", "");
   heard.innerHTML =
@@ -1797,11 +2167,21 @@ async function sendVoice(blob, type) {
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     voice.heard(data, performance.now() - chatStarted);
+    if (data.heard?.text) {
+      scheduleConversationReminder(data.heard.text, data.conversation_id);
+      suggestFromConversation(data.heard.text, data.conversation_id);
+    }
     if (data.persona) followPersona(data.persona, answer);
     heard.textContent = (data.heard && data.heard.text) || "(couldn't make that out)";
     if (data.text) { answer.textContent = data.text; talkFor(data.text); }
-    else { answer.remove(); voice.endTurn(); }
+    else {
+      answer.remove(); voice.endTurn();
+      setVoiceState("ready", "Ready to listen");
+    }
   } catch (err) {
+    setVoiceState("unavailable", err.message === "no-speech"
+      ? "Voice service unavailable · text still works"
+      : "Voice request failed · try again or type instead");
     voice.endTurn();
     answer.remove();
     heard.textContent = err.message === "no-speech"
@@ -1854,6 +2234,9 @@ const voice = (() => {
   const requests = new Set();
   const samples = [];
   const clock = () => performance.now();
+  const voiceStatus = (state, text) => {
+    if (typeof setVoiceState === "function") setVoiceState(state, text);
+  };
   function beginTurn(kind, endedAt = clock()) {
     turn = { kind, endedAt, firstPlaybackMs: null, finalPlaybackMs: null,
       synthesis: [], recognitionMs: null, modelGenerationMs: null,
@@ -1976,11 +2359,15 @@ const voice = (() => {
         if (measured && measured.interruptionStopCallMs === null) {
           measured.finalPlaybackMs = clock() - measured.endedAt;
         }
-        if (source === src) { source = null; mouth(null); }
+        if (source === src) {
+          source = null; mouth(null);
+          voiceStatus("ready", "Ready to listen");
+        }
         resolve();
       };
       source = src;
       src.start();
+      voiceStatus("speaking", "Kai is speaking · tap Listen to interrupt");
       if (measured && measured.firstPlaybackMs === null) {
         measured.firstPlaybackMs = clock() - measured.endedAt;
       }
@@ -2001,6 +2388,7 @@ const voice = (() => {
     for (const request of requests) request.abort();
     requests.clear();
     if (source) { try { source.stop(); } catch (_) {} }
+    if (active) voiceStatus("interrupted", "Interrupted · ready to listen");
     if (active && interrupted) {
       interrupted.interruptionStopCallMs = clock() - signalledAt;
     }
@@ -2196,6 +2584,26 @@ function currentHints() {
   };
 }
 
+async function scheduleConversationReminder(text, sourceId) {
+  const match = /^remind me tomorrow to (.+?)[.!?]?$/i.exec(text.trim());
+  if (!match || !sourceId) return;
+  const topic = match[1].trim();
+  const due = new Date();
+  due.setDate(due.getDate() + 1);
+  due.setHours(9, 0, 0, 0);
+  try {
+    const saved = await fetch("/followups", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic, reason: "You asked Kai to remind you",
+        opener: `You asked me to remind you to ${topic}. Want to talk about it?`,
+        due_at: due.toISOString(), conversation_id: sourceId }),
+    });
+    if (saved.ok) bubble("kai", `Reminder set for ${due.toLocaleString()}. ` +
+      (followupEnabled.checked ? "I'll offer it when you're available." :
+        "Turn on follow-ups in Settings for an interactive prompt."));
+  } catch (_) { /* chat and voice keep working; no false saved-reminder claim */ }
+}
+
 
 let uncertainPrompt = null;
 try { uncertainPrompt = sessionStorage.getItem(UNCERTAIN_KEY); } catch (_) {}
@@ -2245,23 +2653,13 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
 
   bubble("you", prompt);
   say.value = ""; say.style.height = "auto";
-  const reminder = /^remind me tomorrow to (.+?)[.!?]?$/i.exec(prompt);
-  if (reminder && !deepThink) {
-    const topic = reminder[1].trim();
-    const due = new Date();
-    due.setDate(due.getDate() + 1);
-    due.setHours(9, 0, 0, 0);
-    try {
-      const saved = await fetch("/followups", { method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic, reason: "You asked Kai to remind you",
-          opener: `You asked me to remind you to ${topic}. Want to talk about it?`,
-          due_at: due.toISOString(), conversation_id: await conversationId() }),
-      });
-      if (saved.ok) bubble("kai", `Reminder set for ${due.toLocaleString()}. ` +
-        (followupEnabled.checked ? "I'll offer it when you're available." :
-          "Turn on follow-ups above for an interactive prompt."));
-    } catch (_) { /* the model can still answer; no claim of a saved reminder */ }
+  if (!deepThink && /^remind me tomorrow to /i.test(prompt)) {
+    try { scheduleConversationReminder(prompt, await conversationId()); }
+    catch (_) { /* the conversation error is handled by the main request */ }
+  }
+  if (!deepThink && / tomorrow[.!?]?$/i.test(prompt)) {
+    try { suggestFromConversation(prompt, await conversationId()); }
+    catch (_) { /* the conversation error is handled by the main request */ }
   }
   const spoken = sentences((line) => voice.say(line));
 
@@ -2398,7 +2796,15 @@ _AVATAR_JS: Final[str] = """
 import { boot } from "/avatar/kai-avatar.js";
 
 const host = document.getElementById("avatar3d");
+const loading = document.getElementById("avatar-loading");
+const slowLoad = setTimeout(() => {
+  if (!host.classList.contains("ready"))
+    loading.textContent = "Kai is taking longer to appear. " +
+      "Check the connection or reload the page.";
+}, 30000);
 const note = (text) => {
+  clearTimeout(slowLoad);
+  loading.hidden = true;
   host.innerHTML = '<p class="avatar-note">' + text + "</p>";
   host.classList.add("ready");
 };
@@ -2440,7 +2846,11 @@ if (!window.WebGLRenderingContext) {
     onError: () => note("Kai's avatar could not load."),
   })
     .then((avatar) => {
-      if (avatar && avatar.vrm) host.classList.add("ready");
+      if (avatar && avatar.vrm) {
+        clearTimeout(slowLoad);
+        loading.hidden = true;
+        host.classList.add("ready");
+      }
       else note("Kai's avatar could not load.");
     })
     .catch(() => note("Kai's avatar could not load."));
@@ -2463,6 +2873,8 @@ PAGE: Final[str] = (
     + "<script>\n"
     + _JS
     + "\n</script>\n"
+    + '<script type="module">import { mountUiCheck } from "/avatar/ui-check.js";'
+    + "mountUiCheck();</script>\n"
     + '<script type="module">import { mountRoomInfo } from "/avatar/room-info.js";'
     + "mountRoomInfo();</script>\n"
     + '<script type="module">\n'
