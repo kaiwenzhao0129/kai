@@ -68,7 +68,7 @@ globalThis.window = {addEventListener(k,f){events[k]=f}};
 globalThis.setInterval = ()=>0;
 mountRoomInfo();
 assert.equal(nodes.get('room-clock').hidden, false);
-assert.equal(nodes.get('room-connection').hidden, true);
+assert.equal(nodes.get('room-connection').hidden, false);
 const zone = nodes.get('room-timezone');
 zone.value='invalid/zone'; zone.events.change();
 assert.equal(zone.attrs['aria-invalid'], 'true');

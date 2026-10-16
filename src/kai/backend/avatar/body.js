@@ -205,7 +205,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     // How far to either side she can go and still have her head in the frame.
     const cam = avatar.camera;
     const halfWidth = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * (cam.position.z - s.z) * cam.aspect;
-    return clamp(halfWidth - 0.2, 0.06, 0.6);
+    // Reserve space for arms, hair and a gesture even at the edge of a walk.
+    return clamp(halfWidth - 0.42, 0.04, 0.28);
   }
 
   function act(action) {

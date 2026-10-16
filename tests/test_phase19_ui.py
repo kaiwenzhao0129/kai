@@ -49,12 +49,14 @@ def test_shared_theme_console_privacy_and_approval_boundary(client, memory):
     assert "prefers-reduced-motion" in home and "prefers-reduced-motion" in console
 
 
-def test_wardrobe_has_a_separate_header_slot_and_opens_below_it(client):
+def test_wardrobe_opens_in_the_settings_surface_without_covering_kai(client):
     actions = _BODY.split('class="room-actions"', 1)[1].split("</header>", 1)[0]
-    assert actions.index('href="/console"') < actions.index('id="wardrobe-dock"')
-    assert actions.index('id="wardrobe-dock"') < actions.index('id="settings-open"')
+    assert actions.index('href="/console"') < actions.index('id="wardrobe-open"')
+    assert actions.index('id="wardrobe-open"') < actions.index('id="settings-open"')
+    look = _BODY.split('id="settings-look"', 1)[1].split('id="settings-voice"', 1)[0]
+    assert 'id="wardrobe-dock"' in look
     assert 'hudContainer: document.getElementById("wardrobe-dock")' in PAGE
+    assert '#settings-panel #wardrobe-dock .kai-hud.docked:not(.collapsed)' in PAGE
 
     hud = client.get("/avatar/wardrobe/hud.js").text
     assert ".kai-hud.docked{position:relative;top:auto;right:auto" in hud
-    assert ".kai-hud.docked:not(.collapsed){position:absolute;top:calc(100% + 8px)" in hud

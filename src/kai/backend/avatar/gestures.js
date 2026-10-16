@@ -310,8 +310,10 @@ export function createGestures({ avatar, flip }) {
     beginTransition();
     g.name = g.def = null;
     g.queue = [];
+    // An interrupted reach or drink must not strand a prop in the hand or on
+    // the table while the body returns to idle. The arm itself blends out.
+    dropProp(true);
     g.tableWanted = 0;
-    // Keep an already-held object safely in its grip while the arms settle.
   }
 
   // A drink needs a cup: one is picked up first, and anything else she holds
@@ -319,7 +321,30 @@ export function createGestures({ avatar, flip }) {
   function play(name, kind = null) {
     if (!DEFS[name]) return false;
     if (avatar.vrm && avatar.vrm.scene !== g.root) capture();
+    // Finish the contact phase before changing plans. Interrupting a reach
+    // would leave its table and prop on stage with nobody responsible for them.
+    if (g.name === "pickup" || g.name === "putdown") {
+      const picking = g.name === "pickup";
+      const heldKind = picking ? g.prop?.userData.kind : null;
+      if (name === "drink" || name === "feed") {
+        const needed = name === "drink" ? "cup" : "apple";
+        g.queue = picking && heldKind === needed ? [[name]] :
+          [...(picking ? [["putdown"]] : []), ["pickup", needed], [name]];
+      } else if (name === "putdown") {
+        g.queue = picking ? [["putdown"]] : [];
+      } else {
+        g.queue = [...(picking ? [["putdown"]] : []), [name, kind]];
+      }
+      return true;
+    }
     g.queue = [];
+    // A free-hand gesture must never borrow the arm that is gripping a prop.
+    // Put it back first, including when a second pickup replaces the first.
+    if (g.holding && !["putdown", "drink", "feed"].includes(name)) {
+      g.queue.push(["putdown"], [name, kind]);
+      next();
+      return true;
+    }
     if (name === "drink" && g.holding?.userData.kind !== "cup") {
       if (g.holding) g.queue.push(["putdown"]);
       g.queue.push(["pickup", "cup"], ["drink"]);
@@ -329,11 +354,6 @@ export function createGestures({ avatar, flip }) {
     if (name === "feed" && g.holding?.userData.kind !== "apple") {
       if (g.holding) g.queue.push(["putdown"]);
       g.queue.push(["pickup", "apple"], ["feed"]);
-      next();
-      return true;
-    }
-    if (name === "hug" && g.holding) {
-      g.queue.push(["putdown"], ["hug"]);
       next();
       return true;
     }
