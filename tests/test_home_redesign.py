@@ -112,6 +112,12 @@ const quickScene = """ + code + """
   listeners['kai-scene']({detail:{scene:'room',failed:true}});
   assert.equal(quickScene.value,'room');
   assert.match(sceneSwitchStatus.textContent,/restored/);
+  listeners['kai-scene']({detail:{scene:'cozy',pending:true}});
+  assert.match(sceneSwitchStatus.textContent,/Loading cozy room/);
+  listeners['kai-room-asset']({detail:{state:'fallback'}});
+  assert.match(sceneSwitchStatus.textContent,/using Room/);
+  listeners['kai-room-asset']({detail:{state:'ready'}});
+  assert.match(sceneSwitchStatus.textContent,/Cozy room ready/);
   listeners['kai-canvas-unavailable']();
   assert.equal(quickScene.disabled,true);
   assert.match(sceneSwitchStatus.textContent,/unavailable/);

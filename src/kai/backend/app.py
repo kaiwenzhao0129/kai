@@ -288,6 +288,13 @@ def _mount_avatar(app: FastAPI) -> None:
     clips = models.parent / "clips"
     if clips.is_dir():
         app.mount("/avatar/clips", StaticFiles(directory=clips), name="avatar-clips")
+    environments = models.parent / "environments"
+    if environments.is_dir():
+        app.mount(
+            "/avatar/environments",
+            _RevalidatedStaticFiles(directory=environments),
+            name="avatar-environments",
+        )
     package = Path(__file__).parent / "avatar"
     if package.is_dir():
         app.mount(

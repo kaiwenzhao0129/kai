@@ -93,6 +93,15 @@ own Mixamo example.
 the seaside in the afternoon (11-17), the sunset in the evening (17-20), the
 night sky after. It is checked once a minute.
 
+`cozy` is an optional Blender-made room prototype. It loads
+`/avatar/environments/cozy-room-v1.glb` from
+`KAI_AVATAR_DIR/environments/cozy-room-v1.glb` when that local asset exists;
+otherwise it shows the existing procedural `room`. The original scene remains
+available. The editable source, GLB, local previews, and setup findings are in
+`outputs/room-prototype/`. Install the GLB in the asset directory for the richer
+scene; otherwise `cozy` shows procedural `room`. Physical touchscreen frame
+time and material appearance still need checking.
+
 Pick one from the **Scene** row in the wardrobe panel; Kai can also change it
 with her `set_scene` tool.
 

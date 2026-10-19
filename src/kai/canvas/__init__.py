@@ -63,6 +63,7 @@ SLOTS: Final[tuple[str, ...]] = ("left", "right", "top")
 SCENES: Final[tuple[str, ...]] = (
     "plain",
     "room",
+    "cozy",
     "night",
     "sunset",
     "sakura",
