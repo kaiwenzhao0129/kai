@@ -121,3 +121,39 @@ const quickScene = """ + code + """
         [node, "-e", script], text=True, capture_output=True, timeout=10
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_full_body_camera_keeps_hair_and_feet_inside_landscape_and_portrait():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    source = (
+        Path(__file__).parents[1] / "src/kai/backend/avatar/kai-avatar.js"
+    ).read_text(encoding="utf-8")
+    method = source.split("  _frameHead() {", 1)[1].split(
+        "  /** Switch the camera:", 1
+    )[0]
+    script = """
+const assert = require('node:assert/strict');
+const THREE = {Vector3: class {constructor(){this.y=0}},
+  MathUtils:{degToRad: d=>d*Math.PI/180}};
+const CONFIG = {framing:'full',frameOffset:0};
+const camera = {aspect:1,fov:28,position:{set(x,y,z){this.y=y;this.z=z}},
+  updateProjectionMatrix(){},lookAt(){}};
+const avatar = {vrm:{scene:{updateMatrixWorld(){}}},body:{offset:{y:0,z:0}},
+  camera,cameraTarget:{set(){}},
+  _bone(){return {getWorldPosition(v){v.y=1.25;return v}}},
+  _frameHead(){""" + method + """};
+for (const aspect of [2.6,2.3,0.85,1.15]) {
+  camera.aspect=aspect;
+  avatar._frameHead();
+  const half=camera.position.z*Math.tan(camera.fov*Math.PI/360);
+  assert.ok(camera.position.y+half >= 1.25*1.32, `hair clipped at ${aspect}`);
+  assert.ok(camera.position.y-half <= -1.25*.06, `feet clipped at ${aspect}`);
+  assert.ok(half*aspect >= .58, `gesture width clipped at ${aspect}`);
+}
+"""
+    result = subprocess.run(
+        [node, "-e", script], text=True, capture_output=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr

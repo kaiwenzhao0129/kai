@@ -430,10 +430,16 @@ class Avatar {
       // Measured on Manuka (head at 1.25 m) in both, and scaled by head height
       // so a taller or shorter persona body is framed the same way.
       const full = CONFIG.framing === "full";
-      y = hy * (full ? 0.56 : 0.9);
+      y = hy * (full ? 0.64 : 0.9);
       z = hy * (full ? 2.05 : 1.35);
-      this.camera.fov = full ? 30 : 28;
+      this.camera.fov = full ? 36 : 28;
       if (full) {
+        // Leave room for hair above the head bone and for feet below the
+        // origin. A short landscape stage needs the same angular clearance as
+        // a tall portrait stage; CSS pixel height must not decide the crop.
+        const halfHeight = Math.max(hy * 1.32 - y, y + hy * 0.06);
+        const tangent = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+        z = Math.max(z, halfHeight / tangent);
         // Portrait narrows the horizontal field. Back the camera up just
         // enough for her arms and a small walk without shrinking the stage.
         // Earlier this was sized for nearly the full arm span, which pushed
@@ -442,7 +448,7 @@ class Avatar {
         // room around her shoulders instead of framing empty space.
         const halfWidth = 0.58;
         const aspect = Math.max(0.35, this.camera.aspect);
-        z = Math.max(z, halfWidth / (Math.tan(THREE.MathUtils.degToRad(15)) * aspect));
+        z = Math.max(z, halfWidth / (tangent * aspect));
       }
     } else {
       y = hy + CONFIG.frameOffset;
