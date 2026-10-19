@@ -59,6 +59,9 @@ def test_the_character_screen_has_touch_layout_and_control_buttons(client):
     assert 'id="hide-hud"' in page.text
     assert 'href="/" aria-label="Switch to chat and status layout"' in page.text
     assert "min-height: 48px" in page.text
+    assert page.text.index("if (!attachWardrobeSpace())") < page.text.index(
+        "const avatar = await boot"
+    )
 
 
 def test_models_come_from_the_asset_dir_not_the_package(
