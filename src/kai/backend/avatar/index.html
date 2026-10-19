@@ -31,7 +31,7 @@
       /* The renderer canvas fills this. */
       #stage {
         position: fixed;
-        inset: 0;
+        inset: 0 0 84px;
       }
       #stage canvas {
         display: block;
@@ -206,7 +206,7 @@
       @media (orientation: portrait) {
         #hud { left: 16px; right: 16px; bottom: 88px; width: auto; max-height: 58dvh; }
         .hint { left: 16px; right: 16px; justify-content: space-between; }
-        body.wardrobe-open #stage { right: 0; bottom: 42svh; }
+        body.wardrobe-open #stage { right: 0; bottom: calc(42svh + 72px); }
         body.wardrobe-open .hint { right: 16px; bottom: calc(42svh + 8px); }
         body.wardrobe-open .kai-hud:not(.collapsed) {
           top: auto; right: 12px; bottom: 12px; left: 12px;
@@ -214,6 +214,8 @@
         }
       }
       @media (max-width: 600px) {
+        #stage { bottom: 190px; }
+        body.wardrobe-open #stage { bottom: calc(42svh + 150px); }
         .hint { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .hint .touch-button { min-width: 0; padding: 10px 8px; text-align: center; }
         #hud { bottom: 190px; max-height: calc(100dvh - 220px); }
