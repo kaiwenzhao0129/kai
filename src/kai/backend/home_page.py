@@ -1870,6 +1870,7 @@ window.addEventListener("kai-board", (e) => {
 });
 const quickScene = document.getElementById("quick-scene");
 const sceneSwitchStatus = document.getElementById("scene-switch-status");
+let cozyAssetState = null;
 const sceneNames = {plain:"Soft studio", room:"Room", cozy:"Cozy room",
   night:"Night sky", sunset:"Sunset", sakura:"Cherry blossoms",
   seaside:"Seaside", library:"Library", auto:"Match the time"};
@@ -1889,11 +1890,24 @@ window.addEventListener("kai-canvas-unavailable", () => {
 window.addEventListener("kai-scene", (event) => {
   quickScene.value = event.detail.scene;
   stage.classList.toggle("has-scene", event.detail.scene !== "plain");
+  if (event.detail.scene === "cozy" && !event.detail.failed) {
+    if (event.detail.pending) cozyAssetState = null;
+    sceneSwitchStatus.textContent = cozyAssetState === "ready" ? "Cozy room ready"
+      : cozyAssetState === "fallback" ? "Cozy room unavailable; using Room"
+      : "Loading cozy room…";
+    return;
+  }
   sceneSwitchStatus.textContent = event.detail.failed ?
     "Scene unavailable; previous scene restored" :
     event.detail.pending ?
     `Changing to ${sceneNames[event.detail.scene] || event.detail.scene}…` :
     `${sceneNames[event.detail.scene] || event.detail.scene} ready`;
+});
+window.addEventListener("kai-room-asset", (event) => {
+  cozyAssetState = event.detail.state;
+  if (quickScene.value === "cozy") sceneSwitchStatus.textContent =
+    cozyAssetState === "ready" ? "Cozy room ready" :
+    "Cozy room unavailable; using Room";
 });
 quickScene.addEventListener("change", async () => {
   if (!window.KaiCanvas) return;

@@ -3,7 +3,7 @@
 // Built from a handful of primitives with unlit materials: the backdrop is
 // scenery, so it should not change colour when the key light does, and flat
 // colour sits well beside MToon's anime shading. Nothing here is loaded over the
-// network, so a scene costs no download and cannot fail to arrive.
+// network, except the optional Cozy GLB, which falls back to procedural Room.
 //
 // The camera frames head and shoulders (kai-avatar.js: y 1.32, z 1.35, fov 28),
 // so everything is placed for that crop: a wall ~3 m away fills the frame, and a
@@ -11,6 +11,7 @@
 
 import * as THREE from "three";
 import { roomHour } from "../room-info.js";
+import { loadRoomAsset } from "./room-asset.js";
 
 const WALL_Z = -1.6;
 
@@ -394,9 +395,10 @@ function library() {
   };
 }
 
-const BUILDERS = { room, night, sunset, sakura, seaside, library };
+const cozy = () => loadRoomAsset(room());
+const BUILDERS = { room, cozy, night, sunset, sakura, seaside, library };
 
-export const SCENES = ["plain", "room", "night", "sunset", "sakura", "seaside", "library", "auto"];
+export const SCENES = ["plain", "room", "cozy", "night", "sunset", "sakura", "seaside", "library", "auto"];
 
 // `auto`: the scene for the hour where the page is open. Morning in her room,
 // the afternoon outside, the sun going down in the evening, the night sky after.
@@ -477,6 +479,8 @@ export class Backdrop {
 }
 
 export function dispose(group) {
+  group.userData?.cancelRoomLoad?.();
+  if (group.userData?.releaseRoom) { group.userData.releaseRoom(); return; }
   group.traverse((o) => {
     o.geometry?.dispose();
     if (o.material) {
