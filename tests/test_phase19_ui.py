@@ -29,7 +29,7 @@ def test_touch_actions_have_feedback_without_creating_chat_turns():
     )[0]
     assert 'window.KaiBody?.pat()' in handler
     assert 'window.KaiBody?.ask(action)' in handler
-    assert 'touch-feedback' in handler
+    assert 'showTouchFeedback(' in handler
     assert 'bubble(' not in handler and 'fetch(' not in handler
     assert '[hidden] { display:none !important; }' in _GAME_STYLE
     assert 'aria-controls="conversation-panel"' in _BODY

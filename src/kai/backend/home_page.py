@@ -630,10 +630,31 @@ body { overflow:hidden; }
 .shell:not(.chat-open) #stage, .shell.chat-open #stage, #stage {
   flex:1 1 auto; min-height:0; height:auto; width:100%;
 }
-.stage-controls { display:flex; flex-wrap:wrap; gap:.35rem; width:100%; }
+.stage-controls {
+  display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.45rem;
+  width:100%; padding:.45rem; border:1px solid rgba(173,123,58,.3);
+  border-radius:20px;
+  background:linear-gradient(145deg,rgba(255,253,247,.96),rgba(242,234,216,.94));
+  box-shadow:0 12px 28px rgba(48,58,46,.12),inset 0 1px rgba(255,255,255,.85);
+}
 .control-group, .control-row { display:contents; }
 .control-group h2 { display:none; }
-.stage-controls button { flex:1 1 85px; min-height:54px; }
+.stage-controls button {
+  min-width:0; min-height:62px; padding:.45rem .4rem; white-space:normal;
+  flex-direction:column; gap:.15rem; border-radius:15px;
+  border-color:transparent; background:rgba(255,255,255,.58);
+  box-shadow:0 2px 7px rgba(49,62,49,.08);
+  font-size:.88rem; line-height:1.1;
+}
+.stage-controls button:hover { background:var(--kai-surface);
+  border-color:var(--kai-border);
+  box-shadow:0 5px 14px rgba(49,62,49,.13); transform:translateY(-1px); }
+.stage-controls button[aria-pressed="true"] {
+  color:var(--kai-surface); background:var(--kai-forest);
+  border-color:var(--kai-forest); }
+.stage-controls button[aria-pressed="true"] .control-icon { color:inherit; }
+.stage-controls .control-icon { height:1.35rem; font-size:1.3rem; }
+.stage-controls button:disabled { opacity:.5; cursor:not-allowed; box-shadow:none; }
 .scene-caption { max-width:min(48%,340px); }
 .settings-panel { inset:.5rem .5rem .5rem auto; width:min(440px,44vw);
   max-width:none; overflow:auto; }
@@ -683,6 +704,35 @@ body { overflow:hidden; }
 #voice-state[data-state="listening"], #voice-state[data-state="speaking"] {
   color:var(--kai-forest); font-weight:700; }
 #voice-state[data-state="unavailable"] { color:var(--kai-bad); }
+#log.empty-state { align-items:center; justify-content:center; }
+#log.empty-state .empty { margin:0; font:1.15rem/1.35 var(--kai-display);
+  color:var(--kai-ink); font-style:normal; }
+.conversation-starters { display:flex; flex-wrap:wrap; justify-content:center;
+  gap:.55rem; width:min(100%,680px); margin:.3rem auto; }
+.conversation-starters button { min-height:54px; flex:0 1 auto; padding:.65rem .9rem;
+  border:1px solid var(--kai-border); border-radius:15px; color:var(--kai-ink);
+  background:var(--kai-raised); font:600 .9rem/1.2 var(--kai-ui); cursor:pointer;
+  touch-action:manipulation; }
+.conversation-starters button:hover { background:var(--kai-surface);
+  border-color:var(--kai-forest); }
+#stage::before {
+  display:block; inset:0; z-index:1; border:0; border-radius:inherit;
+  background:linear-gradient(180deg,rgba(255,250,235,.07),transparent 36%,
+    rgba(48,52,43,.08)),radial-gradient(ellipse at 50% 44%,transparent 52%,
+    rgba(37,48,47,.15) 100%);
+}
+#avatar3d { z-index:0; }
+.room-info, .scene-caption { z-index:2; }
+.settings-panel.look-open { display:flex; flex-direction:column; overflow:hidden; }
+.settings-panel.look-open #settings-look {
+  display:flex; flex:1 1 auto; flex-direction:column;
+  min-height:0; overflow:hidden; }
+.settings-panel.look-open #settings-look h3 { flex:none; }
+.settings-panel.look-open #wardrobe-dock { display:flex; flex:1 1 auto; min-height:0; }
+.settings-panel.look-open #wardrobe-dock .kai-hud.docked:not(.collapsed) {
+  display:flex; flex:1 1 auto; height:100%; min-height:0; max-height:none; }
+.settings-panel.look-open #wardrobe-dock .kai-hud.docked .body {
+  flex:1 1 auto; min-height:0; overflow-y:auto; }
 @media (max-width:860px), (orientation:portrait) {
   .shell, .shell.chat-open, .shell.layout-horizontal.chat-open,
   .shell.layout-vertical.chat-open { display:grid; grid-template-columns:1fr;
@@ -693,14 +743,21 @@ body { overflow:hidden; }
   .shell.chat-open .stage-controls { display:none; }
   .talk { min-height:0; height:auto; overflow:hidden; }
   #log { min-height:0; overflow:auto; }
-  .shell.menu-open { height:50svh; padding-right:.5rem; }
+  .shell.menu-open { height:38svh; padding-right:.5rem; }
   .shell.menu-open .stage { height:100%; }
-  .settings-panel { inset:auto .5rem .5rem; width:auto; height:calc(50svh - .75rem);
-    border-radius:20px; }
+  .settings-panel { inset:auto .5rem .5rem; width:auto; height:calc(62svh - .75rem);
+    border-radius:20px; padding:.85rem; }
+  .stage-controls { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.38rem;
+    padding:.38rem; }
+  .stage-controls button { min-height:58px; font-size:.84rem; }
 }
 @media (max-width:560px) {
   .room-actions #wardrobe-open { font-size:.75rem; padding:.25rem .4rem; }
-  .stage-controls button { flex-basis:75px; min-height:48px; }
+  .stage-controls { grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:.25rem; padding:.3rem; }
+  .stage-controls button { min-height:54px; padding:.3rem .1rem; font-size:.76rem; }
+  .stage-controls .control-icon { font-size:1.15rem; }
+  .conversation-starters { display:grid; grid-template-columns:1fr; width:100%; }
   .scene-caption { max-width:65%; }
   .settings-nav { gap:.25rem; }
   .settings-nav button { padding:.25rem .2rem; font-size:.7rem; }
@@ -709,6 +766,131 @@ body { overflow:hidden; }
   .stage-controls button, .room-actions .kai-button, .settings-panel button,
   .settings-panel select, .settings-panel input, .talk button {
     transition:none !important; animation:none !important; }
+}
+/* Companion layout: one generous character stage, with navigation and actions
+   at its edges. These rules deliberately win over the older dashboard layout. */
+.shell { gap:.65rem; padding:.65rem; max-width:1800px; margin-inline:auto; }
+.stage { gap:.45rem; padding:.6rem; min-width:0; }
+.room-head { gap:.5rem; padding:.15rem .25rem; }
+.room-identity strong { font-size:1.2rem; }
+.room-actions .kai-button { min-height:48px; white-space:nowrap; }
+.view-switch { align-self:center; display:flex; gap:.25rem; padding:.25rem;
+  border:1px solid var(--kai-border); border-radius:999px;
+  background:rgba(255,253,247,.83); }
+.view-switch button, .view-switch a { display:inline-flex; align-items:center;
+  justify-content:center; min-height:44px; min-width:90px; padding:.45rem .85rem;
+  border:1px solid transparent; border-radius:999px; color:var(--kai-forest);
+  background:transparent; font:700 .83rem/1.15 var(--kai-ui);
+  text-decoration:none; cursor:pointer; touch-action:manipulation; }
+.view-switch button[aria-pressed="true"] { color:var(--kai-surface);
+  background:var(--kai-forest); }
+.view-switch button:hover:not([aria-pressed="true"]),
+.view-switch a:hover { background:var(--kai-raised); }
+.view-switch :focus-visible, .scene-shortcut select:focus-visible,
+.conversation-starters button:focus-visible { outline:3px solid var(--kai-gold);
+  outline-offset:2px; }
+.shell:not(.chat-open) #stage, .shell.chat-open #stage, #stage {
+  flex:1 1 0; min-height:0; height:auto; width:100%; margin:0;
+  border-radius:20px; border-color:rgba(173,123,58,.25);
+  box-shadow:0 13px 26px rgba(41,54,45,.13), inset 0 -1px rgba(255,255,255,.35); }
+#stage::before { display:block; inset:0; border:0; z-index:1; border-radius:inherit;
+  background:linear-gradient(180deg,rgba(14,28,34,.09),transparent 28%,
+    transparent 70%,rgba(18,33,37,.13)); }
+.room-info { top:.75rem; left:.75rem; max-width:min(40%,300px); }
+#room-clock { padding:.42rem .65rem; background:rgba(255,250,239,.89);
+  box-shadow:0 4px 14px rgba(25,37,34,.11); }
+#room-time { font-size:1.25rem; }
+#room-zone { display:none; }
+#room-connection { max-width:260px; overflow-wrap:anywhere;
+  background:rgba(255,250,239,.89); }
+.scene-caption { left:.75rem; bottom:.75rem; max-width:min(45%,300px);
+  padding:.4rem .6rem; background:rgba(255,250,239,.88);
+  box-shadow:0 4px 14px rgba(25,37,34,.1); }
+.scene-caption .name { font-size:1.18rem; }
+.scene-shortcut { position:absolute; right:.75rem; top:.75rem; z-index:3;
+  display:grid; gap:.15rem; width:min(35%,188px); padding:.45rem .55rem;
+  border:1px solid rgba(255,255,255,.62); border-radius:14px;
+  background:rgba(255,250,239,.9); box-shadow:0 6px 18px rgba(25,37,34,.16); }
+.scene-shortcut label { color:var(--kai-muted); font:700 .64rem/1 var(--kai-ui);
+  letter-spacing:.1em; text-transform:uppercase; }
+.scene-shortcut select { width:100%; min-width:0; min-height:44px;
+  border:1px solid var(--kai-border); border-radius:10px;
+  color:var(--kai-ink); background:var(--kai-surface);
+  font:700 .85rem var(--kai-ui); cursor:pointer; }
+.scene-shortcut select:disabled { opacity:.65; cursor:default; }
+#scene-switch-status { font:.65rem/1.2 var(--kai-ui); color:var(--kai-forest); }
+.stage-controls, .shell:not(.chat-open) .stage-controls {
+  grid-template-columns:repeat(7,minmax(0,1fr)); gap:.4rem;
+  padding:.4rem; border-radius:18px; }
+.stage-controls button { min-height:64px; overflow-wrap:anywhere; }
+.stage-controls button:disabled { opacity:.48; background:var(--kai-raised);
+  color:var(--kai-muted); }
+.shell.chat-open { grid-template-columns:minmax(0,1.25fr) minmax(360px,.82fr); }
+.shell.chat-open .stage-controls { display:none; }
+.shell.layout-vertical.chat-open { grid-template-columns:minmax(0,1fr); }
+.talk { min-width:0; overflow:hidden; }
+.talk-head { flex:none; }
+.talk-head button { min-height:44px; }
+#log { min-height:0; }
+#log.empty-state { align-items:center; justify-content:center; }
+.conversation-starters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  width:min(100%,430px); }
+.conversation-starters button { text-align:left; min-height:56px; }
+.compose { flex:none; gap:.4rem; padding:.55rem; }
+.compose button { min-height:48px; }
+#say { min-width:0; }
+.settings-panel, .settings-panel.look-open { overflow-y:auto;
+  overscroll-behavior:contain; }
+.settings-panel.look-open #settings-look,
+.settings-panel.look-open #wardrobe-dock,
+.settings-panel.look-open #wardrobe-dock .kai-hud.docked:not(.collapsed) {
+  display:block; height:auto; max-height:none; min-height:0; }
+.settings-panel.look-open #settings-look,
+.settings-panel.look-open #wardrobe-dock .kai-hud.docked .body,
+#settings-panel #wardrobe-dock .kai-hud.docked .body,
+#settings-panel #wardrobe-dock .kai-hud .meshes { overflow:visible; max-height:none; }
+#settings-panel #wardrobe-dock .kai-hud.docked:not(.collapsed) {
+  position:relative; top:auto; right:auto; width:100%; max-height:none; }
+.settings-panel { width:min(420px,34vw); }
+.shell.menu-open { padding-right:calc(min(420px,34vw) + 1rem); }
+@media (max-width:860px), (orientation:portrait) {
+  .shell, .shell.chat-open, .shell.layout-horizontal.chat-open,
+  .shell.layout-vertical.chat-open { display:grid; grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr); height:100svh; }
+  .shell.chat-open { grid-template-rows:minmax(0,44%) minmax(0,56%); }
+  .stage { min-height:0; }
+  .stage-controls, .shell:not(.chat-open) .stage-controls {
+    grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .shell.menu-open { height:47svh; min-height:0; padding-right:.65rem; }
+  .settings-panel { inset:auto .65rem .65rem; width:auto;
+    height:calc(53svh - .7rem); border-radius:20px; }
+  .conversation-starters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:560px) {
+  .room-head { flex-wrap:wrap; }
+  .shell.chat-open .room-identity, .shell.menu-open .room-identity { display:none; }
+  .room-actions { width:100%; justify-content:space-between; }
+  .room-actions .kai-button { flex:1 1 0; min-width:0; padding:.35rem; }
+  .room-actions a { font-size:.76rem; width:auto; }
+  .room-actions a::before { display:none; }
+  .view-switch { width:100%; justify-content:space-around; }
+  .view-switch button, .view-switch a { min-width:0; flex:1; padding:.35rem .2rem;
+    font-size:.72rem; }
+  .stage-controls button { min-height:62px; font-size:.78rem; }
+  .scene-shortcut { width:min(43%,155px); right:.45rem; top:.45rem; }
+  .room-info { left:.45rem; top:.45rem; }
+  .scene-caption { left:.45rem; bottom:.45rem; max-width:64%; }
+  .shell.chat-open .scene-caption, .shell.chat-open .room-info,
+  .shell.chat-open .scene-shortcut, .shell.menu-open .scene-caption,
+  .shell.menu-open .room-info, .shell.menu-open .scene-shortcut { display:none; }
+  #log.empty-state { justify-content:flex-start; }
+  .conversation-starters { grid-template-columns:1fr; }
+  .compose { display:grid; grid-template-columns:44px minmax(0,1fr) 60px 98px;
+    gap:.25rem; padding:.4rem; }
+  .compose #say { grid-column:1 / -1; width:100%; min-height:44px;
+    flex-basis:auto; }
+  .compose button { min-width:0; padding:.3rem; font-size:.76rem; }
+  #mic { min-width:44px; padding:.3rem; }
 }
 """
 
@@ -727,6 +909,11 @@ _BODY: Final[str] = """
           aria-expanded="false">Settings</button>
       </div>
     </header>
+    <nav class="view-switch" aria-label="Kai views">
+      <button type="button" id="view-room" aria-pressed="true">Room</button>
+      <button type="button" id="view-talk" aria-pressed="false">Talk with Kai</button>
+      <a href="/avatar/" id="view-character">Character only</a>
+    </nav>
     <div id="stage">
       <div id="avatar3d" aria-hidden="true"></div>
       <div id="avatar-loading" role="status" aria-live="polite">
@@ -735,6 +922,13 @@ _BODY: Final[str] = """
         <div id="room-clock" hidden><time id="room-time"></time>
           <span id="room-date"></span><small id="room-zone"></small></div>
         <span id="room-connection" hidden data-state="unknown">Connection unknown</span>
+      </div>
+      <div class="scene-shortcut">
+        <label for="quick-scene">Backdrop</label>
+        <select id="quick-scene" aria-describedby="scene-switch-status" disabled>
+          <option value="">Loading scenes…</option>
+        </select>
+        <span id="scene-switch-status" role="status" aria-live="polite"></span>
       </div>
       <div class="scene-caption">
     <div class="name">Kai</div>
@@ -1028,6 +1222,8 @@ function selectSettingsTab(index, moveFocus = false) {
     tab.tabIndex = active ? 0 : -1;
     settingsPanels[i].hidden = !active;
   });
+  settingsPanel.classList.toggle("look-open",
+    settingsPanels[selected].id === "settings-look");
   if (moveFocus) settingsTabs[selected].focus();
 }
 settingsTabs.forEach((tab, index) => {
@@ -1045,14 +1241,26 @@ function setControlLabel(button, label) {
   if (text) text.textContent = label;
   else button.textContent = label;
 }
+function showTouchFeedback(text, duration = 2800) {
+  const feedback = document.getElementById("touch-feedback");
+  clearTimeout(window.KaiTouchFeedbackTimer);
+  feedback.textContent = text;
+  if (duration > 0) window.KaiTouchFeedbackTimer = setTimeout(() => {
+    feedback.textContent = "";
+  }, duration);
+}
 function openChat(open) {
   shell.classList.toggle("chat-open", open);
   chatToggle.setAttribute("aria-expanded", String(open));
   setControlLabel(chatToggle, open ? "Hide chat" : "Talk");
+  document.getElementById("view-room").setAttribute("aria-pressed", String(!open));
+  document.getElementById("view-talk").setAttribute("aria-pressed", String(open));
   if (open) {
     document.getElementById("say").focus({preventScroll: true});
   }
 }
+document.getElementById("view-room").addEventListener("click", () => openChat(false));
+document.getElementById("view-talk").addEventListener("click", () => openChat(true));
 chatToggle.addEventListener("click", () => openChat(!shell.classList.contains("chat-open")));
 document.getElementById("chat-close").addEventListener("click", () => {
   openChat(false);
@@ -1126,9 +1334,9 @@ function setQuiet(on) {
   try { localStorage.setItem("kai.quiet-mode", on ? "on" : "off"); } catch (_) {}
   if (on) showFollowup(null);
   else refreshFollowups();
-  document.getElementById("touch-feedback").textContent = on
+  showTouchFeedback(on
     ? "Quiet mode on · Kai will stay silent until you resume sound"
-    : "Sound resumed";
+    : "Sound resumed");
 }
 quietToggle.setAttribute("aria-pressed", String(quietMode));
 setControlLabel(quietToggle, quietMode ? "Resume sound" : "Quiet mode");
@@ -1145,10 +1353,11 @@ function updateActivity() {
     sharedActivity === "running" ? "Resting together · tap to stop" :
     sharedActivity === "paused" ? "Activity paused" : "Quietly here";
   activityEnd.hidden = sharedActivity === "stopped";
-  document.getElementById("touch-feedback").textContent = sharedActivity === "running"
+  showTouchFeedback(sharedActivity === "running"
     ? "Spending time together · tap Stop activity to end"
     : sharedActivity === "paused" ? "Activity paused · tap Resume together"
-    : "Activity ended · Kai is standing naturally";
+    : "Activity ended · Kai is standing naturally",
+    sharedActivity === "stopped" ? 3200 : 0);
 }
 function toggleActivity() {
   sharedActivity = sharedActivity === "running" ? "paused" : "running";
@@ -1181,14 +1390,11 @@ document.querySelectorAll("[data-touch]").forEach((button) => {
     const action = button.dataset.touch;
     if (action === "pat") window.KaiBody?.pat();
     else window.KaiBody?.ask(action);
-    const feedback = document.getElementById("touch-feedback");
-    feedback.textContent = {pat: "A gentle pet · momentary",
+    showTouchFeedback({pat: "A gentle pet · momentary",
       feed: "A little treat · momentary",
-      hug: "A warm hug · momentary"}[action] || "Interaction";
+      hug: "A warm hug · momentary"}[action] || "Interaction");
     button.classList.add("tapped");
     setTimeout(() => button.classList.remove("tapped"), 350);
-    clearTimeout(window.KaiTouchFeedbackTimer);
-    window.KaiTouchFeedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 2500);
   });
 });
 
@@ -1395,11 +1601,25 @@ function rememberConversation(id) {
   } catch (_) {}
 }
 function emptyLog() {
+  log.classList.add("empty-state");
   const p = document.createElement("p");
   p.className = "empty";
   p.textContent = "Say something to Kai.";
-  log.replaceChildren(p);
+  const starters = document.createElement("div");
+  starters.className = "conversation-starters";
+  starters.setAttribute("role", "group");
+  starters.setAttribute("aria-label", "Start with a suggestion");
+  for (const prompt of ["How are you feeling?", "Help me plan today",
+    "Let's take a break"]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.chatStarter = prompt;
+    button.textContent = prompt;
+    starters.appendChild(button);
+  }
+  log.replaceChildren(p, starters);
 }
+emptyLog();
 async function restoreConversation() {
   const revision = historyRevision;
   const day = localDay();
@@ -1453,6 +1673,13 @@ async function conversationId() {
 }
 
 const say = document.getElementById("say");
+log.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-chat-starter]");
+  if (!button) return;
+  say.value = button.dataset.chatStarter;
+  say.dispatchEvent(new Event("input", { bubbles:true }));
+  say.focus();
+});
 const send = document.getElementById("send");
 // A persona switch, however it happened: send the next message to the fresh
 // The browser label is user-selected; it never asserts which models are online.
@@ -1629,6 +1856,39 @@ window.addEventListener("kai-board", (e) => {
   stage.classList.toggle("has-board", e.detail.count > 0);
   stage.classList.toggle("has-scene", e.detail.scene !== "plain");
 });
+const quickScene = document.getElementById("quick-scene");
+const sceneSwitchStatus = document.getElementById("scene-switch-status");
+const sceneNames = {plain:"No backdrop", room:"Room", cozy:"Cozy room",
+  night:"Night sky", sunset:"Sunset", sakura:"Cherry blossoms",
+  seaside:"Seaside", library:"Library", auto:"Match the time"};
+window.addEventListener("kai-canvas-ready", () => {
+  if (!window.KaiCanvas) return;
+  quickScene.replaceChildren(...window.KaiCanvas.scenes.map((name) =>
+    new Option(sceneNames[name] || name, name)));
+  quickScene.value = window.KaiCanvas.scene;
+  quickScene.disabled = false;
+  sceneSwitchStatus.textContent = "Choose a place for Kai";
+});
+window.addEventListener("kai-canvas-unavailable", () => {
+  quickScene.disabled = true;
+  quickScene.replaceChildren(new Option("Scenes unavailable", ""));
+  sceneSwitchStatus.textContent = "Scene controls are unavailable";
+});
+window.addEventListener("kai-scene", (event) => {
+  quickScene.value = event.detail.scene;
+  stage.classList.toggle("has-scene", event.detail.scene !== "plain");
+  sceneSwitchStatus.textContent = event.detail.failed ?
+    "Scene unavailable; previous scene restored" :
+    event.detail.pending ?
+    `Changing to ${sceneNames[event.detail.scene] || event.detail.scene}…` :
+    `${sceneNames[event.detail.scene] || event.detail.scene} ready`;
+});
+quickScene.addEventListener("change", async () => {
+  if (!window.KaiCanvas) return;
+  quickScene.disabled = true;
+  try { await window.KaiCanvas.setScene(quickScene.value); }
+  finally { quickScene.disabled = false; }
+});
 
 // A card in the wardrobe: the same, and the greeting spoken here, since no
 // reply is streaming to carry it.
@@ -1661,8 +1921,10 @@ window.addEventListener("kai-said", async (e) => {
 });
 
 function bubble(cls, text) {
+  log.classList.remove("empty-state");
   const empty = log.querySelector(".empty");
   if (empty) empty.remove();
+  log.querySelector(".conversation-starters")?.remove();
   const node = document.createElement("div");
   node.className = "msg " + cls;
   node.textContent = text;
@@ -2805,6 +3067,11 @@ const slowLoad = setTimeout(() => {
 const note = (text) => {
   clearTimeout(slowLoad);
   loading.hidden = true;
+  const scenes = document.getElementById("quick-scene");
+  scenes.disabled = true;
+  scenes.replaceChildren(new Option("Scenes unavailable", ""));
+  document.getElementById("scene-switch-status").textContent =
+    "Scenes need the avatar to load";
   host.innerHTML = '<p class="avatar-note">' + text + "</p>";
   host.classList.add("ready");
 };
