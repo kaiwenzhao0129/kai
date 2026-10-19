@@ -24,12 +24,14 @@ const localStorage = {
 const lines = [];
 const handlers = {};
 const controls = {
-  log: {replaceChildren: () => { lines.length = 0; }},
+  log: {classList: {add() {}},
+    replaceChildren: () => { lines.length = 0; }, addEventListener() {}},
   say: {focus() {}}, send: {disabled: false},
   'new-chat': {addEventListener: (_, fn) => { handlers.newChat = fn; }},
 };
 const document = {
-  getElementById: id => controls[id], createElement: () => ({}),
+  getElementById: id => controls[id],
+  createElement: () => ({dataset: {}, setAttribute() {}, appendChild() {}}),
 };
 const bubble = (role, text) => lines.push([role, text]);
 const voice = {stop() {}};
@@ -126,7 +128,9 @@ function rememberConversation(id) { conversation = id; }
 function emptyLog() { emptied = true; }
 function setSyncStatus(value) { status = value; }
 let handler;
-const document = {getElementById: () => ({addEventListener: (_, fn) => {handler = fn;}})};
+const document = {getElementById: () => ({
+  addEventListener: (_, fn) => {handler = fn;}
+})};
 let resolveFetch;
 const fetch = () => new Promise(resolve => { resolveFetch = resolve; });
 document.getElementById("new-chat").addEventListener("click", () => {
@@ -142,7 +146,8 @@ document.getElementById("new-chat").addEventListener("click", () => {
   assert.equal(conversation, {13 if succeeds else 12});
   assert.equal(say.value, '{'' if succeeds else 'draft'}');
   assert.equal(emptied, {str(succeeds).lower()});
-  assert.equal(status.includes('{"History synced" if succeeds else "current chat kept"}'), true);
+  assert.equal(status.includes(
+    '{"History synced" if succeeds else "current chat kept"}'), true);
 }})().catch(e => {{ console.error(e); process.exit(1); }});
 """
     result = subprocess.run(

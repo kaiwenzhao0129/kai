@@ -318,6 +318,7 @@ export function createCanvas({ avatar, fetchImpl = (...a) => fetch(...a) }) {
       avatar.lookToward?.(x, -y);
     }
     window.dispatchEvent(new CustomEvent("kai-board", { detail: { count: shown.size, scene: sceneName } }));
+    window.dispatchEvent(new CustomEvent("kai-scene", { detail: { scene: sceneName } }));
   }
 
   function leave(slot) {
@@ -427,17 +428,28 @@ export function createCanvas({ avatar, fetchImpl = (...a) => fetch(...a) }) {
   });
 
   async function setScene(name) {
-    if (!SCENES.includes(name)) return;
+    if (!SCENES.includes(name)) return false;
+    const previous = sceneName;
     backdrop.set(name);
     sceneName = name;
     renderButtons();
+    window.dispatchEvent(new CustomEvent("kai-scene", { detail: { scene: name, pending: true } }));
     const res = await fetchImpl("/canvas/scene", {
       method: "PUT",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ scene: name }),
     }).catch(() => null);
-    if (!res?.ok) refresh(); // put it back as the board has it
+    if (!res?.ok) {
+      backdrop.set(previous);
+      sceneName = previous;
+      renderButtons();
+      window.dispatchEvent(new CustomEvent("kai-scene", { detail: { scene: previous, failed: true } }));
+      refresh(); // another client may have changed the board while the PUT failed
+      return false;
+    }
+    window.dispatchEvent(new CustomEvent("kai-scene", { detail: { scene: name } }));
+    return true;
   }
 
   function renderButtons() {
@@ -450,6 +462,7 @@ export function createCanvas({ avatar, fetchImpl = (...a) => fetch(...a) }) {
   return {
     refresh,
     setScene,
+    scenes: [...SCENES],
     get scene() {
       return sceneName;
     },

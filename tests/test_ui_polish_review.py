@@ -25,8 +25,10 @@ def test_settings_tabs_keep_values_and_support_keyboard_navigation():
     )[0]
     script = """
 const assert = require('node:assert/strict');
-const panels = Array.from({length:4}, (_,i) => ({hidden:i!==1,value:'saved-'+i}));
-const tabs = Array.from({length:4}, (_,i) => ({
+const panels = Array.from({length:5}, (_,i) => ({
+  id:'panel-'+i,hidden:i!==1,value:'saved-'+i
+}));
+const tabs = Array.from({length:5}, (_,i) => ({
   events:{}, tabIndex:i===1?0:-1, selected:i===1?'true':'false',
   getAttribute(k){return k==='aria-controls'?'panel-'+i:null},
   setAttribute(k,v){if(k==='aria-selected')this.selected=v},
@@ -37,6 +39,7 @@ const document={
   querySelectorAll:()=>tabs,
   getElementById:(id)=>panels[Number(id.slice(-1))]
 };
+const settingsPanel={classList:{toggle(){}}};
 const settingsTabs = """ + code + """
 tabs[1].events.keydown({key:'ArrowRight',preventDefault(){}});
 assert.equal(globalThis.active,2);
@@ -44,15 +47,15 @@ assert.equal(tabs[2].selected,'true');
 assert.equal(panels[1].hidden,true);
 assert.equal(panels[2].hidden,false);
 tabs[2].events.keydown({key:'End',preventDefault(){}});
-assert.equal(globalThis.active,3);
-tabs[3].events.keydown({key:'Home',preventDefault(){}});
+assert.equal(globalThis.active,4);
+tabs[4].events.keydown({key:'Home',preventDefault(){}});
 assert.equal(globalThis.active,0);
 tabs[0].events.keydown({key:'ArrowLeft',preventDefault(){}});
-assert.equal(globalThis.active,3);
+assert.equal(globalThis.active,4);
 tabs[2].events.click();
 assert.equal(tabs[2].selected,'true');
 assert.equal(tabs.filter(t=>t.tabIndex===0).length,1);
-assert.deepEqual(panels.map(p=>p.value),['saved-0','saved-1','saved-2','saved-3']);
+assert.deepEqual(panels.map(p=>p.value),['saved-0','saved-1','saved-2','saved-3','saved-4']);
 """
     _node(script)
 

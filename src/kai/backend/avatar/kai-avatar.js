@@ -431,12 +431,16 @@ class Avatar {
       // so a taller or shorter persona body is framed the same way.
       const full = CONFIG.framing === "full";
       y = hy * (full ? 0.56 : 0.9);
-      z = hy * (full ? 2.4 : 1.35);
+      z = hy * (full ? 2.05 : 1.35);
       this.camera.fov = full ? 30 : 28;
       if (full) {
         // Portrait narrows the horizontal field. Back the camera up just
         // enough for her arms and a small walk without shrinking the stage.
-        const halfWidth = 0.78;
+        // Earlier this was sized for nearly the full arm span, which pushed
+        // the portrait kiosk camera far back and made Kai feel lost in the
+        // scene. Motion bounds keep gestures safe; reserve a little breathing
+        // room around her shoulders instead of framing empty space.
+        const halfWidth = 0.58;
         const aspect = Math.max(0.35, this.camera.aspect);
         z = Math.max(z, halfWidth / (Math.tan(THREE.MathUtils.degToRad(15)) * aspect));
       }
@@ -1254,8 +1258,14 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
       .then(({ createCanvas }) => {
         window.KaiCanvas = createCanvas({ avatar });
         window.KaiCanvas.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
+        window.dispatchEvent(new CustomEvent("kai-canvas-ready"));
       })
-      .catch((e) => console.warn("[kai-avatar] canvas unavailable", e));
+      .catch((e) => {
+        console.warn("[kai-avatar] canvas unavailable", e);
+        window.dispatchEvent(new CustomEvent("kai-canvas-unavailable"));
+      });
+  } else {
+    window.dispatchEvent(new CustomEvent("kai-canvas-unavailable"));
   }
 
   if (feed) {
