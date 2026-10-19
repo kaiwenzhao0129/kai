@@ -328,6 +328,25 @@
         if (e.key === "d" || e.key === "D") setHudOpen(hud.classList.contains("hidden"));
       });
 
+      // The wardrobe is mounted before the VRM finishes loading. Give it a
+      // separate lane as soon as it appears, including on a slow first load.
+      function attachWardrobeSpace() {
+        const wardrobeHud = document.querySelector(".kai-hud");
+        if (!wardrobeHud) return false;
+        const sync = () => document.body.classList.toggle(
+          "wardrobe-open", !wardrobeHud.classList.contains("collapsed"));
+        new MutationObserver(sync).observe(wardrobeHud,
+          { attributes: true, attributeFilter: ["class"] });
+        sync();
+        return true;
+      }
+      if (!attachWardrobeSpace()) {
+        const mountObserver = new MutationObserver(() => {
+          if (attachWardrobeSpace()) mountObserver.disconnect();
+        });
+        mountObserver.observe(document.body, { childList: true });
+      }
+
       const avatar = await boot({
         container: document.getElementById("stage"),
         feed: true,
@@ -353,15 +372,6 @@
       });
 
       if (avatar.vrm) showBanner("<b>Kai</b> is here. Press <b>d</b> for controls.");
-
-      const wardrobeHud = document.querySelector(".kai-hud");
-      if (wardrobeHud) {
-        const syncWardrobeSpace = () => document.body.classList.toggle(
-          "wardrobe-open", !wardrobeHud.classList.contains("collapsed"));
-        new MutationObserver(syncWardrobeSpace).observe(wardrobeHud,
-          { attributes: true, attributeFilter: ["class"] });
-        syncWardrobeSpace();
-      }
 
       // --- build the debug chips -------------------------------------------
       const EMOTIONS = [
