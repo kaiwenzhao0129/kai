@@ -82,7 +82,7 @@ def test_close_restores_chat_and_focus_to_the_opening_control():
     )[0]
     script = """
 const assert = require('node:assert/strict');
-const shell={chat:true,menu:false,classList:{
+const shell={chat:true,menu:false,style:{removeProperty(){}},classList:{
   contains(k){return k==='chat-open'?shell.chat:shell.menu},
   add(){shell.menu=true},remove(){shell.menu=false}
 }};
@@ -91,6 +91,7 @@ const nodes=new Map(['settings-open','wardrobe-open','settings-close'].map(id=>
 const document={getElementById:id=>nodes.get(id)};
 const settingsPanel={hidden:true};
 const openChat=value=>{shell.chat=value};
+const syncSettingsSpace=()=>{};
 let settingsOpener=nodes.get('settings-open');
 let settingsReturnToChat=false;
 function showSettings(opener, focus) {""" + code + """

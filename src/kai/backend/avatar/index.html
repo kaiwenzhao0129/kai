@@ -195,9 +195,23 @@
         right: 12px;
       }
       #hud h1 { padding-right: 64px; }
+      /* Give the open wardrobe its own lane instead of laying it over Kai or
+         the touch actions. The avatar's ResizeObserver reframes the new stage. */
+      body.wardrobe-open #stage { right: 312px; }
+      body.wardrobe-open .hint { right: 328px; }
+      body.wardrobe-open .kai-hud:not(.collapsed) {
+        top: 12px; right: 12px; bottom: 12px; width: 292px;
+        max-height: none; opacity: 1;
+      }
       @media (orientation: portrait) {
         #hud { left: 16px; right: 16px; bottom: 88px; width: auto; max-height: 58dvh; }
         .hint { left: 16px; right: 16px; justify-content: space-between; }
+        body.wardrobe-open #stage { right: 0; bottom: 42svh; }
+        body.wardrobe-open .hint { right: 16px; bottom: calc(42svh + 8px); }
+        body.wardrobe-open .kai-hud:not(.collapsed) {
+          top: auto; right: 12px; bottom: 12px; left: 12px;
+          width: auto; height: calc(42svh - 24px);
+        }
       }
       @media (max-width: 600px) {
         .hint { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -339,6 +353,15 @@
       });
 
       if (avatar.vrm) showBanner("<b>Kai</b> is here. Press <b>d</b> for controls.");
+
+      const wardrobeHud = document.querySelector(".kai-hud");
+      if (wardrobeHud) {
+        const syncWardrobeSpace = () => document.body.classList.toggle(
+          "wardrobe-open", !wardrobeHud.classList.contains("collapsed"));
+        new MutationObserver(syncWardrobeSpace).observe(wardrobeHud,
+          { attributes: true, attributeFilter: ["class"] });
+        syncWardrobeSpace();
+      }
 
       // --- build the debug chips -------------------------------------------
       const EMOTIONS = [

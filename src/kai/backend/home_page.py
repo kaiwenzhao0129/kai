@@ -796,6 +796,10 @@ body { overflow:hidden; }
 #stage::before { display:block; inset:0; border:0; z-index:1; border-radius:inherit;
   background:linear-gradient(180deg,rgba(14,28,34,.09),transparent 28%,
     transparent 70%,rgba(18,33,37,.13)); }
+#stage:not(.has-scene) { background:
+  radial-gradient(ellipse at 50% 91%,rgba(70,98,85,.22),transparent 46%),
+  radial-gradient(circle at 50% 27%,rgba(255,248,219,.74),transparent 53%),
+  linear-gradient(155deg,#d4e2dc 2%,#f0e7d5 54%,#c7d3bf); }
 .room-info { top:.75rem; left:.75rem; max-width:min(40%,300px); }
 #room-clock { padding:.42rem .65rem; background:rgba(255,250,239,.89);
   box-shadow:0 4px 14px rgba(25,37,34,.11); }
@@ -861,9 +865,10 @@ body { overflow:hidden; }
   .stage { min-height:0; }
   .stage-controls, .shell:not(.chat-open) .stage-controls {
     grid-template-columns:repeat(4,minmax(0,1fr)); }
-  .shell.menu-open { height:47svh; min-height:0; padding-right:.65rem; }
+  .shell.menu-open { height:calc(100svh - var(--settings-height, 53svh) - .65rem);
+    min-height:0; padding-right:.65rem; }
   .settings-panel { inset:auto .65rem .65rem; width:auto;
-    height:calc(53svh - .7rem); border-radius:20px; }
+    height:auto; max-height:calc(53svh - .7rem); border-radius:20px; }
   .conversation-starters { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media (max-width:560px) {
@@ -1206,6 +1211,11 @@ function applyLayout() {
 applyLayout();
 layoutMode.addEventListener("change", applyLayout);
 const settingsPanel = document.getElementById("settings-panel");
+function syncSettingsSpace() {
+  if (!settingsPanel.hidden) shell.style.setProperty("--settings-height",
+    `${Math.ceil(settingsPanel.getBoundingClientRect().height)}px`);
+}
+if (window.ResizeObserver) new ResizeObserver(syncSettingsSpace).observe(settingsPanel);
 const chatToggle = document.getElementById("chat-toggle");
 let settingsOpener = document.getElementById("settings-open");
 let settingsReturnToChat = false;
@@ -1276,6 +1286,7 @@ function showSettings(opener, focus) {
   settingsOpener = opener;
   settingsPanel.hidden = false;
   shell.classList.add("menu-open");
+  syncSettingsSpace();
   document.getElementById("settings-open").setAttribute("aria-expanded", "true");
   document.getElementById("wardrobe-open").setAttribute("aria-expanded", "true");
   (focus || document.getElementById("settings-close")).focus();
@@ -1283,6 +1294,7 @@ function showSettings(opener, focus) {
 function hideSettings() {
   settingsPanel.hidden = true;
   shell.classList.remove("menu-open");
+  shell.style.removeProperty("--settings-height");
   document.getElementById("settings-open").setAttribute("aria-expanded", "false");
   document.getElementById("wardrobe-open").setAttribute("aria-expanded", "false");
   if (settingsReturnToChat) openChat(true);
@@ -1858,7 +1870,7 @@ window.addEventListener("kai-board", (e) => {
 });
 const quickScene = document.getElementById("quick-scene");
 const sceneSwitchStatus = document.getElementById("scene-switch-status");
-const sceneNames = {plain:"No backdrop", room:"Room", cozy:"Cozy room",
+const sceneNames = {plain:"Soft studio", room:"Room", cozy:"Cozy room",
   night:"Night sky", sunset:"Sunset", sakura:"Cherry blossoms",
   seaside:"Seaside", library:"Library", auto:"Match the time"};
 window.addEventListener("kai-canvas-ready", () => {

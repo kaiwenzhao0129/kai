@@ -65,14 +65,16 @@ function skyNow(hour = roomHour()) {
 
 function room() {
   const g = new THREE.Group();
-  // Wall, and a darker panelled band below a rail - the bottom of the crop.
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), flat("#e3d3bd"));
+  // A gentle wall gradient and close-valued wainscot keep the room layered
+  // without a hard horizon running through Kai's legs.
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 5),
+    new THREE.MeshBasicMaterial({ map: gradientTexture(["#f4ecdf", "#d9cdb7"]) }));
   wall.position.set(0, 1.9, WALL_Z);
   g.add(wall);
-  const lower = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.0), flat("#b89c7c"));
+  const lower = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.0), flat("#c9bba4"));
   lower.position.set(0, 0.5, WALL_Z + 0.005);
   g.add(lower);
-  g.add(box(8, 0.035, 0.04, "#f4ede2", 0, 1.0, WALL_Z + 0.02));
+  g.add(box(8, 0.025, 0.04, "#e4d8c3", 0, 1.0, WALL_Z + 0.02));
 
   // The window, to the avatar's left (screen right), with today's sky in it.
   const sky = skyNow();
@@ -108,12 +110,12 @@ function room() {
   }
   // Full-body depth: distant window, middle-ground furniture, and a floor.
   // Keep the central standing/walking area clear; no extra lights or shadows.
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), flat("#bfa689"));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), flat("#c8b99f"));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, -0.012, -0.8);
   g.add(floor);
   for (let i = -5; i <= 5; i++) {
-    g.add(box(0.012, 0.002, 6, "#b1987c", i * 0.48, -0.01, -0.8));
+    g.add(box(0.008, 0.002, 6, "#baaa91", i * 0.48, -0.01, -0.8));
   }
   const rug = new THREE.Mesh(new THREE.CircleGeometry(0.82, 40), flat("#8bafa0"));
   rug.rotation.x = -Math.PI / 2;
