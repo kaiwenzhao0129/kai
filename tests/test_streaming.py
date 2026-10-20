@@ -169,6 +169,9 @@ def test_sse_emits_tokens_then_done() -> None:
     assert "".join(data["text"] for name, data in events if name == "token") == (
         "echo: a b"
     )
+    done = events[-1][1]
+    assert done["route"]["model"] == "echo"
+    assert "node" in done["route"]
 
 
 def test_sse_reports_failure_as_an_error_event() -> None:

@@ -49,7 +49,7 @@ from kai.brain.messages import Message
 from kai.errors import KaiError, MemoryNotFoundError, SpeechError
 from kai.knowledge import Knowledge
 from kai.logging import get_logger
-from kai.memory import Memory
+from kai.memory import Kind, Memory
 from kai.personality import Personality
 from kai.router import Priority
 from kai.speech import MAX_AUDIO_BYTES
@@ -80,6 +80,7 @@ class _Assembled:
     context: str | None
     recalled: int
     want_mood: bool
+    memory_context: tuple[dict[str, object], ...] = ()
     degraded: tuple[str, ...] = ()
     """Context sources that could not be read this turn.
 
@@ -177,6 +178,22 @@ def _assemble(
         context=context,
         recalled=recalled,
         want_mood=want_mood,
+        memory_context=tuple(
+            {
+                "id": record.id,
+                "kind": record.kind.value,
+                "origin": (
+                    "explicit correction" if (record.source or "").startswith(
+                        "user:correction:"
+                    ) else "summary" if record.kind is Kind.SUMMARY else
+                    "explicit" if record.confirmed else "inferred"
+                ),
+                "content": record.content,
+                "source": record.source,
+                "created_at": record.created_at.isoformat(),
+            }
+            for record in builder.saved_records
+        ),
         degraded=tuple(read_failures) + degraded,
     )
 
@@ -478,6 +495,7 @@ def _answer(
         tokens_per_second=completion.tokens_per_second,
         conversation_id=request.conversation_id,
         recalled=recalled,
+        memory_context=list(assembled.memory_context),
         tools_used=used,
         pending_tool=pending,
         stopped=stopped,
@@ -1027,6 +1045,7 @@ def _stream_events(
             "route": answered.as_dict() if answered else None,
             "degraded": [*assembled.degraded, *write_failures],
             "pending_tool": pending,
+            "memory_context": list(assembled.memory_context),
             "tools_used": answer.executed if answer is not None else [],
             "proposed_plan": answer.proposed_plan if answer is not None else None,
             "stopped": answer.stopped if answer is not None else None,

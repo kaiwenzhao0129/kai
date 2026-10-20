@@ -28,6 +28,85 @@ def test_companion_navigation_and_chat_starters_are_present():
     assert '#settings-panel #wardrobe-dock .kai-hud.docked .body,' in PAGE
 
 
+def test_chat_surface_shows_turn_state_and_gives_input_a_full_row():
+    assert 'id="conversation-status" role="status" aria-live="polite"' in PAGE
+    assert '.shell.chat-open:not(.layout-vertical) .compose #say' in PAGE
+    assert 'flex:1 1 100%; width:100%; min-width:0;' in PAGE
+    assert 'id="deep-think"' in PAGE
+    assert 'retry.className = "retry-send"' in _JS
+    assert 'completedTurn?.route' in _JS
+    assert 'Reply complete' in _JS
+    assert 'The reply stream ended without an answer.' in _JS
+    assert 'Keep or clear your current draft before retrying.' in _JS
+    assert 'requestSubmit(deepThink' in _JS
+
+
+def test_stream_reader_requires_done_and_nonblank_answer():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    helper = "function parseChatStreamFrame(frame) {" + _JS.split(
+        "function parseChatStreamFrame(frame) {", 1
+    )[1].split('document.getElementById("compose").addEventListener', 1)[0]
+    script = r"""
+const assert = require('node:assert/strict');
+""" + helper + r"""
+const stream = (...chunks) => ({body: new ReadableStream({
+  start(controller) {
+    for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+    controller.close();
+  }
+})});
+const token = 'event: token\ndata: {"text":"hello"}\n\n';
+const done = 'event: done\ndata: {"route":{"node":"venus","model":"qwen3:14b"}}\n\n';
+(async () => {
+  const seen = [];
+  const result = await readChatStream(stream(token.slice(0, 9), token.slice(9), done),
+    frame => seen.push(frame.kind));
+  assert.deepEqual(seen, ['token', 'done']);
+  assert.deepEqual(result.route, {node:'venus', model:'qwen3:14b'});
+  await assert.rejects(readChatStream(stream(token), () => {}), /before completion/);
+  await assert.rejects(readChatStream(stream('event: token\ndata: {"text":" "}\n\n', done),
+    () => {}), /without an answer/);
+  await assert.rejects(readChatStream(stream(token,
+    'event: error\ndata: {"hint":"model offline"}\n\n'), () => {}), /model offline/);
+  assert.ok((await readChatStream(stream(
+    'event: done\ndata: {"pending_tool":{"tool":"write_file"}}\n\n'),
+    () => {})).pending_tool);
+  const crlf = token.replaceAll('\n', '\r\n') + done.replaceAll('\n', '\r\n');
+  assert.ok((await readChatStream(stream(crlf), () => {})).route);
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+    result = subprocess.run(
+        [node, "-e", script], text=True, capture_output=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_stream_error_frames_are_not_mistaken_for_successful_empty_replies():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    helper = _JS.split("function parseChatStreamFrame(frame) {", 1)[1].split(
+        "document.getElementById(\"compose\").addEventListener", 1
+    )[0]
+    script = """
+const assert = require('node:assert/strict');
+function parseChatStreamFrame(frame) {""" + helper + """
+assert.deepEqual(parseChatStreamFrame('event: token\\ndata: {"text":"hello"}'),
+  {kind:'token',payload:{text:'hello'}});
+assert.equal(parseChatStreamFrame('comment: keepalive'), null);
+assert.throws(() => parseChatStreamFrame(
+  'event: error\\ndata: {"error":"AdapterUnavailableError",' +
+  '"hint":"Gaming PC is unavailable; try Venus."}'),
+  /Gaming PC is unavailable; try Venus\\./);
+"""
+    result = subprocess.run(
+        [node, "-e", script], text=True, capture_output=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_scene_change_restores_previous_scene_on_failed_write():
     node = shutil.which("node")
     if not node:

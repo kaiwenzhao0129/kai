@@ -44,8 +44,9 @@ HISTORY_TURNS = 20
 RECALL_LIMIT = 5
 
 RECENT_PREAMBLE = (
-    "Your last conversations with this user, newest first. If they pick up "
-    "where one left off, continue it; otherwise do not bring these up.\n"
+    "Summaries of your last conversations with this user, newest first. "
+    "These are paraphrases, not verified quotes. If they pick up where one "
+    "left off, continue it; otherwise do not bring these up.\n"
 )
 RECENT_LIMIT = 2
 RECENT_WITHIN = timedelta(hours=48)
@@ -55,8 +56,10 @@ was about, and they change only when a new summary is written, so they do not
 invalidate the KV cache turn by turn."""
 
 MEMORY_PREAMBLE = (
-    "Things you remember about this user. Use them when relevant; do not "
-    "mention this list.\n"
+    "Things you remember about this user. Use only what answers the current "
+    "question. An inferred item is tentative, not a confirmed fact; a summary "
+    "is a paraphrase, not a direct quote. Never assert either as certain. "
+    "Do not recite this list.\n"
 )
 
 PREFERENCE_PREAMBLE = (
@@ -446,6 +449,8 @@ class ContextBuilder:
         self._recall_limit = recall_limit
         self._min_tools = min_tools_to_select
         self._max_tools = max_tools
+        self.saved_records: tuple[Record, ...] = ()
+        """Records actually supplied to this turn, for a compact client cue."""
 
     # -- the per-question block -------------------------------------------
 
@@ -458,6 +463,7 @@ class ContextBuilder:
         is known, so a caller can pass it straight through without checking.
         """
         blocks: list[str] = []
+        self.saved_records = ()
         recalled = 0
         degraded: list[str] = []
         grounding = self._grounding
@@ -548,6 +554,7 @@ class ContextBuilder:
             # turn that carried three preferences and no topical memory did not
             # contribute nothing.
             recalled = len(wanted) + len(records)
+            self.saved_records = tuple([*wanted, *records])
             if records:
                 def origin(record: Record) -> str:
                     if (record.source or "").startswith("user:correction:"):

@@ -46,13 +46,20 @@ def test_it_asks_for_no_token():
     """The box removed here is the one that caused #107 - a credential pasted
     into the message field, stored as a turn, recalled into a prompt, rotated.
 
-    One sign-in covers it now, which is only true because `auth.py` lets the
-    cookie reach the two endpoints below and nothing else.
+    One sign-in covers chat. Phase 22's separate Settings memory review uses
+    a bearer token for private export and mutation, never the chat form.
     """
     assert "/chat/stream" in PAGE
     assert "/memory/conversations" in PAGE
-    assert 'type="password"' not in PAGE
-    assert "Authorization" not in PAGE
+    chat_form = PAGE.split('<form class="compose" id="compose">', 1)[1].split(
+        "</form>", 1
+    )[0]
+    assert 'type="password"' not in chat_form
+    assert "token" not in chat_form.lower()
+    assert PAGE.count('type="password"') == 1
+    assert 'id="memory-token" type="password"' in PAGE
+    assert PAGE.count("Authorization") == 1
+    assert 'return {Authorization: `Bearer ${token}`};' in PAGE
 
 
 def test_it_records_what_was_said():

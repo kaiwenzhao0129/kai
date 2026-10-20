@@ -1,5 +1,34 @@
 # Memory
 
+## Phase 22: trusted context and review controls (local)
+
+The chat path still uses the existing SQLite conversation history (up to 20
+recent turns), confirmed standing preferences, topical saved memories, relevant
+earlier-turn excerpts, and recent summaries only when a user asks to resume.
+Topical saved recollections passed to the model state their kind, origin,
+source, and date. Confirmed standing preferences remain in their existing
+separate block and are identified in the optional client cue. Inferred items
+are explicitly tentative; a generated summary is a paraphrase rather than a
+quotation. No new memory store or background process was added.
+
+The live chat reply can expand **Saved context available** to see which retained
+records were supplied to that turn. This is evidence of available context, not
+proof that the model relied on each item. No internal prompt is shown. The
+answering route is separate from the browser's device label.
+
+In **Settings → Room → Review saved memories**, the owner can inspect source
+and origin, correct one record, forget it, or export retained records as JSON.
+This private view requires the existing bearer admin token for
+`GET /memory/export`, `PUT /memory/{id}`, and `DELETE /memory/{id}`. The token is
+kept in the input field only while Settings stays open and is not written to
+browser storage. The ordinary signed-in cookie still cannot read the export or
+mutate memory. Corrections become explicit confirmed statements; deletion and
+source tombstones still follow the existing store rules across devices. An
+unavailable memory store leaves chat usable and reports the missing context.
+
+See [Phase 22 local handoff](phase-22-local-handoff.md) for tests and physical
+acceptance steps.
+
 ## Phase 16: cross-day recall and user control
 
 Kai uses the existing SQLite memory and conversation tables. A recalled item now

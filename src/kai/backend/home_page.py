@@ -842,7 +842,46 @@ body { overflow:hidden; }
 .conversation-starters button { text-align:left; min-height:56px; }
 .compose { flex:none; gap:.4rem; padding:.55rem; }
 .compose button { min-height:48px; }
-#say { min-width:0; }
+@media (min-width:861px) and (orientation:landscape) {
+  .shell.chat-open:not(.layout-vertical) .compose #say {
+    flex:1 1 100%; width:100%; min-width:0;
+  }
+}
+.conversation-title { min-width:0; }
+#conversation-status { margin:.2rem 0 0; min-height:1em; max-width:100%;
+  color:var(--kai-muted); font: .7rem/1.3 var(--kai-ui); overflow-wrap:anywhere; }
+#conversation-status[data-state="busy"] { color:var(--kai-forest); }
+#conversation-status[data-state="warning"] { color:var(--warn); }
+.retry-send { display:block; width:max-content; min-height:44px; margin:.55rem 0 0;
+  padding:.35rem .75rem; border:1px solid var(--kai-border); border-radius:11px;
+  color:var(--kai-ink); background:var(--kai-surface); font:600 .82rem var(--kai-ui);
+  cursor:pointer; touch-action:manipulation; }
+.retry-send:hover, .retry-send:focus-visible { background:var(--kai-raised); }
+.memory-context { margin-top:.5rem; font:.75rem/1.4 var(--kai-ui); }
+.memory-context summary { min-height:44px; display:flex; align-items:center;
+  color:var(--kai-forest); cursor:pointer; }
+.memory-context ul { margin:.15rem 0 .25rem; padding-left:1.2rem; }
+.memory-context li { margin:.4rem 0; overflow-wrap:anywhere; }
+.memory-review { margin:1rem 0; border-top:1px solid var(--kai-border); }
+.memory-review > summary { min-height:48px; display:flex; align-items:center;
+  color:var(--kai-forest); font-weight:700; cursor:pointer; }
+.memory-review p { font-size:.8rem; line-height:1.4; }
+.memory-review label { display:block; }
+#memory-token, .memory-edit { box-sizing:border-box; width:100%; min-height:46px;
+  color:var(--kai-ink); background:var(--kai-surface);
+  border:1px solid var(--kai-border); border-radius:10px; padding:.5rem; }
+.memory-edit { min-height:86px; resize:vertical; font:inherit; }
+.memory-actions { display:flex; flex-wrap:wrap; gap:.4rem; margin:.45rem 0; }
+.memory-actions button { min-height:44px; padding:.35rem .65rem;
+  color:var(--kai-ink); background:var(--kai-raised);
+  border:1px solid var(--kai-border); border-radius:11px;
+  font:700 .8rem var(--kai-ui); cursor:pointer; }
+.memory-actions button:hover { background:var(--kai-surface); }
+.memory-actions button:disabled { opacity:.55; cursor:default; }
+.memory-item { padding:.65rem 0; border-top:1px solid var(--kai-border);
+  overflow-wrap:anywhere; }
+.memory-item p { margin:.3rem 0; }
+.memory-item small { color:var(--kai-muted); }
 .settings-panel, .settings-panel.look-open { overflow-y:auto;
   overscroll-behavior:contain; }
 .settings-panel.look-open #settings-look,
@@ -980,8 +1019,11 @@ _BODY: Final[str] = """
   </section>
 
   <section class="glass talk" id="conversation-panel" aria-label="Conversation with Kai">
-    <header class="talk-head"><div><span class="kai-kicker">Your story</span>
-      <h2>Conversation</h2></div>
+    <header class="talk-head"><div class="conversation-title">
+      <span class="kai-kicker">Your story</span>
+      <h2>Conversation</h2>
+      <p id="conversation-status" role="status" aria-live="polite" data-state="ready">
+        Connecting to today's conversation…</p></div>
       <div><button class="kai-button" type="button" id="layout-open"
         aria-label="Choose conversation layout">View</button>
       <button class="kai-button" type="button" id="chat-close" aria-label="Close conversation">Close</button></div></header>
@@ -1084,7 +1126,23 @@ _BODY: Final[str] = """
     <span class="tile" id="t-checks">checks <b>-</b></span>
     <span class="tile" id="t-memories">memories <b>-</b></span>
     <span class="tile" id="t-model">model <b>-</b></span>
-  </div><p id="status-checked">System readings have not arrived.</p></div>
+  </div><p id="status-checked">System readings have not arrived.</p>
+  <details class="memory-review" id="memory-review">
+    <summary>Review saved memories</summary>
+    <p>Inspect, correct, forget, or export retained memories. Corrections become
+      confirmed statements. Forgetting cannot be undone. The admin token is
+      required for this private view and is cleared when Settings closes.</p>
+    <label for="memory-token">Admin token</label>
+    <input id="memory-token" type="password" autocomplete="off"
+      spellcheck="false" aria-describedby="memory-status">
+    <div class="memory-actions">
+      <button type="button" id="memory-load">Load memories</button>
+      <button type="button" id="memory-export" disabled>Export JSON</button>
+    </div>
+    <p id="memory-status" role="status" aria-live="polite">
+      Enter the admin token to review saved memories.</p>
+    <div id="memory-list"></div>
+  </details></div>
   <div class="settings-section" id="settings-kai" role="tabpanel"
     aria-labelledby="settings-tab-kai" hidden><h3>Follow-ups &amp; permissions</h3>
   <div class="lets-row">
@@ -1292,6 +1350,7 @@ function showSettings(opener, focus) {
   (focus || document.getElementById("settings-close")).focus();
 }
 function hideSettings() {
+  clearMemoryReview();
   settingsPanel.hidden = true;
   shell.classList.remove("menu-open");
   shell.style.removeProperty("--settings-height");
@@ -1599,6 +1658,7 @@ const log = document.getElementById("log");
 let conversation = null;
 let historyRevision = 0;
 let syncReady = Promise.resolve();
+let conversationBusy = false;
 function localDay() {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"),
@@ -1724,13 +1784,34 @@ deviceControl.addEventListener("change", () => {
 function setSyncStatus(text) {
   const label = deviceControl.value === "unknown"
     ? "unlabeled browser" : deviceControl.value;
-  document.getElementById("sync-status").textContent =
-    `${text} · this browser: ${label}`;
+  const message = `${text} · this browser: ${label}`;
+  document.getElementById("sync-status").textContent = message;
+  const status = document.getElementById("conversation-status");
+  if (!conversationBusy) {
+    status.textContent = message;
+    status.dataset.state = /offline|unavailable|unconfirmed|could not|kept/i.test(text)
+      ? "warning" : "ready";
+  }
+}
+function setConversationStatus(text, state = "ready") {
+  const status = document.getElementById("conversation-status");
+  status.textContent = text;
+  status.dataset.state = state;
+}
+function friendlyChatError(error) {
+  const detail = String(error?.message || "");
+  if (/\\b401\\b|\\b403\\b|unauthorized/i.test(detail))
+    return "Your sign-in needs refreshing. Reload Kai, then retry your saved message.";
+  if (/\\b429\\b|rate.?limit|too many requests/i.test(detail))
+    return "Kai is busy right now. Your message is saved; try again shortly.";
+  if (/failed to fetch|networkerror|fetch failed|connection refused|\\b5\\d\\d\\b/i
+      .test(detail))
+    return "Kai's reply service could not be reached. Your message is saved.";
+  return detail || "Kai could not finish this reply. Your message is saved.";
 }
 function markTurn(node, turn) {
-  if (turn.device_id) {
-    node.title = `Via ${turn.device_id}`;
-    node.dataset.device = turn.device_id;
+  if (turn.device_id && turn.role === "user") {
+    node.title = `Sent from ${turn.device_id}`;
   }
 }
 async function showServerConversation(id, force = false) {
@@ -1775,10 +1856,10 @@ document.getElementById("new-chat").addEventListener("click", () => {
     pendingActiveId = null;
     syncAdopt.hidden = true;
     say.value = "";
-    uncertainPrompt = null;
+    clearUncertainDelivery();
+    failedDisplay = null;
     try {
       sessionStorage.removeItem(DRAFT_KEY);
-      sessionStorage.removeItem(UNCERTAIN_KEY);
     } catch (_) {}
     historyRevision++;
     rememberConversation((await response.json()).id);
@@ -1792,16 +1873,13 @@ syncAdopt.addEventListener("click", async () => {
   if (!pendingActiveId || send.disabled) return;
   try {
     if (uncertainPrompt && conversation) {
-      const response = await fetch(`/memory/conversations/${conversation}/turns`);
-      if (!response.ok) throw new Error("old history unavailable");
-      const turns = await response.json();
-      if (turns.some((turn) => turn.role === "user" &&
-          turn.content === uncertainPrompt)) {
-        say.value = "";
-        uncertainPrompt = null;
-        sessionStorage.removeItem(DRAFT_KEY);
-        sessionStorage.removeItem(UNCERTAIN_KEY);
-      }
+      if (await checkUncertainDelivery(uncertainPrompt)) {
+        if (say.value.trim() === uncertainPrompt) {
+          say.value = "";
+          sessionStorage.removeItem(DRAFT_KEY);
+        }
+        clearUncertainDelivery();
+      } else clearUncertainDelivery();
     }
     await showServerConversation(pendingActiveId, true);
     pendingActiveId = null;
@@ -1958,6 +2036,174 @@ function bubble(cls, text) {
   log.scrollTop = log.scrollHeight;
   return node;
 }
+function savedSource(source) {
+  if (/^conversation:\\d+$/.test(source || ""))
+    return `Conversation ${source.split(":")[1]}`;
+  if ((source || "").startsWith("user:correction:")) return "Your correction";
+  if (source === "api") return "Saved directly";
+  return "Saved source";
+}
+function showMemoryContext(answer, records) {
+  if (!Array.isArray(records) || !records.length) return;
+  const details = document.createElement("details");
+  details.className = "memory-context";
+  const summary = document.createElement("summary");
+  summary.textContent = `Saved context available (${records.length})`;
+  details.appendChild(summary);
+  const list = document.createElement("ul");
+  for (const record of records) {
+    const item = document.createElement("li");
+    const date = record.created_at
+      ? new Date(record.created_at).toLocaleDateString() : "";
+    const label = [record.kind, record.origin, savedSource(record.source), date]
+      .filter(Boolean).join(" · ");
+    item.textContent = `${label}: ${record.content || ""}`;
+    list.appendChild(item);
+  }
+  details.appendChild(list);
+  answer.appendChild(details);
+}
+const memoryReview = document.getElementById("memory-review");
+const memoryToken = document.getElementById("memory-token");
+const memoryStatus = document.getElementById("memory-status");
+const memoryList = document.getElementById("memory-list");
+const memoryExport = document.getElementById("memory-export");
+let reviewedMemories = null;
+let memoryReviewEpoch = 0;
+function clearMemoryReview() {
+  memoryReviewEpoch++;
+  memoryToken.value = "";
+  reviewedMemories = null;
+  memoryList.replaceChildren();
+  memoryExport.disabled = true;
+  memoryStatus.textContent = "Enter the admin token to review saved memories.";
+}
+memoryReview.addEventListener("toggle", () => {
+  if (!memoryReview.open) clearMemoryReview();
+});
+function memoryHeaders() {
+  const token = memoryToken.value.trim();
+  if (!token) throw new Error("Enter the admin token first.");
+  return {Authorization: `Bearer ${token}`};
+}
+async function memoryRequest(path, options = {}) {
+  const headers = {...memoryHeaders(), ...options.headers};
+  let response;
+  try {
+    response = await fetch(path, {
+      ...options, headers,
+    });
+  } catch (_) { throw new Error("Memory storage or connection is unavailable."); }
+  if (response.status === 401 || response.status === 403)
+    throw new Error("That admin token was not accepted.");
+  if (!response.ok) throw new Error(`Memory service unavailable (${response.status}).`);
+  return response;
+}
+function renderMemoryReview(records) {
+  memoryList.replaceChildren();
+  for (const record of records) {
+    const item = document.createElement("section");
+    item.className = "memory-item";
+    const title = document.createElement("h4");
+    title.textContent = `${record.kind} · ${record.origin}`;
+    item.appendChild(title);
+    const content = document.createElement("p");
+    content.textContent = record.content;
+    item.appendChild(content);
+    const source = document.createElement("small");
+    source.textContent = `${savedSource(record.source)} · ${
+      new Date(record.created_at).toLocaleDateString()} · ${
+      record.evidence || 1} source(s): ${
+      (record.sources || []).map(savedSource).join(", ")}`;
+    item.appendChild(source);
+    const actions = document.createElement("div");
+    actions.className = "memory-actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "Correct";
+    edit.setAttribute("aria-label", `Correct memory ${record.id}`);
+    const forget = document.createElement("button");
+    forget.type = "button";
+    forget.textContent = "Forget";
+    forget.setAttribute("aria-label", `Forget memory ${record.id}`);
+    actions.append(edit, forget);
+    item.appendChild(actions);
+    const editor = document.createElement("textarea");
+    editor.className = "memory-edit";
+    editor.setAttribute("aria-label", `Correct memory ${record.id}`);
+    editor.maxLength = 10000;
+    editor.value = record.content;
+    editor.hidden = true;
+    const save = document.createElement("button");
+    save.type = "button";
+    save.textContent = "Save correction";
+    save.hidden = true;
+    edit.addEventListener("click", () => {
+      editor.hidden = !editor.hidden;
+      save.hidden = editor.hidden;
+      if (!editor.hidden) editor.focus();
+    });
+    save.addEventListener("click", async () => {
+      const content = editor.value.trim();
+      if (content.length < 3) {
+        memoryStatus.textContent = "A correction needs at least three characters.";
+        return;
+      }
+      save.disabled = true;
+      try {
+        await memoryRequest(`/memory/${record.id}`, {
+          method:"PUT", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({content}),
+        });
+        await loadMemoryReview("Correction saved across devices.");
+      } catch (error) { memoryStatus.textContent = error.message; }
+      finally { save.disabled = false; }
+    });
+    forget.addEventListener("click", async () => {
+      if (!window.confirm(`Forget this ${record.kind} memory permanently?`)) return;
+      forget.disabled = true;
+      try {
+        await memoryRequest(`/memory/${record.id}`, {method:"DELETE"});
+        await loadMemoryReview("Memory forgotten across devices.");
+      } catch (error) { memoryStatus.textContent = error.message; }
+      finally { forget.disabled = false; }
+    });
+    item.append(editor, save);
+    memoryList.appendChild(item);
+  }
+}
+async function loadMemoryReview(message = "") {
+  const epoch = ++memoryReviewEpoch;
+  memoryStatus.textContent = "Loading saved memories…";
+  try {
+    const loaded = await (await memoryRequest("/memory/export")).json();
+    if (epoch !== memoryReviewEpoch) return;
+    reviewedMemories = loaded;
+    renderMemoryReview(reviewedMemories.memories || []);
+    memoryExport.disabled = false;
+    memoryStatus.textContent = message ||
+      `${reviewedMemories.memories.length} saved memories loaded.`;
+  } catch (error) {
+    if (epoch !== memoryReviewEpoch) return;
+    reviewedMemories = null;
+    memoryList.replaceChildren();
+    memoryExport.disabled = true;
+    memoryStatus.textContent = error.message;
+  }
+}
+document.getElementById("memory-load").addEventListener("click", () =>
+  loadMemoryReview());
+memoryExport.addEventListener("click", () => {
+  if (!reviewedMemories) return;
+  const blob = new Blob([JSON.stringify(reviewedMemories, null, 2)],
+    {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `kai-memories-${new Date().toISOString().slice(0,10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
 // The task clock owns due dates. This page only claims an eligible offer and
 // displays the stored reason; a reload sees the same offer, never a duplicate.
@@ -2461,7 +2707,11 @@ async function sendVoice(blob, type) {
     }
     if (data.persona) followPersona(data.persona, answer);
     heard.textContent = (data.heard && data.heard.text) || "(couldn't make that out)";
-    if (data.text) { answer.textContent = data.text; talkFor(data.text); }
+    if (data.text) {
+      answer.textContent = data.text;
+      showMemoryContext(answer, data.memory_context);
+      talkFor(data.text);
+    }
     else {
       answer.remove(); voice.endTurn();
       setVoiceState("ready", "Ready to listen");
@@ -2895,9 +3145,88 @@ async function scheduleConversationReminder(text, sourceId) {
 
 let uncertainPrompt = null;
 try { uncertainPrompt = sessionStorage.getItem(UNCERTAIN_KEY); } catch (_) {}
+let failedDisplay = null;
+const UNCERTAIN_META_KEY = "kai.chat-uncertain-meta";
+let uncertainMeta = null;
+try {
+  uncertainMeta = JSON.parse(sessionStorage.getItem(UNCERTAIN_META_KEY) || "null");
+}
+catch (_) {}
+function countPromptTurns(turns, prompt) {
+  return turns.filter(turn => turn.role === "user" && turn.content === prompt).length;
+}
+function clearUncertainDelivery() {
+  uncertainPrompt = null;
+  uncertainMeta = null;
+  try {
+    sessionStorage.removeItem(UNCERTAIN_KEY);
+    sessionStorage.removeItem(UNCERTAIN_META_KEY);
+  } catch (_) {}
+}
+async function checkUncertainDelivery(prompt) {
+  if (!uncertainMeta || uncertainMeta.prompt !== prompt ||
+      uncertainMeta.conversationId !== conversation ||
+      !Number.isSafeInteger(uncertainMeta.priorMatches))
+    throw new Error("The earlier delivery cannot be verified safely. " +
+      "Keep this draft and start a separate chat if needed.");
+  const response = await fetch(`/memory/conversations/${conversation}/turns`);
+  if (!response.ok)
+    throw new Error("History is unavailable. Reconnect before retrying.");
+  const turns = await response.json();
+  return countPromptTurns(turns, prompt) > uncertainMeta.priorMatches;
+}
+function parseChatStreamFrame(frame) {
+  const kind = (frame.match(/^event: (.*)$/m) || [])[1];
+  const body = (frame.match(/^data: (.*)$/m) || [])[1];
+  if (!kind || !body) return null;
+  const payload = JSON.parse(body);
+  if (kind === "error")
+    throw new Error(payload.hint || payload.detail || payload.error ||
+      "Kai's reply stream failed.");
+  return {kind, payload};
+}
+async function readChatStream(response, onEvent) {
+  if (!response.body) throw new Error("The reply stream was unavailable.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "", completed = null, answerText = "";
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream:true});
+      const frames = buffer.split(/\\r?\\n\\r?\\n/);
+      buffer = frames.pop();
+      for (const frame of frames) {
+        const parsed = parseChatStreamFrame(frame);
+        if (!parsed) continue;
+        if (parsed.kind === "done") {
+          if (completed) throw new Error("The reply stream completed twice.");
+          completed = parsed.payload;
+        } else if (parsed.kind === "token") {
+          if (completed)
+            throw new Error("The reply stream continued after completion.");
+          answerText += parsed.payload.text || "";
+        }
+        onEvent(parsed);
+      }
+    }
+    if (!completed)
+      throw new Error("The reply stream ended before completion. " +
+        "Check delivery before retrying.");
+    if (!completed.pending_tool && !answerText.trim())
+      throw new Error("The reply stream ended without an answer.");
+    return completed;
+  } catch (error) {
+    try { await reader.cancel(); } catch (_) {}
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
 document.getElementById("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const deepThink = event.submitter?.id === "deep-think";
+  let deepThink = event.submitter?.id === "deep-think";
   const prompt = say.value.trim();
   if (!prompt || send.disabled || recording) return;
   await syncReady;
@@ -2905,59 +3234,78 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     setSyncStatus("Choose Use current chat to keep this draft together");
     return;
   }
-  if (uncertainPrompt === prompt && conversation !== null) {
+  if (uncertainPrompt && uncertainPrompt !== prompt) {
+    setConversationStatus("Check the previous delivery first, or start a new chat.",
+      "warning");
+    return;
+  }
+  if (uncertainPrompt === prompt) {
     try {
-      const response = await fetch(`/memory/conversations/${conversation}/turns`);
-      if (!response.ok) throw new Error("history unavailable");
-      const turns = await response.json();
-      if (turns.some((turn) => turn.role === "user" && turn.content === prompt)) {
+      if (await checkUncertainDelivery(prompt)) {
         await showServerConversation(conversation, true);
-        say.value = "";
-        uncertainPrompt = null;
-        try {
-          sessionStorage.removeItem(DRAFT_KEY);
-          sessionStorage.removeItem(UNCERTAIN_KEY);
-        } catch (_) {}
+        if (say.value.trim() === prompt) say.value = "";
+        clearUncertainDelivery();
+        failedDisplay = null;
+        try { if (!say.value) sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
+        setConversationStatus("Your earlier message arrived; conversation restored.");
         return;
       }
-      uncertainPrompt = null;
-      try { sessionStorage.removeItem(UNCERTAIN_KEY); } catch (_) {}
-    } catch (_) {
-      setSyncStatus("Delivery unconfirmed · reconnect before resending");
+      deepThink = uncertainMeta.deepThink;
+      clearUncertainDelivery();
+    } catch (error) {
+      setConversationStatus(friendlyChatError(error), "warning");
       return;
     }
   }
 
   send.disabled = true; mic.disabled = true;
-  uncertainPrompt = prompt;
-  try {
-    sessionStorage.setItem(DRAFT_KEY, prompt);
-    sessionStorage.setItem(UNCERTAIN_KEY, prompt);
-  } catch (_) {}
+  conversationBusy = true;
   voice.unlock();                   // keep audio unlock in the submit gesture
-  voice.stop();
-  voice.beginTurn("text");
-  await historyReady;
-
-  bubble("you", prompt);
-  say.value = ""; say.style.height = "auto";
-  if (!deepThink && /^remind me tomorrow to /i.test(prompt)) {
-    try { scheduleConversationReminder(prompt, await conversationId()); }
-    catch (_) { /* the conversation error is handled by the main request */ }
-  }
-  if (!deepThink && / tomorrow[.!?]?$/i.test(prompt)) {
-    try { suggestFromConversation(prompt, await conversationId()); }
-    catch (_) { /* the conversation error is handled by the main request */ }
-  }
-  const spoken = sentences((line) => voice.say(line));
-
-  const answer = bubble("kai", "");
-  answer.innerHTML =
-    '<span class="dots"><span></span><span></span><span></span></span>';
+  const turnStartedAt = performance.now();
+  setConversationStatus(deepThink
+    ? "Deep Think is checking the available compute…" : "Kai is thinking…", "busy");
+  let answer = null;
+  let promptBubble = null;
   let first = true;
+  let completedTurn = null;
+  let requestIssued = false;
 
   try {
+    await historyReady;
+    const id = await conversationId();
+    const historyResponse = await fetch(`/memory/conversations/${id}/turns`);
+    if (!historyResponse.ok)
+      throw new Error("History is unavailable. Your message has not been sent.");
+    const priorMatches = countPromptTurns(await historyResponse.json(), prompt);
+    if (say.value.trim() !== prompt)
+      throw new Error("Your draft changed while Kai checked history. " +
+        "Review it and send again.");
+    uncertainPrompt = prompt;
+    uncertainMeta = {prompt, deepThink, conversationId: id, priorMatches};
+    try {
+      sessionStorage.setItem(DRAFT_KEY, prompt);
+      sessionStorage.setItem(UNCERTAIN_KEY, prompt);
+      sessionStorage.setItem(UNCERTAIN_META_KEY, JSON.stringify(uncertainMeta));
+    } catch (_) {}
+    voice.stop();
+    voice.beginTurn("text");
+    if (failedDisplay?.prompt === prompt) {
+      failedDisplay.bubble?.remove();
+      failedDisplay.error?.remove();
+      failedDisplay = null;
+    }
+    promptBubble = bubble("you", prompt);
+    say.value = ""; say.style.height = "auto";
+    if (!deepThink && /^remind me tomorrow to /i.test(prompt))
+      scheduleConversationReminder(prompt, id);
+    if (!deepThink && / tomorrow[.!?]?$/i.test(prompt))
+      suggestFromConversation(prompt, id);
+    answer = bubble("kai", "");
+    answer.innerHTML =
+      '<span class="dots"><span></span><span></span><span></span></span>';
+    const spoken = sentences((line) => voice.say(line));
     if (deepThink) {
+      requestIssued = true;
       const response = await fetch("/chat/deep-think", {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({prompt, conversation_id: await conversationId(),
@@ -2965,16 +3313,22 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
       });
       if (!response.ok) throw new Error("HTTP " + response.status);
       const result = await response.json();
+      if (!result.text?.trim()) throw new Error("Deep Think ended without an answer.");
       if (result.notice) bubble("kai", result.notice);
       answer.textContent = result.text;
       answer.dataset.device = `${result.node} · ${result.model}`;
       answer.title = `Answered on ${result.node} with ${result.model}`;
       spoken.push(result.text); spoken.flush();
       voice.endTurn();
-      uncertainPrompt = null;
-      try { sessionStorage.removeItem(DRAFT_KEY); sessionStorage.removeItem(UNCERTAIN_KEY); } catch (_) {}
+      setConversationStatus(
+        `Deep Think replied · ${result.node} · ${result.model} · ${
+          ((performance.now() - turnStartedAt) / 1000).toFixed(1)}s`, "ready");
+      clearUncertainDelivery();
+      failedDisplay = null;
+      try { if (!say.value) sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
       return;
     }
+    requestIssued = true;
     const response = await fetch("/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2997,54 +3351,103 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     // SSE over fetch: frames are separated by a blank line, and a frame is
     // `event:` then `data:`. Kept here rather than using EventSource because
     // EventSource cannot POST.
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const frames = buffer.split("\\n\\n");
-      buffer = frames.pop();
-      for (const frame of frames) {
-        const kind = (frame.match(/^event: (.*)$/m) || [])[1];
-        const body = (frame.match(/^data: (.*)$/m) || [])[1];
-        if (kind === "persona" && body) {
+    completedTurn = await readChatStream(response, ({kind, payload}) => {
+        if (kind === "start") {
+          if (payload.degraded?.length)
+            setConversationStatus("Some conversation context is unavailable.",
+              "warning");
+          return;
+        }
+        if (kind === "tool") {
+          setConversationStatus(
+            `Kai is using ${payload.tool || "a capability"}…`, "busy");
+          return;
+        }
+        if (kind === "persona") {
           // "Switch to Rin": the reply that follows is her greeting, and
           // the next message belongs to the fresh conversation.
-          followPersona(JSON.parse(body), answer);
-          continue;
+          followPersona(payload, answer);
+          return;
         }
-        if (kind !== "token" || !body) continue;
-        const token = JSON.parse(body).text || "";
-        if (first) { answer.textContent = ""; first = false; startTalking(); }
+        if (kind !== "token") return;
+        const token = payload.text || "";
+        if (first && token) {
+          answer.textContent = "";
+          first = false;
+          startTalking();
+          setConversationStatus("Kai is replying…", "busy");
+        }
         answer.textContent += token;
         spoken.push(token);
         log.scrollTop = log.scrollHeight;
-      }
-    }
+    });
     spoken.flush();
     voice.endTurn();
-    uncertainPrompt = null;
-    try {
-      sessionStorage.removeItem(DRAFT_KEY);
-      sessionStorage.removeItem(UNCERTAIN_KEY);
-    } catch (_) {}
-    if (first) answer.remove();
+    if (completedTurn?.route) {
+      const {node, model, reason} = completedTurn.route;
+      const routeLabel = [node, model].filter(Boolean).join(" · ");
+      if (routeLabel) {
+        answer.dataset.device = routeLabel;
+        answer.title = reason ? `Answered via ${routeLabel}: ${reason}`
+          : `Answered via ${routeLabel}`;
+      }
+    }
+    if (completedTurn?.pending_tool) {
+      answer.textContent = "Kai is waiting for your approval. " +
+        "Open System status to review it.";
+      setConversationStatus("Approval needed before Kai can continue", "warning");
+    } else if (completedTurn?.stopped) {
+      setConversationStatus(`Reply stopped: ${completedTurn.stopped}`, "warning");
+    } else {
+      showMemoryContext(answer, completedTurn?.memory_context);
+      setConversationStatus(`Reply complete · ${
+        ((performance.now() - turnStartedAt) / 1000).toFixed(1)}s${
+        completedTurn?.route?.node ? ` · ${completedTurn.route.node}` : ""}`, "ready");
+    }
+    clearUncertainDelivery();
+    failedDisplay = null;
+    try { if (!say.value) sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
   } catch (err) {
+    voice.stop();
     voice.endTurn();
-    answer.remove();
-    uncertainPrompt = prompt;
+    answer?.remove();
+    if (!requestIssued) clearUncertainDelivery();
     if (!say.value.trim()) say.value = prompt;
     try {
       sessionStorage.setItem(DRAFT_KEY, say.value);
-      sessionStorage.setItem(UNCERTAIN_KEY, prompt);
     } catch (_) {}
-    setSyncStatus("Delivery unconfirmed · draft kept for verification");
-    bubble("err", "Kai did not answer: " + err.message);
+    setSyncStatus(requestIssued ? "Delivery unconfirmed · draft kept for verification"
+      : "History unavailable · message not sent");
+    setConversationStatus(requestIssued
+      ? "Reply interrupted · check delivery before retrying"
+      : "Message not sent · history must reconnect first", "warning");
+    const error = bubble("err", friendlyChatError(err));
+    failedDisplay = {prompt, bubble:promptBubble, error};
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "retry-send";
+    retry.textContent = "Check and retry";
+    retry.setAttribute("aria-label",
+      "Safely check whether the message arrived, then retry");
+    retry.addEventListener("click", () => {
+      if (send.disabled || recording) return;
+      const draft = say.value.trim();
+      if (draft && draft !== prompt) {
+        setConversationStatus("Keep or clear your current draft before retrying.",
+          "warning");
+        say.focus();
+        return;
+      }
+      say.value = prompt;
+      say.dispatchEvent(new Event("input", {bubbles:true}));
+      document.getElementById("compose").requestSubmit(deepThink
+        ? document.getElementById("deep-think") : send);
+    });
+    error.appendChild(retry);
   } finally {
     stopTalking();
     send.disabled = false; mic.disabled = false;
+    conversationBusy = false;
     say.focus();
   }
 });
