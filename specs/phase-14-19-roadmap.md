@@ -233,6 +233,30 @@ never replay a stale approved action merely because connectivity returned.
 an explicit safe retry. Do not add a second scheduler or independent approval
 system. See [tools](../docs/tools.md).
 
+## Phase 22 — Trusted conversation context and memory controls
+
+**Local implementation, not deployed:** See the
+[Phase 22 handoff](../docs/phase-22-local-handoff.md). Kai's existing context
+builder continues to combine recent turns, relevant saved memories, confirmed
+preferences, and requested cross-day summaries. Inferred recollections are
+labelled tentative. Stream and ordinary chat responses carry the saved records
+offered to the model, and the home chat presents an optional context cue. The
+Room privacy settings now let the owner review, correct, forget, and export
+individual memories through the existing bearer-protected endpoints. No
+cookie mutation permission or separate store was added.
+
+**Acceptance scenario:** on Venus, ask about a saved topic and an unrelated
+topic; inspect the context cue, correct and forget a record, and verify the
+change in a second signed-in browser. Reload the same-day chat, start a new
+chat, and test unavailable memory storage without a false recollection. With
+the Gaming PC safely available, compare an ordinary reply and Deep Think for
+the same topic without assuming which node answered. Physical microphone,
+speaker, and touchscreen behavior remain separate checks.
+
+**Recovery:** leave memory disabled or unavailable without claiming it is
+empty; preserve the token-only write boundary. Review the local diff and
+runtime configuration before any later deployment.
+
 ## Model and VRAM experiments
 
 Spare VRAM is not a utilization target. The recorded Qwen3:14B baseline is

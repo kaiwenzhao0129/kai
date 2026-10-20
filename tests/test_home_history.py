@@ -122,6 +122,7 @@ let uncertainPrompt = 'draft', recording = false, syncReady = Promise.resolve();
 const send = {disabled: false}, say = {value: 'draft', focus() {}};
 const syncAdopt = {hidden: false}, sessionStorage = {removeItem() {}};
 const DRAFT_KEY = 'draft', UNCERTAIN_KEY = 'uncertain';
+function clearUncertainDelivery() { uncertainPrompt = null; }
 const voice = {stop() {}};
 let emptied = false, status = '';
 function rememberConversation(id) { conversation = id; }

@@ -78,6 +78,8 @@ class ChatResponse(BaseModel):
     conversation_id: int | None = None
     recalled: int = 0
     """How many long-term memories were supplied as context."""
+    memory_context: list[dict[str, object]] = []
+    """Saved records available to this turn; inclusion does not prove use."""
     tools_used: list[dict[str, object]] = []
     """Read-only tools that ran, with their output."""
     pending_tool: dict[str, object] | None = None
