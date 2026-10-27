@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from kai.backend.context import ContextBuilder
-from kai.backend.home_page import PAGE, _JS
+from kai.backend.home_page import _JS, PAGE
 from kai.memory import Kind
 
 
@@ -37,6 +37,25 @@ def test_topical_memory_metadata_does_not_list_unrelated_details(client, memory)
     }).text)
     assert stream[-1][0] == "done"
     assert stream[-1][1]["memory_context"][0]["id"] == relevant.id
+
+
+def test_greeting_and_unrelated_question_do_not_expose_saved_context(client, memory):
+    memory.store("The user prefers oolong tea in the morning.",
+                 kind=Kind.PREFERENCE, source="user")
+    memory.store("The user's camera is beside the monitor.",
+                 kind=Kind.FACT, source="user")
+    for prompt in ("hi", "Hello, Kai!", "What is two plus two?"):
+        response = client.post("/chat", json={"prompt": prompt}).json()
+        assert response["memory_context"] == []
+        assert response["recalled"] == 0
+
+
+def test_relevant_memory_is_still_available_after_unrelated_turn(client, memory):
+    relevant = memory.store("The user prefers oolong tea in the morning.",
+                            kind=Kind.FACT, source="user")
+    client.post("/chat", json={"prompt": "hi"})
+    response = client.post("/chat", json={"prompt": "What tea do I prefer?"}).json()
+    assert [item["id"] for item in response["memory_context"]] == [relevant.id]
 
 
 def test_inference_is_tentative_and_correction_and_forgetting_change_recall(

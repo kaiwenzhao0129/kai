@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kai.backend import create_app
+from kai.backend.auth import COOKIE_NAME, cookie_value
 from kai.brain import Brain
 from kai.config import load_config
 from kai.errors import ConfigError
@@ -86,6 +87,12 @@ def test_request_with_credentials_succeeds(secured) -> None:
     assert (
         secured.post("/chat", json={"prompt": "hi"}, headers=_auth()).status_code == 200
     )
+
+
+def test_signed_in_cookie_can_list_chats_but_cannot_mutate_memory(secured) -> None:
+    secured.cookies.set(COOKIE_NAME, cookie_value(TOKEN))
+    assert secured.get("/memory/conversations").status_code == 200
+    assert secured.post("/memory/search", json={"query": "anything"}).status_code == 401
 
 
 @pytest.mark.parametrize(

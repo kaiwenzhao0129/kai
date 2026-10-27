@@ -61,6 +61,21 @@ class Monitor:
         self.reserved = False
 
 
+def test_status_readiness_requires_idle_reachable_completion_model():
+    config = _config(enabled=True)
+    assert deep_think._readiness(config, Monitor())[0] is True
+    assert deep_think._readiness(config, Monitor(busy=True))[0] is False
+    assert deep_think._readiness(config, Monitor(endpoint=False))[0] is False
+
+    class NoCompletionModel(Monitor):
+        def _request_json(self, url):
+            return {"models": [{"name": "qwen2.5vl:7b"}]}
+
+    ready, reason = deep_think._readiness(config, NoCompletionModel())
+    assert ready is False
+    assert "not installed" in reason
+
+
 @pytest.mark.parametrize("busy", [True, None])
 def test_busy_or_unknown_workload_falls_back_without_remote(monkeypatch, busy):
     memory = Memory.in_memory()

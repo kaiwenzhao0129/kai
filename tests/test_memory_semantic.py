@@ -248,11 +248,11 @@ def test_a_question_of_only_common_words_finds_nothing_by_keyword(
 
 
 def test_such_a_question_is_still_answered_from_importance(lexical_memory) -> None:
-    """Dropping the keyword match must not leave the model with nothing."""
+    """A vague question must not receive an unrelated coffee preference."""
     lexical_memory.store(
         "I drink my espresso as a cortado", kind=Kind.PREFERENCE, importance=5
     )
-    assert lexical_memory.context_for("what do I have", limit=2) != []
+    assert lexical_memory.context_for("what do I have", limit=2) == []
 
 
 def test_real_words_are_still_searched(lexical_memory) -> None:

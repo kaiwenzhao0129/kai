@@ -636,3 +636,15 @@ embedding model and stores vectors beside the turns. Chat recall fuses FTS and
 cosine-similarity ranks, excludes the active conversation, respects persona
 scope, and labels retrieved excerpts as historical quoted context. If local
 embeddings are unavailable, lexical recall continues to work.
+
+## Conversation relevance (local review, 2026-10-27)
+
+`context_for()` returns keyword or semantic matches; importance no longer
+appends unrelated confirmed preferences. A generic greeting skips saved-memory
+and earlier-turn retrieval entirely. Confirmed response-style preferences may
+still guide a substantive answer; topical preferences must match the question.
+The active conversation's recent turns continue through the chat route, so a
+related follow-up still has immediate context. The UI only shows a saved-memory
+cue for records actually included in the answer context. Semantic similarity
+remains uncalibrated against the live embedding model, so review borderline
+retrievals after deployment before tuning the threshold.

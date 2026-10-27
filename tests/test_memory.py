@@ -125,12 +125,12 @@ def test_recall_orders_by_importance(memory) -> None:
 
 
 def test_context_includes_important_memories_that_did_not_match(memory) -> None:
-    """A stated preference should apply to a question that never mentions it."""
+    """Importance alone must not introduce an unrelated saved preference."""
     memory.store("Prefers concise answers", kind=Kind.PREFERENCE, importance=5)
     memory.store("The host has an RTX 3080", kind=Kind.FACT, importance=3)
     contents = [r.content for r in memory.context_for("tell me about the 3080")]
     assert "The host has an RTX 3080" in contents
-    assert "Prefers concise answers" in contents
+    assert "Prefers concise answers" not in contents
 
 
 def test_context_does_not_repeat_a_memory(memory) -> None:

@@ -84,7 +84,7 @@ def test_long_term_memories_are_put_in_front_of_the_model(client, adapter) -> No
     # A preference is labelled by its own block rather than by a `(preference)`
     # tag on the line: it stopped riding with the memories, because ranked
     # against them it lost to topical relevance every time.
-    assert "How this user wants you to behave" in recalled.content
+    assert "How this user explicitly wants answers shaped" in recalled.content
     assert messages[-1].role == "user"
 
 
@@ -120,7 +120,8 @@ def test_recall_never_enters_the_system_prompt(client, adapter) -> None:
     # still holds the byte-identical guarantee this docstring rests on.
     assert messages[0].content.startswith("Be terse.")
     assert "Lives in California" not in messages[0].content
-    assert "Lives in California" in messages[-2].content
+    # A generic greeting has no relevant topic, so no saved memory is added.
+    assert all("Lives in California" not in m.content for m in messages)
 
 
 def test_the_system_prompt_is_identical_across_turns(client, adapter) -> None:
@@ -194,7 +195,7 @@ def test_stream_start_event_reports_recall_count(client) -> None:
     response = client.post("/chat/stream", json={"prompt": "hi"})
     events = _events(response.text)
     assert events[0][0] == "start"
-    assert events[0][1]["recalled"] == 1
+    assert events[0][1]["recalled"] == 0
 
 
 def test_stream_rejects_both_history_and_conversation(client) -> None:

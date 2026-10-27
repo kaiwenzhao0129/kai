@@ -658,7 +658,8 @@ class Memory:
             for rank, turn in enumerate(results, 1):
                 turns[turn.id] = turn
                 ranks[turn.id] = ranks.get(turn.id, 0.0) + 1 / (RRF_K + rank)
-        return [turns[key] for key in sorted(ranks, key=ranks.get, reverse=True)[:limit]]
+        ordered = sorted(ranks, key=lambda key: ranks[key], reverse=True)[:limit]
+        return [turns[key] for key in ordered]
 
     def _semantic_ids(self, prompt: str, limit: int) -> list[int]:
         """Memory ids most similar in meaning to the prompt, best first.
@@ -1084,8 +1085,7 @@ class Memory:
     ) -> Sequence[Record]:
         """Memories worth putting in front of the model for this prompt.
 
-        Three passes, in descending order of how much they know about the
-        question:
+        Search only for memories that match the question:
 
         1. **Keyword and meaning, fused.** Keyword search finds memories that
            share the prompt's words; vector search finds ones that share its
@@ -1094,25 +1094,16 @@ class Memory:
            x2", so keyword search cannot find it, while vector search will
            happily return something merely topical when an exact term was
            meant. Fusing ranks lets agreement between them win.
-        2. **Importance.** Whatever the search found, a stated preference still
-           applies to a question that never mentions it.
-
-        With no embedder configured this degrades to exactly what it was
-        before: keyword search, then importance.
+        Importance alone is not evidence of relevance. With no embedder this
+        degrades to keyword search.
         """
-        found = (
+        if not prompt.strip():
+            return []
+        return (
             self._fused(prompt, limit, scope)
             if self.semantic
             else list(self.search(prompt, limit=limit, scope=scope))
         )
-
-        seen = {record.id for record in found}
-        for record in self.recall(kind=Kind.PREFERENCE, limit=limit, scope=scope):
-            if len(found) >= limit:
-                break
-            if record.confirmed and record.id not in seen:
-                found.append(record)
-        return found[:limit]
 
     def _fused(
         self, prompt: str, limit: int, scope: Scope | None = None

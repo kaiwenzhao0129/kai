@@ -59,6 +59,7 @@ export class OutfitSets extends EventTarget {
     this.setId = BUILTIN;
     this.variantId = null;
     this.partOn = {};
+    this._builtinState = null; // temporary concealment must not rewrite a saved uniform
     this._worn = null;           // {objects:[], extraBones:[], textures:Map}
     this.body = null;            // index.body: her complete body, worn under any set
     this._body = null;           // {worn, hidden:[the VRM's own body meshes]}
@@ -306,9 +307,15 @@ export class OutfitSets extends EventTarget {
   }
 
   _showBuiltin(show) {
-    for (const id of this.builtin.parts) {
-      if (this.wardrobe.layerDefs[id]) this.wardrobe.toggleLayer(id, show);
+    if (!show) {
+      if (!this._builtinState) this._builtinState = Object.fromEntries(
+        this.builtin.parts.map((id) => [id, !!this.wardrobe._layerOn[id]]));
     }
+    for (const id of this.builtin.parts) {
+      if (this.wardrobe.layerDefs[id]) this.wardrobe._setLayer(id,
+        show ? (this._builtinState?.[id] ?? !!this.wardrobe._layerOn[id]) : false);
+    }
+    if (show) this._builtinState = null;
   }
 
   /** Pull the body in under the costume so skin does not poke through cloth. */
