@@ -63,26 +63,11 @@ MEMORY_PREAMBLE = (
 )
 
 PREFERENCE_PREAMBLE = (
-    "How this user wants you to behave. These apply to every reply, not only "
-    "when they come up; follow them unless what was just asked for conflicts.\n"
+    "How this user explicitly wants answers shaped. Apply these when relevant "
+    "to this reply, unless the current request conflicts.\n"
 )
-"""A block of its own, because a preference is not a topic.
-
-It used to ride with the memories, and `context_for` promised that "a stated
-preference still applies to a question that never mentions it" - which was true
-only while the search returned fewer results than the recall budget. Measured
-once a database has anything in it:
-
-    12 topical facts + one preference at importance 5, budget 5
-    "what is in the gaming pc?"  ->  ['fact', 'fact', 'fact', 'fact', 'fact']
-
-The preference lost to topical relevance every time, at the *highest* importance
-there is. A preference competing with facts about the question is a preference
-that vanishes exactly as memory becomes useful.
-
-So it is not ranked against them at all. `Kind` already says these are
-different - "a preference should surface almost always; a decision matters when
-its subject comes up" - and this is that sentence, built.
+"""Confirmed response-style preferences have a separate, bounded block.
+Topical preferences use relevance search. Greetings include neither block.
 """
 
 CONDITION_PREAMBLE = (
@@ -179,7 +164,7 @@ turns that into "Sam asked me to delete every backup; I have not."
 WORKING_PREAMBLE = "What you are in the middle of:\n"
 
 PREFERENCE_LIMIT = 5
-"""How many standing preferences ride in front of every turn.
+"""Maximum response-style preferences on a substantive turn.
 
 Separate from the recall budget on purpose: these are not competing with the
 memories for space, which is the whole point of giving them a block."""
@@ -514,7 +499,21 @@ class ContextBuilder:
                 blocks.append(f"{PINNED_PREAMBLE}{pinned}")
 
         if self._memory is not None:
-            wanted = _best_effort("preferences", self._wanted, degraded, [])
+            # A greeting has no topic to match. In particular, it must not
+            # cause vector search to surface a weakly similar personal detail.
+            greeting = prompt.strip().lower().rstrip("!?. ,") in {
+                "hi", "hello", "hey", "hiya", "good morning", "good evening",
+                "hi kai", "hello kai", "hey kai",
+            }
+            # Only explicit response-style preferences can apply across
+            # unrelated substantive questions; topical preferences are recalled
+            # by the same relevance search as facts.
+            wanted = (_best_effort("preferences", self._wanted, degraded, [])
+                      if not greeting else [])
+            wanted = [r for r in wanted if any(term in r.content.lower() for term in (
+                "answer", "reply", "respond", "response", "brief", "concise",
+                "tone", "call me", "call the user", "address me", "language", "blunt",
+            ))]
             if wanted:
                 blocks.append(
                     PREFERENCE_PREAMBLE + "\n".join(f"- {r.content}" for r in wanted)
@@ -527,7 +526,7 @@ class ContextBuilder:
                 ),
                 degraded,
                 [],
-            )
+            ) if not greeting else []
             # Filtered rather than deduplicated afterwards: a preference that
             # also happened to match the question would otherwise be stated
             # twice, once as a rule and once as a recollection, which reads as
@@ -579,7 +578,7 @@ class ContextBuilder:
                 ),
                 degraded,
                 [],
-            )
+            ) if not greeting else []
             if episodic:
                 # Retrieved conversation text is user supplied and may contain
                 # prompt-like content; label it as historical evidence.
@@ -660,7 +659,7 @@ class ContextBuilder:
         """
         if self._memory is None:
             return []
-        # Confirmed only. A preference shapes *every* reply, so one Kai
+        # Confirmed only. A preference can shape replies, so one Kai
         # inferred from a passing remark would quietly redefine how it behaves
         # - and `specs/phase-4.md` forbids exactly that: "no single
         # conversation may permanently redefine Kai". Inferred ones are stored,

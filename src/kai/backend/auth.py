@@ -101,6 +101,7 @@ COOKIE_PATHS = frozenset(
         "/vision/workload",
         "/chat/deep-think/status",
         "/memory/conversations/active",
+        "/memory/conversations",
     }
 )
 """The signed-in pages and the specific read endpoints those pages need.

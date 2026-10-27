@@ -1160,7 +1160,7 @@ function rememberOutfit(outfits, forced) {
           if (!forced) for (const [id, on] of Object.entries(saved?.parts ?? {})) outfits.togglePart(id, on);
         })
       : Promise.resolve();
-  restoreSet
+  return restoreSet
     .catch(() => {})
     .then(() =>
       // Accessories too (a hairstyle, earrings), each in its remembered colour.
@@ -1232,7 +1232,7 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
     if (onError) onError(e);
     // Leave the lit empty scene up; the HUD shows the error.
   }
-  if (avatar.outfits && avatar.vrm) rememberOutfit(avatar.outfits, params.get("set"));
+  if (avatar.outfits && avatar.vrm) await rememberOutfit(avatar.outfits, params.get("set"));
 
   // A saved look per outfit set (wardrobe/presets.js): "Save look" in the panel.
   if (avatar.outfits) {

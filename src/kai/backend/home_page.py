@@ -266,6 +266,8 @@ body::after {
   font-weight: 500; transition: background 1.2s ease, opacity .2s ease;
 }
 #send:disabled { opacity: .45; cursor: default; }
+#deep-think:disabled { opacity: .48; cursor: not-allowed; }
+#deep-think-reason { flex-basis:100%; color:var(--muted); font-size:.78rem; }
 #deep-think { border: 1px solid var(--edge); border-radius: 14px; min-height: 48px;
   padding: .55rem .8rem; cursor: pointer; background: rgba(127,127,127,.1);
   color: var(--ink); font: inherit; touch-action: manipulation; }
@@ -275,6 +277,19 @@ body::after {
   color: var(--ink); font: inherit; touch-action: manipulation;
 }
 #new-chat:hover, #new-chat:focus-visible { background: hsl(var(--mood) / .18); }
+#chat-list-toggle { border:1px solid var(--edge); border-radius:14px;
+  min-height:48px; padding:.55rem .8rem; background:rgba(127,127,127,.1);
+  color:var(--ink); font:inherit; touch-action:manipulation; cursor:pointer; }
+#chat-list { max-height:15rem; overflow:auto; padding:.5rem .8rem;
+  border-top:1px solid var(--edge); background:var(--kai-raised); }
+#chat-list[hidden] { display:none; }
+#chat-list h3 { margin:.2rem 0 .45rem; font:700 .82rem var(--kai-ui);
+  color:var(--kai-forest); }
+#chat-list button { display:block; width:100%; min-height:48px; margin:.25rem 0;
+  border:1px solid var(--edge); border-radius:12px; background:var(--kai-surface);
+  color:var(--ink); text-align:left; padding:.5rem .7rem; font:inherit; }
+#chat-list button[aria-current="true"] { border-color:hsl(var(--mood) / .8);
+  background:hsl(var(--mood) / .12); }
 #mic {
   border: none; border-radius: 14px; min-width: 48px; min-height: 48px;
   padding: .62rem .72rem; cursor: pointer;
@@ -609,6 +624,9 @@ body::after {
   .shell.chat-open #stage { height:65svh; }
 }
 @media (max-width:560px) {
+  .shell.chat-open { grid-template-rows:minmax(0,24%) minmax(0,76%); }
+  .talk-head > div:last-child { display:flex; flex:none; gap:.2rem; }
+  .talk-head button { padding:.3rem .45rem; font-size:.78rem; }
   .stage { padding:.6rem; }
   .room-head { gap:.5rem; }
   .room-identity { gap:.4rem; }
@@ -935,6 +953,8 @@ body { overflow:hidden; }
     flex-basis:auto; }
   .compose button { min-width:0; padding:.3rem; font-size:.76rem; }
   #mic { min-width:44px; padding:.3rem; }
+  .compose #deep-think { grid-column:1 / 3; }
+  .compose #deep-think-reason { grid-column:3 / 5; align-self:center; }
 }
 """
 
@@ -1042,9 +1062,13 @@ _BODY: Final[str] = """
       </button>
       <button id="new-chat" type="button"
         title="Start a separate conversation">New chat</button>
+      <button id="chat-list-toggle" type="button" aria-expanded="false"
+        aria-controls="chat-list" title="Return to an earlier conversation">Chats</button>
       <button id="send" type="submit">Send</button>
-      <button id="deep-think" type="submit" title="Ask for a deliberate answer; Gaming PC only when verified idle">Deep Think</button>
+      <button id="deep-think" type="submit" disabled title="Checking Gaming PC availability">Deep Think</button>
+      <span id="deep-think-reason" role="status">Checking Gaming PC…</span>
     </form>
+    <div id="chat-list" hidden aria-label="Earlier conversations"></div>
   </section>
 </div>
 <aside class="glass settings-panel" id="settings-panel" hidden aria-label="Kai settings">
@@ -1755,6 +1779,91 @@ log.addEventListener("click", (event) => {
 const send = document.getElementById("send");
 // A persona switch, however it happened: send the next message to the fresh
 // The browser label is user-selected; it never asserts which models are online.
+const deepThinkButton = document.getElementById("deep-think");
+const deepThinkReason = document.getElementById("deep-think-reason");
+let deepThinkReady = false;
+let deepThinkCheck = 0;
+function deepThinkLabel(reason) {
+  if (/not enabled/i.test(reason)) return "Deep Think is not enabled.";
+  if (/not definitely idle|workload changed/i.test(reason)) return "Gaming PC is busy or its activity is unknown.";
+  if (/Vision is using|Vision claimed/i.test(reason)) return "Gaming PC is busy with vision.";
+  if (/not installed/i.test(reason)) return "Deep Think model is unavailable on Gaming PC.";
+  return "Gaming PC is unreachable or Deep Think is unavailable.";
+}
+async function refreshDeepThink() {
+  const check = ++deepThinkCheck;
+  deepThinkReady = false;
+  deepThinkButton.disabled = true;
+  try {
+    const response = await fetch("/chat/deep-think/status", {credentials:"same-origin", cache:"no-store"});
+    if (!response.ok) throw new Error("status unavailable");
+    const status = await response.json();
+    if (check !== deepThinkCheck) return false;
+    deepThinkReady = status.ready === true;
+    deepThinkReason.textContent = deepThinkReady
+      ? "Gaming PC ready for Deep Think" : deepThinkLabel(status.reason || "");
+  } catch (_) {
+    if (check !== deepThinkCheck) return false;
+    deepThinkReason.textContent = "Deep Think status unavailable. Try again when connected.";
+  }
+  deepThinkButton.disabled = !deepThinkReady || send.disabled;
+  deepThinkButton.title = deepThinkReason.textContent;
+  return deepThinkReady;
+}
+refreshDeepThink();
+setInterval(refreshDeepThink, 15000);
+window.addEventListener("online", refreshDeepThink);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshDeepThink();
+});
+const chatList = document.getElementById("chat-list");
+const chatListToggle = document.getElementById("chat-list-toggle");
+async function openChatList() {
+  if (!chatList.hidden) {
+    chatList.hidden = true;
+    chatListToggle.setAttribute("aria-expanded", "false");
+    return;
+  }
+  chatList.replaceChildren();
+  const response = await fetch("/memory/conversations?limit=30", {credentials:"same-origin"});
+  if (!response.ok) throw new Error("Chat list unavailable");
+  const chats = await response.json();
+  const heading = document.createElement("h3");
+  heading.textContent = "Recent chats";
+  chatList.append(heading);
+  if (!chats.length) chatList.textContent = "No earlier chats yet.";
+  for (const chat of chats) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const date = new Date(chat.started_at).toLocaleDateString(undefined,
+      {month:"short", day:"numeric"});
+    button.textContent = `${chat.id === conversation ? "Current · " : ""}${chat.title || `Chat ${chat.id}`} · ${date} · ${chat.turn_count} turns`;
+    button.setAttribute("aria-current", String(chat.id === conversation));
+    button.addEventListener("click", async () => {
+      if (send.disabled || recording) return;
+      try {
+        await syncReady;
+        const claimed = await fetch("/memory/conversations/active", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({new_chat:true, preferred_id:chat.id}),
+        });
+        if (!claimed.ok) throw new Error("Could not switch chats");
+        await showServerConversation((await claimed.json()).id, true);
+        pendingActiveId = null; syncAdopt.hidden = true;
+        chatList.hidden = true;
+        chatListToggle.setAttribute("aria-expanded", "false");
+        chatListToggle.focus();
+      } catch (_) { setSyncStatus("Could not switch chats · current draft kept"); }
+    });
+    chatList.append(button);
+  }
+  chatList.hidden = false;
+  chatListToggle.setAttribute("aria-expanded", "true");
+  chatList.querySelector("button")?.focus();
+}
+chatListToggle.addEventListener("click", () => {
+  openChatList().catch(() => setSyncStatus("Chat list unavailable"));
+});
 const deviceControl = document.getElementById("device-id");
 const DRAFT_KEY = "kai.chat-draft";
 const UNCERTAIN_KEY = "kai.chat-uncertain";
@@ -3258,7 +3367,14 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     }
   }
 
+  if (deepThink && !(await refreshDeepThink())) {
+    setConversationStatus(deepThinkReason.textContent + " Your draft is kept.",
+      "warning");
+    return;
+  }
+
   send.disabled = true; mic.disabled = true;
+  deepThinkButton.disabled = true;
   conversationBusy = true;
   voice.unlock();                   // keep audio unlock in the submit gesture
   const turnStartedAt = performance.now();
@@ -3448,6 +3564,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     stopTalking();
     send.disabled = false; mic.disabled = false;
     conversationBusy = false;
+    deepThinkButton.disabled = !deepThinkReady;
     say.focus();
   }
 });

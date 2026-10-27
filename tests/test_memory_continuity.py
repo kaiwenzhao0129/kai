@@ -69,6 +69,30 @@ def test_consolidation_defaults() -> None:
     assert config.consolidate_quiet_minutes == 10.0
 
 
+def test_explicit_chat_switch_reuses_turns_without_creating_a_duplicate(memory) -> None:
+    day = "2026-10-27"
+    first = memory.active_conversation(day)
+    memory.add_turn(first.id, "user", "First chat")
+    second = memory.active_conversation(day, new=True)
+    memory.add_turn(second.id, "user", "Second chat")
+    assert second.id != first.id
+    resumed = memory.active_conversation(day, new=True, preferred_id=first.id)
+    assert resumed.id == first.id
+    assert [turn.content for turn in memory.history(first.id)] == ["First chat"]
+    assert memory.active_conversation(day).id == first.id
+    assert len(memory.conversations()) == 2
+
+
+def test_older_chat_requires_explicit_selection(memory) -> None:
+    yesterday = memory.active_conversation("2026-10-26")
+    today = memory.active_conversation("2026-10-27")
+    assert today.id != yesterday.id
+    resumed = memory.active_conversation("2026-10-27", new=True,
+                                         preferred_id=yesterday.id)
+    assert resumed.id == yesterday.id
+    assert len(memory.conversations()) == 2
+
+
 def test_consolidation_can_be_left_to_the_night() -> None:
     config = load_config(environ={"KAI_MEMORY_CONSOLIDATE_EVERY_MINUTES": "0"}).memory
     assert config.consolidate_every_minutes == 0.0

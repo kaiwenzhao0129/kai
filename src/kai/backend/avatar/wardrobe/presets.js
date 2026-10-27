@@ -77,9 +77,19 @@ export function createPresets({ api, outfits, fetchImpl = (...a) => fetch(...a) 
 
   // -- storage ------------------------------------------------------------------
   async function load() {
+    const initialSet = outfits.setId;
+    const initialLook = JSON.stringify(capture());
     try {
       const res = await fetchImpl("/wardrobe/presets", { credentials: "same-origin" });
-      if (res.ok) all = await res.json();
+      if (res.ok) {
+        all = await res.json();
+        // The initial set does not emit setchange. Restore its saved look on
+        // refresh, but never overwrite a choice made while the request ran.
+        if (all[initialSet] && outfits.setId === initialSet
+            && JSON.stringify(capture()) === initialLook) {
+          await apply(all[initialSet]);
+        }
+      }
     } catch (e) {
       console.warn("[presets] cannot read saved looks", e);
     }

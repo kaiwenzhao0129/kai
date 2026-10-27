@@ -912,9 +912,8 @@ class Store:
             candidate = None
             if preferred_id is not None:
                 candidate = connection.execute(
-                    "SELECT id FROM conversations WHERE id=? "
-                    "AND date(started_at,'localtime')=?",
-                    (preferred_id, day),
+                    "SELECT id FROM conversations WHERE id=?",
+                    (preferred_id,),
                 ).fetchone()
             if candidate:
                 conversation_id = int(candidate["id"])

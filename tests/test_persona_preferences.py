@@ -105,8 +105,10 @@ def test_the_vector_scan_is_scoped_as_well() -> None:
 
 def test_the_context_builder_speaks_as_the_persona() -> None:
     memory = _seeded()
-    as_kai, _, _ = ContextBuilder(memory=memory).recall("hello")
-    as_rin, _, _ = ContextBuilder(memory=memory, persona_id="rin").recall("hello")
+    as_kai, _, _ = ContextBuilder(memory=memory).recall("Please explain the plan")
+    as_rin, _, _ = ContextBuilder(memory=memory, persona_id="rin").recall(
+        "Please explain the plan"
+    )
     assert "Master" not in (as_kai or "")
     assert "Call the user Master" in (as_rin or "")
     assert "Answer the user briefly" in (as_kai or "")
