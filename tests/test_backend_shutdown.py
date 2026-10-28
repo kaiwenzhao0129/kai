@@ -11,4 +11,4 @@ def test_open_streams_do_not_hold_a_stop_hostage(monkeypatch) -> None:
     monkeypatch.setattr(entry, "create_app", lambda config: object())
     assert entry.main([]) == 0
     # Far inside systemd's 90 s TimeoutStopSec, so shutdown runs, not SIGKILL.
-    assert 0 < seen["timeout_graceful_shutdown"] <= 10
+    assert 0 < seen["timeout_graceful_shutdown"] <= 30

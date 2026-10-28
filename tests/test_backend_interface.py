@@ -204,7 +204,7 @@ def test_the_self_check_still_asks_the_configured_brain():
     model, which would make a green check mean something else entirely - and the
     check would then be unable to fail for the one reason it was written for.
     """
-    source = (REPO / "src/kai/observability/checks.py").read_text()
+    source = (REPO / "src/kai/observability/checks.py").read_text(encoding="utf-8")
     assert "brain.ask(" in source
     assert "interface" not in source.lower()
 
@@ -228,13 +228,16 @@ def test_no_new_unrouted_caller_appears():
         "src/kai/backend/orchestrator.py",
         # `if interface is None:` - the same, for the nightly pass.
         "src/kai/backend/nightly.py",
+        # Explicit Deep Think route has its own bounded remote-or-Venus model
+        # choice; it does not use the ordinary chat router.
+        "src/kai/backend/routes/deep_think.py",
     }
     offenders = set()
     for path in sorted((REPO / "src/kai").rglob("*.py")):
         posix = path.relative_to(REPO).as_posix()
         if posix in allowed or posix.startswith("src/kai/brain/"):
             continue
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)

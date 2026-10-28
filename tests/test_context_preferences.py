@@ -60,8 +60,8 @@ def test_it_is_stated_as_a_rule_not_as_a_recollection(crowded: Memory) -> None:
     block, _, _ = ContextBuilder(memory=crowded).recall("anything")
 
     assert block is not None
-    assert "How this user wants you to behave" in block
-    assert "apply to every reply" in block
+    assert "How this user explicitly wants answers shaped" in block
+    assert "Apply these when relevant" in block
 
 
 def test_it_is_not_said_twice(crowded: Memory) -> None:
@@ -89,7 +89,7 @@ def test_preferences_are_bounded(crowded: Memory) -> None:
     # Only the preference block. Blocks are joined with a blank line, so
     # counting every "- " line after the header sweeps in the memories that
     # follow - which is what this test did first, and it reported 9.
-    _, _, rest = block.partition("How this user wants you to behave")
+    _, _, rest = block.partition("How this user explicitly wants answers shaped")
     listed = [
         line for line in rest.split("\n\n")[0].splitlines() if line.startswith("- ")
     ]
@@ -116,6 +116,6 @@ def test_no_preferences_means_no_block(crowded: Memory) -> None:
         plain.store("The gaming PC has an RX 9070 XT.", kind=Kind.FACT)
         block, _, _ = ContextBuilder(memory=plain).recall("gaming pc")
         assert block is not None
-        assert "How this user wants you to behave" not in block
+        assert "How this user explicitly wants answers shaped" not in block
     finally:
         plain.close()

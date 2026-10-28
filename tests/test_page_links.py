@@ -34,7 +34,7 @@ def client(config, adapter, memory, personality, planner, diary, tmp_path):
 
 def test_talk_to_kai_on_the_console_goes_home(client) -> None:
     page = client.get("/console").text
-    assert '<a href="/">Talk to Kai</a>' in page
+    assert '<a href="/">Return to Kai</a>' in page
     assert 'href="/chat"' not in page
 
 
