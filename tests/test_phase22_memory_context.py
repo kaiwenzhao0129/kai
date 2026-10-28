@@ -44,10 +44,26 @@ def test_greeting_and_unrelated_question_do_not_expose_saved_context(client, mem
                  kind=Kind.PREFERENCE, source="user")
     memory.store("The user's camera is beside the monitor.",
                  kind=Kind.FACT, source="user")
-    for prompt in ("hi", "Hello, Kai!", "What is two plus two?"):
+    for prompt in (
+        "hi", "Hello, Kai!", "Hi Kai, how are you?", "Hey, what's up?",
+        "Good afternoon, Kai.", "How's your day?", "What is two plus two?",
+    ):
         response = client.post("/chat", json={"prompt": prompt}).json()
         assert response["memory_context"] == []
         assert response["recalled"] == 0
+    stream = _events(client.post("/chat/stream", json={
+        "prompt": "Hi Kai, how are you?"
+    }).text)
+    assert stream[-1][0] == "done"
+    assert stream[-1][1]["memory_context"] == []
+
+
+def test_greeting_with_a_real_topic_still_recalls_it(client, memory):
+    relevant = memory.store("The user's camera is beside the monitor.",
+                            kind=Kind.FACT, source="user")
+    for prompt in ("Hi Kai, where is my camera?", "Hello, let's discuss the camera"):
+        response = client.post("/chat", json={"prompt": prompt}).json()
+        assert [item["id"] for item in response["memory_context"]] == [relevant.id]
 
 
 def test_relevant_memory_is_still_available_after_unrelated_turn(client, memory):

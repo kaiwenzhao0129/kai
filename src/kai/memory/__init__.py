@@ -45,6 +45,7 @@ __all__ = [
     "Distiller",
     "Embedder",
     "EVIDENCE_TO_PROMOTE",
+    "is_small_talk",
     "NAME",
     "SPEC",
 ]
@@ -53,6 +54,37 @@ NAME = "memory"
 SPEC = "specs/05-memory.md"
 
 log = get_logger(__name__)
+
+
+def is_small_talk(prompt: str) -> bool:
+    """A greeting has no topic for saved-memory or vector search.
+
+    Keep this deliberately narrow: a greeting followed by a real question
+    (including a request to resume) must still reach topical recall.
+    """
+    words = re.findall(r"[a-z0-9]+", prompt.lower())
+    if not words:
+        return False
+    greeted = False
+    if words[0] in {"hi", "hello", "hey", "hiya", "yo"}:
+        words = words[1:]
+        greeted = True
+    elif len(words) >= 2 and words[0] == "good" and words[1] in {
+        "morning", "afternoon", "evening", "night",
+    }:
+        words = words[2:]
+        greeted = True
+    while words and words[0] in {"kai", "there"}:
+        words = words[1:]
+    if words and words[-1] == "kai":
+        words = words[:-1]
+    remainder = " ".join(words)
+    pleasantries = {
+        "how are you", "how are you doing", "how are you today",
+        "how s it going", "how is it going", "what s up", "what is up",
+        "how s your day", "how is your day", "hope you are well",
+    }
+    return (greeted and not remainder) or remainder in pleasantries
 
 Summariser = Callable[[str], str]
 """Turns conversation text into a summary. Supplied by the caller - the backend
@@ -1097,7 +1129,7 @@ class Memory:
         Importance alone is not evidence of relevance. With no embedder this
         degrades to keyword search.
         """
-        if not prompt.strip():
+        if not prompt.strip() or is_small_talk(prompt):
             return []
         return (
             self._fused(prompt, limit, scope)

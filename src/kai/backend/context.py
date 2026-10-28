@@ -36,7 +36,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kai.logging import get_logger
-from kai.memory import Kind, Record, Scope
+from kai.memory import Kind, Record, Scope, is_small_talk
 
 log = get_logger(__name__)
 
@@ -501,10 +501,7 @@ class ContextBuilder:
         if self._memory is not None:
             # A greeting has no topic to match. In particular, it must not
             # cause vector search to surface a weakly similar personal detail.
-            greeting = prompt.strip().lower().rstrip("!?. ,") in {
-                "hi", "hello", "hey", "hiya", "good morning", "good evening",
-                "hi kai", "hello kai", "hey kai",
-            }
+            greeting = is_small_talk(prompt)
             # Only explicit response-style preferences can apply across
             # unrelated substantive questions; topical preferences are recalled
             # by the same relevance search as facts.

@@ -34,6 +34,7 @@ export function createPresets({ api, outfits, fetchImpl = (...a) => fetch(...a) 
   let all = {};
   let lastSet = null;
   let applying = false;
+  let pendingApply = null;
   let status = null;
 
   // -- the built-in fields ------------------------------------------------------
@@ -107,10 +108,17 @@ export function createPresets({ api, outfits, fetchImpl = (...a) => fetch(...a) 
     return preset;
   }
 
-  async function apply(preset) {
+  async function apply(preset, setId = outfits.setId) {
+    if (applying) {
+      pendingApply = { preset, setId };
+      return;
+    }
     applying = true;
     try {
       for (const [name, f] of FIELDS) {
+        // A texture or accessory load can finish after another set was chosen.
+        // Do not apply the remaining pieces of the old look to the new set.
+        if (outfits.setId !== setId) break;
         if (!(name in preset)) continue;
         try {
           await f.apply(preset[name]);
@@ -120,6 +128,11 @@ export function createPresets({ api, outfits, fetchImpl = (...a) => fetch(...a) 
       }
     } finally {
       applying = false;
+      const pending = pendingApply;
+      pendingApply = null;
+      if (pending && outfits.setId === pending.setId) {
+        await apply(pending.preset, pending.setId);
+      }
     }
   }
 
@@ -153,7 +166,7 @@ export function createPresets({ api, outfits, fetchImpl = (...a) => fetch(...a) 
     if (id === lastSet) return;
     lastSet = id;
     renderStatus();
-    if (!applying && all[id]) apply(all[id]);
+    if (all[id]) apply(all[id], id);
   });
 
   function renderStatus() {
