@@ -21,6 +21,8 @@ def test_chat_controls_explain_availability_and_offer_history() -> None:
 
 
 def test_empty_saved_context_has_no_chat_cue() -> None:
+    assert "Saved context supplied (${records.length})" in _JS
+    assert "They may not have influenced her answer." in _JS
     node = shutil.which("node")
     if not node:
         pytest.skip("Node unavailable")
@@ -236,3 +238,53 @@ const fs = require('node:fs');
     assert result.returncode == 0, result.stderr
     avatar = (root / "src/kai/backend/avatar/kai-avatar.js").read_text(encoding="utf-8")
     assert "await rememberOutfit(avatar.outfits" in avatar
+
+
+def test_uniform_look_restores_after_switch_during_accessory_load() -> None:
+    """A pending saved look cannot suppress the next set's restoration."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    module = (Path(__file__).resolve().parents[1] /
+              "src/kai/backend/avatar/wardrobe/presets.js")
+    script = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+(async () => {
+  const source = fs.readFileSync(process.argv[1]);
+  const {createPresets} = await import('data:text/javascript;base64,' +
+    source.toString('base64'));
+  const outfits = new EventTarget();
+  Object.assign(outfits, {setId:'uniform', variantId:null, partOn:{},
+    sets:{uniform:{parts:{}}, other:{parts:{}}},
+    extras:{pendant:{}}, getState:() => ({extras:{}})});
+  let finishAccessory;
+  const accessory = new Promise(resolve => { finishAccessory = resolve; });
+  outfits.wearExtra = () => accessory;
+  const state = {ribbon:false};
+  const api = {listExtras:() => [{id:'ribbon',on:state.ribbon}],
+    toggleLayer(id,on) {state[id]=on;}};
+  const saved = {uniform:{body:{ribbon:false}},
+    other:{body:{ribbon:true},accessories:{pendant:'gold'}}};
+  const presets = createPresets({api,outfits,
+    fetchImpl:async () => ({ok:true,json:async () => saved})});
+  await presets.ready;
+  const change = id => {
+    outfits.setId = id;
+    const event = new Event('setchange');
+    event.detail = {setId:id};
+    outfits.dispatchEvent(event);
+  };
+  change('other');
+  assert.equal(state.ribbon,true);
+  change('uniform');
+  finishAccessory();
+  await new Promise(resolve => setTimeout(resolve,0));
+  assert.equal(state.ribbon,false);
+  assert.deepEqual(saved.uniform, {body:{ribbon:false}});
+})().catch(e => {console.error(e);process.exit(1)});
+"""
+    result = subprocess.run(
+        [node, "-e", script, str(module)], capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr

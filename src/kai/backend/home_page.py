@@ -2157,8 +2157,12 @@ function showMemoryContext(answer, records) {
   const details = document.createElement("details");
   details.className = "memory-context";
   const summary = document.createElement("summary");
-  summary.textContent = `Saved context available (${records.length})`;
+  summary.textContent = `Saved context supplied (${records.length})`;
   details.appendChild(summary);
+  const explanation = document.createElement("p");
+  explanation.textContent = "Kai received these saved items for this reply. " +
+    "They may not have influenced her answer.";
+  details.appendChild(explanation);
   const list = document.createElement("ul");
   for (const record of records) {
     const item = document.createElement("li");

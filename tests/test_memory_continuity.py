@@ -154,6 +154,18 @@ def test_a_new_conversation_knows_what_the_last_one_was_about(memory) -> None:
     assert degraded == ()
 
 
+def test_greeting_with_explicit_resume_keeps_recent_summary(memory) -> None:
+    earlier = talk(memory, "plan the move", "sure")
+    summarise(memory, earlier, "Planned the house move: boxes Friday.")
+    current = talk(memory, "hello")
+    block, _, _ = ContextBuilder(memory=memory).recall(
+        "Hi Kai, where did we leave off?", conversation_id=current
+    )
+    assert block is not None
+    assert RECENT_PREAMBLE in block
+    assert "boxes Friday" in block
+
+
 def test_unrelated_question_does_not_import_recent_personal_summary(memory) -> None:
     earlier = talk(memory, "plan the move", "sure")
     summarise(memory, earlier, "Private plan to move house next month.")

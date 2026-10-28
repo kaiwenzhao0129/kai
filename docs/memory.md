@@ -11,9 +11,10 @@ separate block and are identified in the optional client cue. Inferred items
 are explicitly tentative; a generated summary is a paraphrase rather than a
 quotation. No new memory store or background process was added.
 
-The live chat reply can expand **Saved context available** to see which retained
-records were supplied to that turn. This is evidence of available context, not
-proof that the model relied on each item. No internal prompt is shown. The
+The live chat reply can expand **Saved context supplied** to see which retained
+records were supplied to that turn. The model may not have used every item.
+Greetings and small talk do not request saved records, even when a semantic
+search would find weakly similar items. No internal prompt is shown. The
 answering route is separate from the browser's device label.
 
 In **Settings → Room → Review saved memories**, the owner can inspect source
