@@ -391,10 +391,6 @@ footer { border-top:1px solid var(--kai-border); padding-top:1rem; }
 # put a header on a form post. Everything else works with scripting off.
 SCRIPT = """
 const KEY = 'kai-token';
-const refreshStatus = document.getElementById('refresh-status');
-if (refreshStatus) {
-  refreshStatus.addEventListener('click', () => window.location.reload());
-}
 function token() {
   let t = sessionStorage.getItem(KEY);
   if (!t) {
@@ -1236,8 +1232,8 @@ def render(
         f'<span class="summary {tone}" role="status">{escape(headline)}</span>'
         '<div class="mast-shortcuts" role="group" aria-label="System status actions">'
         '<a class="mast-button primary" href="/">Return to Kai</a>'
-        '<button class="mast-button" id="refresh-status" type="button" '
-        'aria-label="Refresh system status">Refresh</button></div>'
+        '<a class="mast-button" id="refresh-status" href="/console" '
+        'aria-label="Refresh system status">Refresh</a></div>'
         f'<a class="decision-count" href="#approvals">{len(awaiting)} '
         f"{'decision' if len(awaiting) == 1 else 'decisions'} "
         "waiting →</a></div></header>"

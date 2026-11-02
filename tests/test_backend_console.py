@@ -93,8 +93,8 @@ def test_system_status_has_touch_friendly_return_and_refresh_actions(console):
 
     assert 'role="group" aria-label="System status actions"' in page
     assert '<a class="mast-button primary" href="/">Return to Kai</a>' in page
-    assert '<button class="mast-button" id="refresh-status" type="button"' in page
-    assert 'aria-label="Refresh system status">Refresh</button>' in page
+    assert '<a class="mast-button" id="refresh-status" href="/console"' in page
+    assert 'aria-label="Refresh system status">Refresh</a>' in page
     assert ".mast-shortcuts .mast-button" in page
     assert "min-height:48px" in page
 
@@ -275,7 +275,9 @@ def test_the_page_says_when_it_was_true(console):
         page = client.get("/console").text
 
     assert "as of " in page
-    assert 'id="refresh-status"' in page, "no way to refresh a page that never changes"
+    assert 'id="refresh-status" href="/console"' in page, (
+        "no way to refresh a page that never changes"
+    )
 
 
 # -- how long you have to answer ---------------------------------------------
