@@ -120,7 +120,7 @@ class Orchestrator:
         trace_id = trace.new_id("run")
         with trace.scope(trace_id):
             plan = self._planner.draft(goal, self._draft)
-            log.info("run planning %r into %d steps", goal, len(plan.steps))
+            log.info("run planning %d steps", len(plan.steps))
             return self._runs.start(goal, plan.id, trace=trace_id)
 
     def _draft(self, goal: str) -> str:

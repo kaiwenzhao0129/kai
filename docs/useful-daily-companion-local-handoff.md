@@ -53,6 +53,14 @@ Synthetic speech and tool-selection tests assert that the raw text is absent
 while the normal operations still complete. Other application diagnostics may
 still need a privacy review before claiming that all logs are content-free.
 
+A fourth pass removes direct query, plan goal, task name/result, approval
+summary, and stream/error detail text from common application logs. The user
+still receives the relevant result or error through the existing response;
+only diagnostic logging changed. Synthetic regression tests cover conversation
+search, task execution, and the confirmation boundary. Exception messages in
+other components still warrant a broader privacy audit, so this is not a claim
+that every possible traceback is free of user text.
+
 ## Validation and remaining work
 
 - `pytest tests/test_memory_pause_ui.py tests/test_phase22_memory_ui.py
@@ -72,9 +80,16 @@ still need a privacy review before claiming that all logs are content-free.
   reports three pre-existing diagnostics in `speech/voice.py` (import order,
   line length, and SIM105), which the separate CI hygiene PR addresses.
 - PR #232 isolates repository-wide lint and type cleanup. Its local Ruff,
-  format, and mypy checks passed; GitHub lint is green, while its full test
-  jobs remain pending. PR #231 is still unmerged and its lint check remains red
-  against the old base. No deployment or physical acceptance occurred.
+  format, mypy, and all four GitHub CI jobs passed; it was merged as `e3926e0`.
+  PR #231 remains under its updated full CI gate. No deployment or physical
+  acceptance of this learning increment occurred.
+- Privacy log follow-up: `pytest tests/test_tools_conversations.py
+  tests/test_tasks.py tests/test_tools.py tests/test_orchestrator.py
+  tests/test_backend_tools.py -q -k 'not test_symlink_escape_is_refused'`:
+  **137 passed, 1 deselected**, one existing Starlette/httpx warning. The
+  deselected symlink test requires a privilege unavailable on this Windows
+  machine; Linux CI retains it. Full Ruff, format (442 files), mypy (176 source
+  files), and `git diff --check` passed on the updated branch.
 - Browser confirmation rendering was updated in the existing Playwright test,
   but that test skipped locally. Verify it in a PC browser before release.
 - Natural conversational confirmation prompts, interest/routine extraction,

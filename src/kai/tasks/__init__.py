@@ -285,13 +285,13 @@ class Tasks:
             retry=retry or Retry(),
             next_due=scheduling.first_due(schedule),
         )
-        log.info("task %r created: %s", name, schedule.describe())
+        log.info("task #%s created", task_id)
         return self.get(task_id)
 
     def set_state(self, task_id: int, state: TaskState) -> Task:
         task = self.get(task_id)
         self._store.set_state(task.id, state)
-        log.info("task %r is now %s", task.name, state.value)
+        log.info("task #%s is now %s", task.id, state.value)
         return self.get(task.id)
 
     def enable(self, task_id: int) -> Task:
@@ -309,7 +309,7 @@ class Tasks:
 
     def delete(self, task_id: int) -> bool:
         task = self.get(task_id)
-        log.info("task %r deleted", task.name)
+        log.info("task #%s deleted", task.id)
         return self._store.delete(task.id)
 
     # -- advancing --------------------------------------------------------

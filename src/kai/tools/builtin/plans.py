@@ -90,7 +90,7 @@ class ProposePlan:
 
         plan = self._planner.draft(goal, self._drafter, current_conversation.get())
         steps = [step.description for step in plan.steps]
-        log.info("proposed plan #%s for %r in %d steps", plan.id, goal, len(steps))
+        log.info("proposed plan #%s in %d steps", plan.id, len(steps))
 
         numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, start=1))
         return Result(

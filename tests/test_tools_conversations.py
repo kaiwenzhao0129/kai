@@ -11,6 +11,8 @@ the current conversation excluded, and everything bounded.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from kai.backend.interface import current_conversation
@@ -181,6 +183,13 @@ def test_a_query_searches_what_was_said(peopled: Memory) -> None:
     assert result.data["count"] == 1
     assert "my sister is called Sam" in result.output
     assert result.data["ids"]
+
+
+def test_conversation_search_logs_count_without_query(peopled: Memory, caplog) -> None:
+    with caplog.at_level(logging.INFO):
+        result = RecallConversations(peopled).run({"query": "sister"})
+    assert result.data["count"] == 1
+    assert "sister" not in caplog.text
 
 
 def test_a_search_returns_lines_not_transcripts(peopled: Memory) -> None:
