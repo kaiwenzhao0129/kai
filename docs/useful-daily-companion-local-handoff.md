@@ -2,15 +2,36 @@
 
 ## Release state
 
-PR #231 (`a653d20`) adds the touch-sized System Status actions. Its two-file
-diff passed `tests/test_backend_console.py` locally (18 passed). GitHub CI lint
-is failing on repository-wide baseline issues: the PR head and its base each
-have 223 Ruff diagnostics, 56 files that the current Ruff would reformat, and
-six local mypy errors. The other PR jobs were still running at the last check.
-The release gate is **not green**, so no merge or deployment was attempted.
-Venus was checked read-only: runtime `1636325`, `/dev/sdc` mounted at `/srv/ai`,
-user-scoped backend and kiosk active, and `/health` HTTP 200. `/console` requires
-authentication. The PR actions have **not** been verified live.
+PR #232 repaired the repository lint/type baseline without disabling checks
+and merged as `e3926e0`. PR #231 then passed all four GitHub CI jobs and merged
+as `df4e70d`. Its final live change gives System Status touch-sized **Return
+to Kai** and **Refresh** links, including a refresh that works without JS.
+Venus deployed `df4e70d` through the documented `~/kai/deploy.sh` on November
+2. Its full host gate reported **2344 passed, 43 skipped, 1 Starlette warning**
+in 43:06, then restarted the backend and warmed chat and voice. Post-deploy,
+the runtime checkout was clean at `df4e70d`, the backend and kiosk were active,
+and `/srv/ai` remained mounted from `/dev/sdc`. In the signed-in PC browser,
+both Status links rendered and worked; Refresh returned to `/console`, and
+Return to Kai opened `/`. This is PC web verification, not physical touchscreen
+acceptance.
+
+The backup taken before deploy was
+`/srv/ai/backups/kai-data-20261102-125340.tar.gz` (SHA-256
+`0a567182b4609eb8daaec46558df2c96e62d23f3b19c3def206a4f7cda0c1cba`).
+It was restored to an isolated temporary directory, and SQLite integrity was
+`ok` for all four archived databases. The restricted runtime configuration
+backup was `/srv/ai/backups/kai-runtime-config-20261102-205405.tar.gz` (SHA-256
+`735a50700b8111fefcd42a4bf2435fcac972fd49450f301350b5e974a9981354`).
+Rollback is to revert the merged commits through a reviewed PR and rerun the
+documented deploy script; the archives are available if data or config recovery
+is needed. No schema change was deployed in this release.
+
+Live `/health` was HTTP 200 with one skipped and zero failing checks. The
+signed-in Status page identified the skipped `language-holds` check: no
+language-tagged exchange in the last 24 hours. It correctly displays **Checks
+incomplete**, not healthy. Its `node-present` evidence says Venus serves chat,
+while the Gaming PC lists no runnable completion model. This is an observation
+at the recorded check time, not a claim that the Gaming PC generated a turn.
 
 The existing dirty `kai-consumer-release` checkout and its untracked motion,
 room, and status work remain untouched. This increment is isolated on
@@ -79,10 +100,9 @@ that every possible traceback is free of user text.
   existing Starlette/httpx warning. `git diff --check` passed. Targeted Ruff
   reports three pre-existing diagnostics in `speech/voice.py` (import order,
   line length, and SIM105), which the separate CI hygiene PR addresses.
-- PR #232 isolates repository-wide lint and type cleanup. Its local Ruff,
-  format, mypy, and all four GitHub CI jobs passed; it was merged as `e3926e0`.
-  PR #231 remains under its updated full CI gate. No deployment or physical
-  acceptance of this learning increment occurred.
+- PR #232 and PR #231 are merged and the Status actions are deployed as
+  `df4e70d`. The learning/privacy increment in draft PR #233 remains local to
+  its branch, unmerged and undeployed; physical acceptance has not occurred.
 - Privacy log follow-up: `pytest tests/test_tools_conversations.py
   tests/test_tasks.py tests/test_tools.py tests/test_orchestrator.py
   tests/test_backend_tools.py -q -k 'not test_symlink_escape_is_refused'`:
@@ -107,13 +127,9 @@ no motion constants or clip assets were changed on that evidence.
 
 ## Next acceptance sequence
 
-1. Repair the repository lint/type gate in a reviewed, separate increment,
-   finish PR #231 CI, verify a fresh `/srv/ai` backup and rollback, then deploy
-   through `~/kai/deploy.sh`. Confirm Return to Kai and Refresh on the signed-in
-   PC web Status page.
-2. Review this memory increment in a PC browser with disposable inferred data:
+1. Review draft PR #233 in a PC browser with disposable inferred data:
    pause and refresh; confirm an inferred record; correct/forget it; verify the
    authorization boundary and later answers. Do not use a real personal record.
-3. Only after PC acceptance, reload the signed-in Venus kiosk and inspect two
+2. Only after PC acceptance, reload the signed-in Venus kiosk and inspect two
    full idle loops, walk/sit/stand, gesture and cup interruption, rest/quiet and
    reduced motion, framing, foot contact, and frame time on its display.
