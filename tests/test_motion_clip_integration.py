@@ -15,7 +15,9 @@ SOURCE = Path(r"C:\Users\kaiwe\Downloads\Kai Motion Clips 2026-10-29")
 
 
 def test_selected_clip_manifest_and_external_assets():
-    manifest = json.loads((ROOT / "tools/motion-clips/manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(
+        (ROOT / "tools/motion-clips/manifest.json").read_text(encoding="utf-8")
+    )
     assert set(manifest["clips"]) == {"idle", "walk", "sit"}
     assert manifest["source"] == "Adobe Mixamo"
     assert manifest["license_url"].startswith("https://helpx.adobe.com/")
@@ -42,7 +44,8 @@ for(const name of ['../walk.fbx','sub/walk.fbx','walk.txt','..walk.fbx',''])
   assert(!validClipFile(name),`rejected ${name}`);
 const blend=createClipMotion();
 let frame=blend.update(.1,{available:[]});
-assert.deepEqual(frame.weights,{idle:0,walk:0,sit:0},'missing files use procedural base');
+assert.deepEqual(frame.weights,{idle:0,walk:0,sit:0},
+  'missing files use procedural base');
 frame=blend.update(.1,{available:['idle','walk','sit']});
 assert(frame.weights.idle>0 && frame.weights.idle<.7,'idle eases in');
 assert(frame.armWeights.idle>0 && frame.armWeights.idle<frame.weights.idle,
@@ -70,6 +73,11 @@ assert.deepEqual(frame.armWeights,{idle:0,sit:0},'reduced motion stops arm clips
 blend.reset();
 assert.deepEqual(blend.update(0,{available:[]}).times,{idle:0,walk:0,sit:0});
 """
-    result = subprocess.run(["node", "--input-type=module", "-e", script],
-                            cwd=ROOT, text=True, capture_output=True, check=False)
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
     assert result.returncode == 0, result.stderr

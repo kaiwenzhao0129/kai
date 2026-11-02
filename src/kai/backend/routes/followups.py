@@ -27,7 +27,9 @@ class SettingsRequest(BaseModel):
     quiet_start: str = "22:00"
     quiet_end: str = "08:00"
     min_hours: float = Field(default=12, ge=0, le=168)
-    activity: Literal["available", "gaming", "editing", "studying", "call"] = "available"
+    activity: Literal["available", "gaming", "editing", "studying", "call"] = (
+        "available"
+    )
     initiative: Literal["quiet", "visual", "spoken"] = "visual"
 
 
@@ -45,9 +47,11 @@ def _get(tasks: TasksDep, followup_id: int) -> dict:
 
 def _suppress_forgotten(tasks: TasksDep, memory: MemoryDep) -> None:
     for row in tasks.followups():
-        if (row["source"].startswith("conversation:")
-                and row["state"] in ("scheduled", "ready", "offered")
-                and memory.source_forgotten(row["source"])):
+        if (
+            row["source"].startswith("conversation:")
+            and row["state"] in ("scheduled", "ready", "offered")
+            and memory.source_forgotten(row["source"])
+        ):
             tasks.transition_followup(row["id"], row["state"], "disabled")
 
 
@@ -95,17 +99,25 @@ def create(request: FollowupRequest, tasks: TasksDep, memory: MemoryDep) -> dict
         source = f"conversation:{request.conversation_id}"
         if memory.source_forgotten(source):
             raise HTTPException(409, "this conversation was forgotten")
-    return tasks.create_followup(request.topic, request.reason,
-                                 request.opener, request.due_at, source=source)
+    return tasks.create_followup(
+        request.topic, request.reason, request.opener, request.due_at, source=source
+    )
 
 
 @router.post("/claim")
-def claim(tasks: TasksDep, memory: MemoryDep, device: DeviceDep,
-          camera_monitor: CameraMonitorDep) -> dict | None:
+def claim(
+    tasks: TasksDep,
+    memory: MemoryDep,
+    device: DeviceDep,
+    camera_monitor: CameraMonitorDep,
+) -> dict | None:
     _suppress_forgotten(tasks, memory)
     settings = tasks.followup_settings()
-    if (not settings["enabled"] or settings["activity"] != "available"
-            or settings.get("initiative") == "quiet"):
+    if (
+        not settings["enabled"]
+        or settings["activity"] != "available"
+        or settings.get("initiative") == "quiet"
+    ):
         return None
     now = datetime.now(UTC)
     # The scheduler normally marks this ready. Catch up after a process restart
@@ -113,32 +125,46 @@ def claim(tasks: TasksDep, memory: MemoryDep, device: DeviceDep,
     for row in tasks.followups():
         if row["state"] == "scheduled" and datetime.fromisoformat(row["due_at"]) <= now:
             tasks.ready_followup(row["id"])
-    return tasks.claim_followup(now=now, last_activity=memory.last_activity(),
-                                device_activity=_activity(device, camera_monitor))
+    return tasks.claim_followup(
+        now=now,
+        last_activity=memory.last_activity(),
+        device_activity=_activity(device, camera_monitor),
+    )
 
 
 @router.get("/current")
-def current(tasks: TasksDep, memory: MemoryDep, device: DeviceDep,
-            camera_monitor: CameraMonitorDep) -> dict | None:
+def current(
+    tasks: TasksDep,
+    memory: MemoryDep,
+    device: DeviceDep,
+    camera_monitor: CameraMonitorDep,
+) -> dict | None:
     _suppress_forgotten(tasks, memory)
     row = tasks.current_followup()
     if row is None:
         return None
     settings = tasks.followup_settings()
-    if (not settings["enabled"] or settings["activity"] != "available"
-            or settings.get("initiative") == "quiet"):
+    if (
+        not settings["enabled"]
+        or settings["activity"] != "available"
+        or settings.get("initiative") == "quiet"
+    ):
         return None
-    if not followup_eligible(tasks.followup_settings(), now=datetime.now(UTC),
-                             last_activity=memory.last_activity(),
-                             device_activity=_activity(device, camera_monitor),
-                             last_offer=None):
+    if not followup_eligible(
+        tasks.followup_settings(),
+        now=datetime.now(UTC),
+        last_activity=memory.last_activity(),
+        device_activity=_activity(device, camera_monitor),
+        last_offer=None,
+    ):
         return None
     return row
 
 
 @router.post("/{followup_id}/choice")
-def choose(followup_id: int, request: ChoiceRequest, tasks: TasksDep,
-           memory: MemoryDep) -> dict:
+def choose(
+    followup_id: int, request: ChoiceRequest, tasks: TasksDep, memory: MemoryDep
+) -> dict:
     row = _get(tasks, followup_id)
     if request.choice in ("talk", "together"):
         if row["state"] == "accepted":
@@ -148,9 +174,13 @@ def choose(followup_id: int, request: ChoiceRequest, tasks: TasksDep,
         try:
             conversation = memory.start_conversation(f"Follow-up: {row['topic']}")
             memory.add_turn(conversation.id, "assistant", row["opener"])
-            tasks.transition_followup(followup_id, "accepting", "accepted",
-                                      conversation_id=conversation.id,
-                                      accepted_choice=request.choice)
+            tasks.transition_followup(
+                followup_id,
+                "accepting",
+                "accepted",
+                conversation_id=conversation.id,
+                accepted_choice=request.choice,
+            )
         except Exception:
             tasks.transition_followup(followup_id, "accepting", "offered")
             raise
@@ -163,8 +193,7 @@ def choose(followup_id: int, request: ChoiceRequest, tasks: TasksDep,
     if request.choice == "snooze" and until is None:
         until = datetime.now(UTC) + timedelta(hours=1)
     try:
-        return tasks.choose_followup(followup_id, request.choice,
-                                     snooze_until=until)
+        return tasks.choose_followup(followup_id, request.choice, snooze_until=until)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

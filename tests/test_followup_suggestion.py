@@ -19,9 +19,7 @@ def test_conversation_suggestion_needs_explicit_tomorrow_request():
         "const assert=require('node:assert/strict');\n"
         "let suggestion=null; const renderSuggestion=()=>{};\n"
         "const document={getElementById:()=>({textContent:''})};\n"
-        "function suggestFromConversation(text, sourceId) {"
-        + function
-        + "\n}\n"
+        "function suggestFromConversation(text, sourceId) {" + function + "\n}\n"
         "suggestFromConversation('I worry about the camera',12);"
         "assert.equal(suggestion,null);\n"
         "suggestFromConversation('We should revisit the camera tomorrow.',null);"

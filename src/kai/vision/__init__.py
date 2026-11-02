@@ -37,12 +37,12 @@ Specification: `specs/08-vision.md`
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
-import threading
 
 from kai.errors import VisionError, VisionUnsupportedError
 from kai.logging import get_logger
@@ -205,7 +205,9 @@ class Vision:
 
         elapsed = (time.monotonic() - started) * 1000
         queue_latency = getattr(self._describe, "last_queue_latency_ms", None)
-        duration = max(0.0, elapsed - queue_latency) if queue_latency is not None else elapsed
+        duration = (
+            max(0.0, elapsed - queue_latency) if queue_latency is not None else elapsed
+        )
         cleaned = (text or "").strip()
         if not cleaned:
             raise VisionError("the vision model returned nothing")
@@ -249,11 +251,13 @@ class Vision:
             return output
         submit = getattr(self._describe, "submit", None)
         if not callable(submit):
+
             def run() -> None:
                 try:
                     output.set_result(self.describe(image, detail, prompt))
                 except Exception as exc:
                     output.set_exception(exc)
+
             threading.Thread(target=run, name="kai-vision-submit", daemon=True).start()
             return output
 
@@ -283,7 +287,9 @@ class Vision:
                 output.set_exception(exc)
 
         queued.add_done_callback(complete)
-        output.add_done_callback(lambda done: queued.cancel() if done.cancelled() else None)
+        output.add_done_callback(
+            lambda done: queued.cancel() if done.cancelled() else None
+        )
         return output
 
     def look(

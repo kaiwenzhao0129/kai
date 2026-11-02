@@ -59,7 +59,7 @@ def test_it_asks_for_no_token():
     assert PAGE.count('type="password"') == 1
     assert 'id="memory-token" type="password"' in PAGE
     assert PAGE.count("Authorization") == 1
-    assert 'return {Authorization: `Bearer ${token}`};' in PAGE
+    assert "return {Authorization: `Bearer ${token}`};" in PAGE
 
 
 def test_it_records_what_was_said():

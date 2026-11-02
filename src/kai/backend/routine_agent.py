@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from typing import Any
 from kai.logging import get_logger
 
 log = get_logger(__name__)
+
 
 class BriefingBus:
     """Fan out the latest routine-agent briefing to connected WebSocket clients."""
@@ -50,21 +52,21 @@ def _offer(queue: asyncio.Queue[dict[str, Any]], value: dict[str, Any]) -> None:
     try:
         queue.put_nowait(value)
     except asyncio.QueueFull:
-        try:
+        with contextlib.suppress(asyncio.QueueEmpty):
             queue.get_nowait()
-        except asyncio.QueueEmpty:
-            pass
-        try:
+        with contextlib.suppress(asyncio.QueueFull):
             queue.put_nowait(value)
-        except asyncio.QueueFull:
-            pass
 
 
 class DailyRoutineAgent:
     """Check the Venus/PC link daily and publish a compact status briefing."""
 
     def __init__(
-        self, fleet: Any, briefings: BriefingBus, *, interval_s: float = 86400.0,
+        self,
+        fleet: Any,
+        briefings: BriefingBus,
+        *,
+        interval_s: float = 86400.0,
         first_run_s: float = 60.0,
     ) -> None:
         self.fleet = fleet
@@ -110,13 +112,19 @@ class DailyRoutineAgent:
             mode = snapshot.get("link_mode", "offline")
             if not pc.get("online") or mode == "offline":
                 status = "offline"
-                line = "Gaming PC is offline; Venus is running without the remote vision link."
+                line = (
+                    "Gaming PC is offline; Venus is running without the "
+                    "remote vision link."
+                )
             elif mode == "direct_2_5gbe":
                 status = "direct"
                 line = "Venus to Gaming PC direct 2.5 GbE link is responding."
             elif mode == "tailscale":
                 status = "fallback"
-                line = "Gaming PC is reachable over Tailscale; direct 2.5 GbE is unavailable."
+                line = (
+                    "Gaming PC is reachable over Tailscale; direct 2.5 GbE "
+                    "is unavailable."
+                )
             else:
                 status = "reachable"
                 line = "Gaming PC is reachable; link mode could not be identified."

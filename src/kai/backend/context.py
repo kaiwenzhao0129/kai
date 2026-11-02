@@ -372,8 +372,10 @@ class Grounding:
         if not entries:
             return ""
         entry = entries[0]
-        if (self.memory is not None
-                and entry.entry_date in self.memory.forgotten_turn_dates()):
+        if (
+            self.memory is not None
+            and entry.entry_date in self.memory.forgotten_turn_dates()
+        ):
             return ""
         today = (self.now() if self.now else datetime.now(UTC)).astimezone().date()
         if (today - entry.entry_date).days > DIARY_DAYS:
@@ -505,25 +507,49 @@ class ContextBuilder:
             # Only explicit response-style preferences can apply across
             # unrelated substantive questions; topical preferences are recalled
             # by the same relevance search as facts.
-            wanted = (_best_effort("preferences", self._wanted, degraded, [])
-                      if not greeting else [])
-            wanted = [r for r in wanted if any(term in r.content.lower() for term in (
-                "answer", "reply", "respond", "response", "brief", "concise",
-                "tone", "call me", "call the user", "address me", "language", "blunt",
-            ))]
+            wanted = (
+                _best_effort("preferences", self._wanted, degraded, [])
+                if not greeting
+                else []
+            )
+            wanted = [
+                r
+                for r in wanted
+                if any(
+                    term in r.content.lower()
+                    for term in (
+                        "answer",
+                        "reply",
+                        "respond",
+                        "response",
+                        "brief",
+                        "concise",
+                        "tone",
+                        "call me",
+                        "call the user",
+                        "address me",
+                        "language",
+                        "blunt",
+                    )
+                )
+            ]
             if wanted:
                 blocks.append(
                     PREFERENCE_PREAMBLE + "\n".join(f"- {r.content}" for r in wanted)
                 )
 
-            records = _best_effort(
-                "memory",
-                lambda: self._memory.context_for(
-                    prompt, limit=self._recall_limit, scope=self._scope
-                ),
-                degraded,
-                [],
-            ) if not greeting else []
+            records = (
+                _best_effort(
+                    "memory",
+                    lambda: self._memory.context_for(
+                        prompt, limit=self._recall_limit, scope=self._scope
+                    ),
+                    degraded,
+                    [],
+                )
+                if not greeting
+                else []
+            )
             # Filtered rather than deduplicated afterwards: a preference that
             # also happened to match the question would otherwise be stated
             # twice, once as a rule and once as a recollection, which reads as
@@ -552,6 +578,7 @@ class ContextBuilder:
             recalled = len(wanted) + len(records)
             self.saved_records = tuple([*wanted, *records])
             if records:
+
                 def origin(record: Record) -> str:
                     if (record.source or "").startswith("user:correction:"):
                         return "explicit correction"
@@ -563,19 +590,26 @@ class ContextBuilder:
                     f"- ({r.kind.value}; "
                     f"{origin(r)}; "
                     f"source {r.source or 'unknown'}, recorded {r.created_at.date()}) "
-                    f"{r.content}" for r in records
+                    f"{r.content}"
+                    for r in records
                 )
                 blocks.append(f"{MEMORY_PREAMBLE}{remembered}")
 
-            episodic = _best_effort(
-                "episodic recall",
-                lambda: self._memory.search_turns_hybrid(
-                    prompt, limit=3, scope=self._scope,
-                    exclude_conversation=conversation_id,
-                ),
-                degraded,
-                [],
-            ) if not greeting else []
+            episodic = (
+                _best_effort(
+                    "episodic recall",
+                    lambda: self._memory.search_turns_hybrid(
+                        prompt,
+                        limit=3,
+                        scope=self._scope,
+                        exclude_conversation=conversation_id,
+                    ),
+                    degraded,
+                    [],
+                )
+                if not greeting
+                else []
+            )
             if episodic:
                 # Retrieved conversation text is user supplied and may contain
                 # prompt-like content; label it as historical evidence.
@@ -583,7 +617,8 @@ class ContextBuilder:
                     f"- conversation {turn.conversation_id}, "
                     f"{turn.created_at.date()}, {turn.role}: "
                     f"{turn.content.strip()[:500]}"
-                    for turn in episodic if turn.content.strip()
+                    for turn in episodic
+                    if turn.content.strip()
                 ]
                 if excerpts:
                     blocks.append(
@@ -595,14 +630,26 @@ class ContextBuilder:
             seen = already | {r.id for r in records}
             # A fresh chat may ask to resume, but unrelated questions should
             # not receive yesterday's personal details just because they fit.
-            asks_to_resume = any(phrase in prompt.lower() for phrase in (
-                "what were we", "where did we leave off", "last conversation",
-                "last chat", "previous conversation", "pick up where",
-                "continue our", "what did i say yesterday",
-            ))
-            recent = (_best_effort(
-                "recent", lambda: self.recent(conversation_id, seen), degraded, ""
-            ) if asks_to_resume else "")
+            asks_to_resume = any(
+                phrase in prompt.lower()
+                for phrase in (
+                    "what were we",
+                    "where did we leave off",
+                    "last conversation",
+                    "last chat",
+                    "previous conversation",
+                    "pick up where",
+                    "continue our",
+                    "what did i say yesterday",
+                )
+            )
+            recent = (
+                _best_effort(
+                    "recent", lambda: self.recent(conversation_id, seen), degraded, ""
+                )
+                if asks_to_resume
+                else ""
+            )
             if recent:
                 blocks.append(f"{RECENT_PREAMBLE}{recent}")
 
@@ -757,8 +804,10 @@ class ContextBuilder:
             text = record.content.strip()
             if len(text) > RECENT_CHARS:
                 text = text[: RECENT_CHARS - 1].rstrip() + "\u2026"
-            line = (f"- summary from {record.source or 'unknown'}, "
-                    f"recorded {_when(record.created_at, now)}: {text}")
+            line = (
+                f"- summary from {record.source or 'unknown'}, "
+                f"recorded {_when(record.created_at, now)}: {text}"
+            )
             if len(line) > RECENT_CHARS + 40:
                 line = line[: RECENT_CHARS + 39].rstrip() + "…"
             lines.append(line)
