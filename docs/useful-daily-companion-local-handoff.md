@@ -124,6 +124,13 @@ that every possible traceback is free of user text.
   were not exercised in that browser. Offline status appeared unavailable,
   rather than healthy. The avatar was visible beside the open settings panel
   at the browser's 1280×720 viewport; a still frame does not verify motion.
+- A second localhost fixture at `127.0.0.1:8892` served the same page with a
+  disposable, in-memory inferred record and a mock token-protected memory
+  endpoint. In the PC browser, Load showed the inferred record; **Yes,
+  remember this** changed its label to explicit; correction updated its text;
+  Forget removed it from the list; and closing Settings cleared the token
+  field. These were simulated browser/backend interactions with fictional
+  text. They do not prove cross-device persistence or live memory behavior.
 - Natural conversational confirmation prompts, interest/routine extraction,
   scheduling from confirmed interests, and motion tuning are still open. Avoid
   deriving personal facts or check-ins from unconfirmed records. Do not claim
