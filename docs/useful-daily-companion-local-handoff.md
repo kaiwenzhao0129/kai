@@ -40,6 +40,13 @@ Changed files: `src/kai/backend/home_page.py`,
 `tests/test_memory_pause_ui.py`, `tests/test_phase22_memory_ui.py`, and this
 handoff.
 
+A second local privacy increment removes saved text and query excerpts from
+the memory module's info/debug logs. Embed/distillation failures now log a
+class or generic reason instead of an exception that could echo private text.
+It changes only diagnostics, not memory contents, retrieval, or retention.
+The synthetic-record regression test asserts those strings are absent from
+captured logs.
+
 ## Validation and remaining work
 
 - `pytest tests/test_memory_pause_ui.py tests/test_phase22_memory_ui.py
@@ -51,6 +58,9 @@ handoff.
   warning. Node syntax for the home script, targeted Ruff for the changed test
   files, and `git diff --check` passed. Full Ruff and mypy still fail on the
   pre-existing repository baseline described above.
+- The added privacy log test passed with the other two pause tests (**3 passed**).
+  The memory module still has unrelated pre-existing Ruff line-length and
+  formatting failures; no linter rule was disabled.
 - Browser confirmation rendering was updated in the existing Playwright test,
   but that test skipped locally. Verify it in a PC browser before release.
 - Natural conversational confirmation prompts, interest/routine extraction,

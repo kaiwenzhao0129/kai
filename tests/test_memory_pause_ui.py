@@ -1,5 +1,6 @@
 """The browser pause control gates existing chat recall without changing memory."""
 
+import logging
 import shutil
 import subprocess
 
@@ -8,7 +9,8 @@ import pytest
 from kai.backend.home_page import _JS, PAGE
 from kai.backend.routes.chat import _assemble
 from kai.backend.schemas import ChatRequest
-from kai.memory import Kind
+from kai.memory import Kind, Memory
+from kai.memory.store import Store
 
 
 def test_pause_control_persists_and_is_sent_on_typed_and_voice_turns():
@@ -59,3 +61,21 @@ def test_paused_turn_keeps_chat_path_but_omits_saved_memory(memory):
     assert paused.recalled == 0
     assert not paused.memory_context
     assert "kayaking" not in (paused.context or "")
+
+
+def test_memory_logs_do_not_include_stored_text_or_recall_prompt(caplog):
+    memory = Memory(
+        Store(":memory:"),
+        embedder=lambda texts: [(1.0, 0.0) for _ in texts],
+        embed_model="test",
+    )
+    content = "The user enjoys synthetic obsidian gardening on weekends."
+    prompt = "Tell me about synthetic obsidian gardening."
+    with caplog.at_level(logging.DEBUG, logger="kai.memory"):
+        record = memory.store(content, inferred=True, source="conversation:1")
+        memory.store(content, inferred=True, source="conversation:2")
+        memory.confirm(record.id)
+        memory.context_for(prompt)
+    assert content not in caplog.text
+    assert prompt not in caplog.text
+    memory.close()

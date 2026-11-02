@@ -508,11 +508,10 @@ class Memory:
                 refreshed = self._store.get_memory(already.id)
                 assert refreshed is not None
                 log.info(
-                    "already remembered as #%s (%d source%s): %.60s",
+                    "already remembered as #%s (%d source%s)",
                     already.id,
                     seen,
                     "" if seen == 1 else "s",
-                    content,
                 )
                 return refreshed
 
@@ -532,7 +531,7 @@ class Memory:
         self._store.record_evidence(memory_id, source)
         record = self._store.get_memory(memory_id)
         assert record is not None  # just written
-        log.debug("stored %s #%s: %.60s", kind.value, memory_id, content)
+        log.debug("stored %s #%s", kind.value, memory_id)
         if vector is not None:
             self._store.set_vector(record.id, self._vector_space, vector)
         return record
@@ -600,7 +599,9 @@ class Memory:
         try:
             return [_normalise(vector) for vector in self._embedder(prompted)]
         except Exception as exc:
-            log.warning("could not embed %d text(s): %s", len(texts), exc)
+            log.warning(
+                "could not embed %d text(s): %s", len(texts), type(exc).__name__
+            )
             return None
 
     def _embed_record(self, record: Record) -> bool:
@@ -655,7 +656,9 @@ class Memory:
         embedded = 0
         for start in range(0, len(pending), batch):
             chunk = pending[start:start + batch]
-            vectors = self._vectors_for([turn.content for turn in chunk], task="document")
+            vectors = self._vectors_for(
+                [turn.content for turn in chunk], task="document"
+            )
             if vectors is None:
                 break
             for turn, vector in zip(chunk, vectors, strict=True):
@@ -676,14 +679,23 @@ class Memory:
         semantic: list[Turn] = []
         if query_vector:
             ranked = sorted(
-                ((score, turn_id) for turn_id, vector in self._store.turn_vectors(self._vector_space)
-                 if (score := _similarity(query_vector[0], vector)) >= MIN_SIMILARITY),
+                (
+                    (score, turn_id)
+                    for turn_id, vector in self._store.turn_vectors(self._vector_space)
+                    if (score := _similarity(query_vector[0], vector))
+                    >= MIN_SIMILARITY
+                ),
                 reverse=True,
             )[:limit * VECTOR_CANDIDATES]
             by_id = self._store.turns_by_ids([turn_id for _, turn_id in ranked])
-            semantic = [by_id[turn_id] for _, turn_id in ranked if turn_id in by_id
-                        and (scope is None or by_id[turn_id].persona_id in (None, scope.persona_id))
-                        and by_id[turn_id].conversation_id != exclude_conversation]
+            semantic = [
+                by_id[turn_id]
+                for _, turn_id in ranked
+                if turn_id in by_id
+                and (scope is None or by_id[turn_id].persona_id in
+                     (None, scope.persona_id))
+                and by_id[turn_id].conversation_id != exclude_conversation
+            ]
         ranks: dict[int, float] = {}
         turns: dict[int, Turn] = {}
         for results in (lexical, semantic):
@@ -758,9 +770,7 @@ class Memory:
             raise MemoryNotFoundError(f"no memory with id {memory_id}")
         record = self._store.get_memory(memory_id)
         assert record is not None
-        log.info(
-            "confirmed %s #%s: %.60s", record.kind.value, record.id, record.content
-        )
+        log.info("confirmed %s #%s", record.kind.value, record.id)
         return record
 
     def observed(self, *, kind: Kind | None = None, limit: int = 20) -> list[Record]:
@@ -908,7 +918,10 @@ class Memory:
 
     def current_active_conversation(self, day: str) -> Conversation | None:
         conversation_id = self._store.current_active_conversation(day)
-        return self._store.get_conversation(conversation_id) if conversation_id else None
+        return (
+            self._store.get_conversation(conversation_id)
+            if conversation_id else None
+        )
 
     def add_turn(
         self,
@@ -1101,8 +1114,8 @@ class Memory:
                         persona_id=persona if proposal["only_with"] else None,
                     )
                 )
-            except ValueError as exc:
-                log.info("dropped a proposed memory: %s", exc)
+            except ValueError:
+                log.info("dropped an invalid proposed memory")
         log.info(
             "kept %d memor%s of %d proposed from conversation %s",
             len(kept),
@@ -1167,8 +1180,7 @@ class Memory:
         ordered = sorted(scores, key=lambda memory_id: -scores[memory_id])[:limit]
         records = self._store.memories_by_ids(ordered)
         log.debug(
-            "recall for %.40s: %d keyword, %d semantic, %d fused",
-            prompt,
+            "recall: %d keyword, %d semantic, %d fused",
             len(lexical),
             len(semantic),
             len(ordered),
