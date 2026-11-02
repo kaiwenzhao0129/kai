@@ -1,0 +1,20 @@
+{
+  "source": "Adobe Mixamo",
+  "source_url": "https://www.mixamo.com/",
+  "license_url": "https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html",
+  "download_note": "FBX Binary, Without Skin, 30 fps; walk exported In Place. Owner-provided SOURCE-NOTES.txt is in the same Downloads folder.",
+  "clips": {
+    "idle": {
+      "file": "01_Breathing_Idle.fbx",
+      "sha256": "4952B4DE767F91CD77E596FB199ADD00E445EA0E11F9A4B70F8FC7E93311DA1D"
+    },
+    "walk": {
+      "file": "02_Unarmed_Walk_In_Place.fbx",
+      "sha256": "F90712E7D48CB673ED8DE02D476BE696B9A3C59EE8C33ADA53255CC5F138AE9F"
+    },
+    "sit": {
+      "file": "03_Sitting_Idle_Hands_On_Thighs.fbx",
+      "sha256": "92BD3B83101CB7BE5FD69375732ADADA371BEF82EAE769514021B321C657456C"
+    }
+  }
+}

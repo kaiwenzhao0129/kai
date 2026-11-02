@@ -1425,6 +1425,8 @@ let quietMode = false;
 try { quietMode = localStorage.getItem("kai.quiet-mode") === "on"; } catch (_) {}
 function setQuiet(on) {
   quietMode = on;
+  window.KaiQuietMode = on;
+  window.dispatchEvent(new CustomEvent("kai-quiet-mode", {detail:{enabled:on}}));
   quietToggle.setAttribute("aria-pressed", String(on));
   setControlLabel(quietToggle, on ? "Resume sound" : "Quiet mode");
   if (on) voice.stop();
@@ -1436,6 +1438,7 @@ function setQuiet(on) {
     : "Sound resumed");
 }
 quietToggle.setAttribute("aria-pressed", String(quietMode));
+window.KaiQuietMode = quietMode;
 setControlLabel(quietToggle, quietMode ? "Resume sound" : "Quiet mode");
 quietToggle.addEventListener("click", () => setQuiet(!quietMode));
 
@@ -1443,6 +1446,10 @@ let sharedActivity = "stopped";
 const activityButton = document.getElementById("activity-toggle");
 const activityEnd = document.getElementById("activity-end");
 function updateActivity() {
+  window.KaiRestingTogether = sharedActivity === "running";
+  window.dispatchEvent(new CustomEvent("kai-rest-mode", {
+    detail:{enabled:window.KaiRestingTogether},
+  }));
   setControlLabel(activityButton, sharedActivity === "running" ? "Stop activity" :
     sharedActivity === "paused" ? "Resume together" : "Join me");
   activityButton.setAttribute("aria-pressed", String(sharedActivity === "running"));

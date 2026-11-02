@@ -76,13 +76,29 @@ To replace the procedural motion with a real animation:
 
 3. Restart `kai-backend` once if the `clips` folder is new, then reload the page.
 
-Only `walk` and `sit` use clips. The clip supplies the pose; where she goes is
-still decided by the page, so a clip's own travel is dropped. If a clip fails to
-load the procedural motion is used and the browser console says why.
+`idle`, `walk`, and settled `sit` can use clips. The selected owner-provided
+Mixamo files, hashes, license link, and local staging script are in
+`tools/motion-clips/`. Stage only the verified FBX files and an `index.json`
+with those three names in the external `~/kai/avatar/clips/` directory; the
+files are intentionally outside Git. For example, run `stage-local.ps1` with
+an explicit empty destination, inspect its output, then copy the files and
+index to the runtime asset directory. Preserve the prior index for rollback.
 
-**The clip loader has not been run against a real file** - there was no Mixamo
-or VRMA file on this machine to test with. The retargeting follows three-vrm's
-own Mixamo example.
+The avatar root controller owns travel, so even a walk clip cannot move Kai
+off-screen. Procedural pose is the base each frame; the clip fades onto a
+selected set of body bones. Rest and quiet mode suppress the standing idle
+clip, reduced motion suppresses clips, and a gesture or held prop immediately
+takes ownership of both arms. The arms ease back after release. Sitting and
+standing still use the existing procedural transitions; the seated clip only
+enters once Kai is settled. Missing or invalid assets leave procedural motion
+in place and emit a browser-console warning.
+
+The three clips were loaded and sampled on the actual Manuka VRM in a local
+browser fixture at 800×1280 and 1280×800. That confirms motion and hand/prop
+ownership locally; loop feel, foot contact, and physical-screen smoothness
+remain acceptance checks on Venus. Source: Adobe Mixamo, FBX Binary Without
+Skin at 30 fps, with the walk exported In Place. See the manifest and the
+owner's `SOURCE-NOTES.txt` beside the original downloads for attribution.
 
 ## Scenes
 
