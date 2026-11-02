@@ -285,6 +285,24 @@ main { max-width:82rem; }
 .mast a, footer a { color:var(--kai-forest); }
 .mast-actions { display:flex; flex-direction:column; gap:.4rem; align-items:flex-end;
   z-index:1; }
+.mast-shortcuts { display:flex; flex-wrap:wrap; justify-content:flex-end;
+  gap:.45rem; }
+.mast-shortcuts .mast-button {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-width:48px; min-height:48px; padding:.45rem .9rem;
+  border:1px solid var(--kai-border); border-radius:11px;
+  background:var(--kai-surface); color:var(--kai-forest);
+  font:700 .9rem/1.2 var(--kai-ui); text-decoration:none; cursor:pointer;
+}
+.mast-shortcuts .mast-button:hover { background:var(--kai-raised); }
+.mast-shortcuts .mast-button.primary {
+  color:var(--kai-surface); background:var(--kai-forest);
+  border-color:var(--kai-forest);
+}
+.mast-shortcuts .mast-button.primary:hover { background:var(--kai-forest-hover); }
+.mast-shortcuts .mast-button:focus-visible {
+  outline:3px solid var(--kai-gold); outline-offset:2px;
+}
 .summary { background:var(--kai-raised); border-color:var(--kai-border);
   box-shadow:0 2px 0 rgba(83,64,37,.13); }
 .summary::before, .pill::before { content:""; display:inline-block; width:.55rem;
@@ -356,6 +374,7 @@ footer { border-top:1px solid var(--kai-border); padding-top:1rem; }
   .mast { padding:1.2rem; }
   .mast-identity { align-items:flex-start; }
   .mast-actions { align-items:flex-start; margin:.7rem 0 0 3.3rem; }
+  .mast-shortcuts { justify-content:flex-start; }
   .jump { width:100%; justify-content:space-around; flex-wrap:wrap; }
   .jump a { flex:1; justify-content:center; padding:.5rem .55rem; }
   .grid { grid-template-columns:1fr; }
@@ -1208,11 +1227,13 @@ def render(
         '<span class="kai-emblem" aria-hidden="true">✦</span><div>'
         '<span class="kai-kicker">Kai · operations book</span><h1>Kai operations</h1>'
         '<p class="sub">Both machines, current work, and decisions waiting for you. '
-        '<a href="/">Return to Kai</a> · '
-        f'<span class="asof">updated as of {_when(rendered_at)} · '
-        '<a href="/console">refresh</a></span></p></div></div>'
+        f'<span class="asof">Updated as of {_when(rendered_at)}</span></p></div></div>'
         '<div class="mast-actions">'
         f'<span class="summary {tone}" role="status">{escape(headline)}</span>'
+        '<div class="mast-shortcuts" role="group" aria-label="System status actions">'
+        '<a class="mast-button primary" href="/">Return to Kai</a>'
+        '<a class="mast-button" id="refresh-status" href="/console" '
+        'aria-label="Refresh system status">Refresh</a></div>'
         f'<a class="decision-count" href="#approvals">{len(awaiting)} '
         f"{'decision' if len(awaiting) == 1 else 'decisions'} "
         "waiting →</a></div></header>"

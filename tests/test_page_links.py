@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 import pytest
@@ -34,7 +35,7 @@ def client(config, adapter, memory, personality, planner, diary, tmp_path):
 
 def test_talk_to_kai_on_the_console_goes_home(client) -> None:
     page = client.get("/console").text
-    assert '<a href="/">Return to Kai</a>' in page
+    assert re.search(r'<a\b[^>]*href="/"[^>]*>Return to Kai</a>', page)
     assert 'href="/chat"' not in page
 
 
