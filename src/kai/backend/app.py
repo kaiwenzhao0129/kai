@@ -659,11 +659,11 @@ def create_app(
         else:
             log.info("scheduled tasks are disabled; nothing will run on its own")
 
-        routine_agent = DailyRoutineAgent(
-            app.state.fleet, app.state.routine_briefings
-        )
+        routine_agent = DailyRoutineAgent(app.state.fleet, app.state.routine_briefings)
         app.state.routine_agent = runtime.hold(
-            "daily-routine-agent", routine_agent, close=routine_agent.close,
+            "daily-routine-agent",
+            routine_agent,
+            close=routine_agent.close,
             check=lambda: routine_agent.alive,
         )
         routine_agent.start()
@@ -800,7 +800,10 @@ def create_app(
     @app.middleware("http")
     async def interrupt_voice_on_new_turn(request, call_next):
         if request.method == "POST" and request.url.path in {
-            "/chat", "/chat/stream", "/chat/voice", "/chat/image",
+            "/chat",
+            "/chat/stream",
+            "/chat/voice",
+            "/chat/image",
             "/chat/deep-think",
         }:
             voice_engine = getattr(request.app.state, "voice", None)

@@ -245,8 +245,10 @@ def test_uniform_look_restores_after_switch_during_accessory_load() -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("Node unavailable")
-    module = (Path(__file__).resolve().parents[1] /
-              "src/kai/backend/avatar/wardrobe/presets.js")
+    module = (
+        Path(__file__).resolve().parents[1]
+        / "src/kai/backend/avatar/wardrobe/presets.js"
+    )
     script = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

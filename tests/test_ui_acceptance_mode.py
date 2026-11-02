@@ -8,9 +8,9 @@ import pytest
 
 from kai.backend.home_page import PAGE
 
-SOURCE = (
-    Path(__file__).parents[1] / "src/kai/backend/avatar/ui-check.js"
-).read_text(encoding="utf-8")
+SOURCE = (Path(__file__).parents[1] / "src/kai/backend/avatar/ui-check.js").read_text(
+    encoding="utf-8"
+)
 
 
 def _run_node(script: str) -> None:

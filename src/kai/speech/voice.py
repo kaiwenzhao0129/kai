@@ -26,8 +26,9 @@ text and returns audio.
 
 from __future__ import annotations
 
-import io
+import contextlib
 import http.client
+import io
 import json
 import re
 import socket
@@ -258,7 +259,7 @@ class SoVITSSynthesizer:
         self._sampling = {"temperature": temperature, "top_p": top_p, "top_k": top_k}
         self._lock = threading.Lock()
         self._active_lock = threading.Lock()
-        self._active_connection = None
+        self._active_connection: http.client.HTTPConnection | None = None
         self._cancel_revision = 0
         self._reference: VoiceReference | None = None
         self._recent_cjk: str | None = None
@@ -308,7 +309,8 @@ class SoVITSSynthesizer:
             raise SpeechError("GPT-SoVITS URL must use HTTP or HTTPS")
         port = parts.port or (443 if parts.scheme == "https" else 80)
         connection_type = (
-            http.client.HTTPSConnection if parts.scheme == "https"
+            http.client.HTTPSConnection
+            if parts.scheme == "https"
             else http.client.HTTPConnection
         )
         connection = connection_type(parts.hostname, port, timeout=self._timeout_s)
@@ -325,15 +327,15 @@ class SoVITSSynthesizer:
                 raise SpeechCancelledError("GPT-SoVITS synthesis interrupted")
             try:
                 connection.request(
-                    "POST", path, body=body,
+                    "POST",
+                    path,
+                    body=body,
                     headers={"Content-Type": "application/json"},
                 )
                 reply = connection.getresponse()
                 if reply.status >= 400:
                     detail = reply.read(200).decode("utf-8", "replace")
-                    raise SpeechError(
-                        f"GPT-SoVITS refused ({reply.status}): {detail}"
-                    )
+                    raise SpeechError(f"GPT-SoVITS refused ({reply.status}): {detail}")
                 with self._active_lock:
                     cancelled = revision != self._cancel_revision
                 if cancelled:
@@ -347,7 +349,9 @@ class SoVITSSynthesizer:
                 with self._active_lock:
                     cancelled = revision != self._cancel_revision
                 if cancelled:
-                    raise SpeechCancelledError("GPT-SoVITS synthesis interrupted") from exc
+                    raise SpeechCancelledError(
+                        "GPT-SoVITS synthesis interrupted"
+                    ) from exc
                 raise SpeechError(f"GPT-SoVITS unreachable: {exc}") from exc
             finally:
                 connection.close()
@@ -374,10 +378,8 @@ class SoVITSSynthesizer:
             connection = self._active_connection
             self._active_connection = None
         if connection is not None:
-            try:
+            with contextlib.suppress(OSError):
                 connection.close()
-            except OSError:
-                pass
 
     def available(self) -> bool:
         """Is anything listening? A connect, not a synthesis: this is asked on

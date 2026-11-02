@@ -14,8 +14,9 @@ from kai.backend.home_page import _JS
 def test_capability_summary_is_truthful_and_private():
     source = (
         "function capabilityStatusText(status, checkedAt)"
-        + _JS.split("function capabilityStatusText(status, checkedAt)", 1)[1]
-        .split("\nasync function refreshStatus()", 1)[0]
+        + _JS.split("function capabilityStatusText(status, checkedAt)", 1)[1].split(
+            "\nasync function refreshStatus()", 1
+        )[0]
     )
     harness = r"""
 const assert = require('node:assert/strict');
@@ -27,14 +28,18 @@ assert.match(degraded,/Voice fallback active/);
 assert.match(degraded,/Compute inventory 1\/2 reported/);
 assert.match(degraded,/not a generation check/);
 assert(!degraded.includes('private detail'));
-const missing = capabilityStatusText({brain_available:false,voice_available:false},'now');
+const missing = capabilityStatusText(
+  {brain_available:false,voice_available:false},'now');
 assert.match(missing,/Chat service unavailable/);
 assert.match(missing,/Voice unavailable/);
 assert.match(missing,/Saved memory status unknown/);
 assert.match(missing,/Compute inventory unknown/);
 """
     result = subprocess.run(
-        [shutil.which("node"), "-e", source + harness], capture_output=True, text=True,
-        check=False, timeout=10,
+        [shutil.which("node"), "-e", source + harness],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
     )
     assert result.returncode == 0, result.stderr

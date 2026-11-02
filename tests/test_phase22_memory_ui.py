@@ -4,15 +4,18 @@ import re
 
 import pytest
 
-from kai.backend.home_page import PAGE, _JS
+from kai.backend.home_page import _JS, PAGE
 
 
 def test_review_correct_forget_and_clear_token_in_browser():
     playwright = pytest.importorskip("playwright.sync_api")
     html = re.sub(r"<script\b.*?</script>", "", PAGE, flags=re.I | re.S)
-    script = "function savedSource(source) {" + _JS.split(
-        "function savedSource(source) {", 1
-    )[1].split("// The task clock", 1)[0]
+    script = (
+        "function savedSource(source) {"
+        + _JS.split("function savedSource(source) {", 1)[1].split(
+            "// The task clock", 1
+        )[0]
+    )
 
     with playwright.sync_playwright() as runtime:
         browser = runtime.chromium.launch(channel="msedge", headless=True)
@@ -63,9 +66,13 @@ def test_review_correct_forget_and_clear_token_in_browser():
             page.get_by_role("button", name="Forget memory 7").click()
             page.get_by_text("Memory forgotten across devices.").wait_for()
             assert page.locator(".memory-item").count() == 0
-            assert page.evaluate("window.calls.every(call => "
-                "call.options.headers.Authorization === 'Bearer test-secret')")
+            assert page.evaluate(
+                "window.calls.every(call => "
+                "call.options.headers.Authorization === 'Bearer test-secret')"
+            )
             page.locator("#memory-review").evaluate("el => {el.open = false}")
-            page.wait_for_function("document.getElementById('memory-token').value === ''")
+            page.wait_for_function(
+                "document.getElementById('memory-token').value === ''"
+            )
         finally:
             browser.close()

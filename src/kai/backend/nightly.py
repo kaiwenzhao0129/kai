@@ -47,6 +47,7 @@ class NightlyStop(threading.Event):
             if self.thread.is_alive():
                 log.warning("nightly worker did not settle before shutdown")
 
+
 SKIP_ROLES = frozenset({"system"})
 """System messages are Kai's own instructions, not part of anyone's day."""
 

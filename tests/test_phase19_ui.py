@@ -25,13 +25,14 @@ def test_room_keeps_kai_primary_and_moves_configuration_out_of_chat():
 
 def test_touch_actions_have_feedback_without_creating_chat_turns():
     handler = _JS.split('document.querySelectorAll("[data-touch]")', 1)[1].split(
-        "const cameraMode", 1,
+        "const cameraMode",
+        1,
     )[0]
-    assert 'window.KaiBody?.pat()' in handler
-    assert 'window.KaiBody?.ask(action)' in handler
-    assert 'showTouchFeedback(' in handler
-    assert 'bubble(' not in handler and 'fetch(' not in handler
-    assert '[hidden] { display:none !important; }' in _GAME_STYLE
+    assert "window.KaiBody?.pat()" in handler
+    assert "window.KaiBody?.ask(action)" in handler
+    assert "showTouchFeedback(" in handler
+    assert "bubble(" not in handler and "fetch(" not in handler
+    assert "[hidden] { display:none !important; }" in _GAME_STYLE
     assert 'aria-controls="conversation-panel"' in _BODY
     assert 'aria-label="Choose conversation layout"' in _BODY
 
@@ -56,7 +57,7 @@ def test_wardrobe_opens_in_the_settings_surface_without_covering_kai(client):
     look = _BODY.split('id="settings-look"', 1)[1].split('id="settings-voice"', 1)[0]
     assert 'id="wardrobe-dock"' in look
     assert 'hudContainer: document.getElementById("wardrobe-dock")' in PAGE
-    assert '#settings-panel #wardrobe-dock .kai-hud.docked:not(.collapsed)' in PAGE
+    assert "#settings-panel #wardrobe-dock .kai-hud.docked:not(.collapsed)" in PAGE
 
     hud = client.get("/avatar/wardrobe/hud.js").text
     assert ".kai-hud.docked{position:relative;top:auto;right:auto" in hud

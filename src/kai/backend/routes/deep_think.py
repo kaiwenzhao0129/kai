@@ -49,9 +49,14 @@ def _readiness(config: Config, monitor) -> tuple[bool, str]:
         tags = monitor._request_json(config.deep_think.base_url + "/api/tags")
     except (OSError, ValueError, urllib.error.URLError):
         return False, "Gaming PC model endpoint is unavailable; answering on Venus."
-    names = {item.get("name") for item in tags.get("models", []) if isinstance(item, dict)}
+    names = {
+        item.get("name") for item in tags.get("models", []) if isinstance(item, dict)
+    }
     if config.deep_think.model not in names:
-        return False, "Configured Deep Think model is not installed; answering on Venus."
+        return (
+            False,
+            "Configured Deep Think model is not installed; answering on Venus.",
+        )
     return True, "Gaming PC is idle and the model endpoint answered."
 
 
@@ -80,13 +85,18 @@ def _venus_answer(config: Config, prompt: str) -> tuple[str, str]:
     return brain.ask(prompt, system=SYSTEM), brain.model
 
 
-def _run(body: DeepThinkRequest, config: Config, monitor, memory: Memory) -> DeepThinkResponse:
+def _run(
+    body: DeepThinkRequest, config: Config, monitor, memory: Memory
+) -> DeepThinkResponse:
     if body.conversation_id is not None:
         memory.conversation(body.conversation_id)
     # Only this prompt and the explicit, bounded context leave Venus. No
     # unrelated history, memory store, tool schemas, or approval tokens.
-    prompt = body.prompt + ("\n\nRelevant context supplied for this task:\n" + body.context
-                            if body.context else "")
+    prompt = body.prompt + (
+        "\n\nRelevant context supplied for this task:\n" + body.context
+        if body.context
+        else ""
+    )
     ready, notice = _readiness(config, monitor)
     reserved = False
     if ready:
@@ -107,33 +117,57 @@ def _run(body: DeepThinkRequest, config: Config, monitor, memory: Memory) -> Dee
                     notice = "Gaming PC reasoning failed; answering on Venus."
                 else:
                     if body.conversation_id is not None:
-                        memory.add_turn(body.conversation_id, "user", body.prompt,
-                                        device_id=body.device_id)
-                        memory.add_turn(body.conversation_id, "assistant", text,
-                                        device_id="gaming-pc")
-                    return DeepThinkResponse(text=text, node=node, model=model,
-                                             conversation_id=body.conversation_id)
+                        memory.add_turn(
+                            body.conversation_id,
+                            "user",
+                            body.prompt,
+                            device_id=body.device_id,
+                        )
+                        memory.add_turn(
+                            body.conversation_id,
+                            "assistant",
+                            text,
+                            device_id="gaming-pc",
+                        )
+                    return DeepThinkResponse(
+                        text=text,
+                        node=node,
+                        model=model,
+                        conversation_id=body.conversation_id,
+                    )
         finally:
             monitor.release_reasoning()
     text, model = _venus_answer(config, prompt)
     if body.conversation_id is not None:
-        memory.add_turn(body.conversation_id, "user", body.prompt,
-                        device_id=body.device_id)
-        memory.add_turn(body.conversation_id, "assistant", text,
-                        device_id="venus")
-    return DeepThinkResponse(text=text, node="venus", model=model,
-                             notice=notice, conversation_id=body.conversation_id)
+        memory.add_turn(
+            body.conversation_id, "user", body.prompt, device_id=body.device_id
+        )
+        memory.add_turn(body.conversation_id, "assistant", text, device_id="venus")
+    return DeepThinkResponse(
+        text=text,
+        node="venus",
+        model=model,
+        notice=notice,
+        conversation_id=body.conversation_id,
+    )
 
 
 @router.get("/status")
 def status(config: ConfigDep, camera_monitor: CameraMonitorDep) -> dict:
     ready, reason = _readiness(config, camera_monitor)
-    return {"ready": ready, "reason": reason,
-            "model": config.deep_think.model if config.deep_think.enabled else None,
-            "node": "gaming-pc" if ready else "venus"}
+    return {
+        "ready": ready,
+        "reason": reason,
+        "model": config.deep_think.model if config.deep_think.enabled else None,
+        "node": "gaming-pc" if ready else "venus",
+    }
 
 
 @router.post("", response_model=DeepThinkResponse)
-def deep_think(body: DeepThinkRequest, config: ConfigDep,
-               camera_monitor: CameraMonitorDep, memory: MemoryDep) -> DeepThinkResponse:
+def deep_think(
+    body: DeepThinkRequest,
+    config: ConfigDep,
+    camera_monitor: CameraMonitorDep,
+    memory: MemoryDep,
+) -> DeepThinkResponse:
     return _run(body, config, camera_monitor, memory)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -65,14 +66,11 @@ def _offer(queue: asyncio.Queue[dict[str, Any]], value: dict[str, Any]) -> None:
     try:
         queue.put_nowait(value)
     except asyncio.QueueFull:
-        try:
+        with contextlib.suppress(asyncio.QueueEmpty):
             queue.get_nowait()
-        except asyncio.QueueEmpty:
-            pass
-        try:
+        # A subscriber can disappear between the queue read and this write.
+        with contextlib.suppress(asyncio.QueueFull):
             queue.put_nowait(value)
-        except asyncio.QueueFull:  # pragma: no cover - defensive race
-            pass
 
 
 def consolidate(*, arguments: Any, context: Any, default_limit: int) -> str:
@@ -170,5 +168,7 @@ def _consolidate(
         knowledge=context.parts.get("knowledge"),
         limit=int(arguments.get("limit", default_limit)),
     )
-    return (f"indexed {indexed} turns; distilled {done} conversation"
-            f"{'' if done == 1 else 's'}"), done
+    return (
+        f"indexed {indexed} turns; distilled {done} conversation"
+        f"{'' if done == 1 else 's'}"
+    ), done
