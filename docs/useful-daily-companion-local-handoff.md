@@ -35,10 +35,9 @@ at the recorded check time, not a claim that the Gaming PC generated a turn.
 
 The existing dirty `kai-consumer-release` checkout and its untracked motion,
 room, and status work remain untouched. This increment is isolated on
-`feat/kai-learning-pause` from `d1e36ac`. A separate isolated release worktree
-was returned to its clean PR head after a mechanical lint-format trial. That
-trial was saved as a local draft patch under `%TEMP%`; it was not committed,
-pushed, or deployed.
+`feat/kai-learning-pause` in draft PR #233. Its code and test increment has not
+been merged or deployed. The separate release worktree was used for PR #231;
+the lint/type repair was reviewed and merged separately in PR #232.
 
 ## What exists and what changed
 
