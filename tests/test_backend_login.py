@@ -69,7 +69,9 @@ def test_followup_cookie_controls_do_not_open_memory_mutation(secured) -> None:
     assert secured.put("/followups/settings", json={"enabled": True}).status_code == 200
     assert secured.post("/followups/claim").status_code == 200
     assert secured.get("/memory/export").status_code == 401
-    assert secured.put("/memory/1", json={"content": "some correction"}).status_code == 401
+    assert (
+        secured.put("/memory/1", json={"content": "some correction"}).status_code == 401
+    )
     assert secured.post("/runs/1/approve", json={}).status_code == 401
 
 

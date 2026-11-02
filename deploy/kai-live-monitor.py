@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import curses
 import hashlib
 import json
@@ -64,7 +65,9 @@ class DashboardState:
         if not message:
             return
         with self.lock:
-            self.logs.append((datetime.now().strftime("%H:%M:%S"), f"[{source}] {message}"))
+            self.logs.append(
+                (datetime.now().strftime("%H:%M:%S"), f"[{source}] {message}")
+            )
 
     def set_status(self, **values: object) -> None:
         with self.lock:
@@ -94,8 +97,13 @@ def tail_process(state: DashboardState, label: str, command: list[str]) -> None:
     while True:
         try:
             process = subprocess.Popen(
-                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace", bufsize=1,
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
             )
             state.log(label, "log stream connected")
             delay = 2.0
@@ -114,12 +122,18 @@ def tail_process(state: DashboardState, label: str, command: list[str]) -> None:
 
 def run_capture(command: list[str], timeout: float = 5) -> str:
     result = subprocess.run(
-        command, capture_output=True, text=True, timeout=timeout, check=True,
+        command,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=True,
     )
     return result.stdout.strip()
 
 
-def health_worker(state: DashboardState, api_url: str, token: str, compose_file: Path) -> None:
+def health_worker(
+    state: DashboardState, api_url: str, token: str, compose_file: Path
+) -> None:
     while True:
         try:
             request = urllib.request.Request(
@@ -132,21 +146,33 @@ def health_worker(state: DashboardState, api_url: str, token: str, compose_file:
             state.set_status(backend=f"offline: {type(exc).__name__}")
 
         try:
-            compose = run_capture([
-                "docker", "compose", "-f", str(compose_file),
-                "ps", "--format", "json", "kai-backend",
-            ])
+            compose = run_capture(
+                [
+                    "docker",
+                    "compose",
+                    "-f",
+                    str(compose_file),
+                    "ps",
+                    "--format",
+                    "json",
+                    "kai-backend",
+                ]
+            )
             try:
                 parsed = json.loads(compose)
                 rows = parsed if isinstance(parsed, list) else [parsed]
             except json.JSONDecodeError:
-                rows = [json.loads(line) for line in compose.splitlines() if line.strip()]
+                rows = [
+                    json.loads(line) for line in compose.splitlines() if line.strip()
+                ]
             if rows:
                 service = rows[0]
                 container_state = service.get("State", "unknown")
                 health = service.get("Health", "")
                 container_name = service.get("Name", "kai-backend")
-                state.set_status(container=f"{container_name}: {container_state} {health}".strip())
+                state.set_status(
+                    container=f"{container_name}: {container_state} {health}".strip()
+                )
             else:
                 state.set_status(container="service not running")
         except FileNotFoundError:
@@ -204,14 +230,16 @@ def telemetry_worker(state: DashboardState, api_url: str, token: str) -> None:
             raw = socket.create_connection((host, port), timeout=8)
             sock = (
                 ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-                if secure else raw
+                if secure
+                else raw
             )
             sock.settimeout(20)
             key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
             origin = f"{'https' if secure else 'http'}://{parsed.netloc}"
             request = (
-                f"GET {path} HTTP/1.1\r\nHost: {parsed.netloc}\r\nUpgrade: websocket\r\n"
-                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+                f"GET {path} HTTP/1.1\r\nHost: {parsed.netloc}\r\n"
+                "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
                 f"Origin: {origin}\r\nAuthorization: Bearer {token}\r\n\r\n"
             )
             sock.sendall(request.encode("ascii"))
@@ -226,11 +254,14 @@ def telemetry_worker(state: DashboardState, api_url: str, token: str) -> None:
                 raise ConnectionError(f"handshake rejected: {lines[0]}")
             response_headers = {
                 row.split(":", 1)[0].lower(): row.split(":", 1)[1].strip()
-                for row in lines[1:] if ":" in row
+                for row in lines[1:]
+                if ":" in row
             }
-            expected = base64.b64encode(hashlib.sha1(
-                (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")
-            ).digest()).decode("ascii")
+            expected = base64.b64encode(
+                hashlib.sha1(
+                    (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")
+                ).digest()
+            ).decode("ascii")
             if response_headers.get("sec-websocket-accept") != expected:
                 raise ConnectionError("WebSocket accept key mismatch")
             backoff = 1.0
@@ -263,10 +294,8 @@ def telemetry_worker(state: DashboardState, api_url: str, token: str) -> None:
             backoff = min(backoff * 2, 20.0)
         finally:
             if sock is not None:
-                try:
+                with contextlib.suppress(OSError):
                     send_control(sock, 8)
-                except OSError:
-                    pass
                 sock.close()
 
 
@@ -294,13 +323,22 @@ def update_telemetry(state: DashboardState, packet: dict[str, Any]) -> None:
         )
     elif kind == "memory_consolidation":
         state.set_status(memory=packet.get("phase", "updated"))
-        state.log("memory", json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+        state.log(
+            "memory", json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+        )
     elif kind == "speech_interrupt":
-        state.log("speech", "barge-in cancellation: " + json.dumps(packet, separators=(",", ":")))
+        state.log(
+            "speech",
+            "barge-in cancellation: " + json.dumps(packet, separators=(",", ":")),
+        )
     elif kind == "briefing":
-        state.log("briefing", json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+        state.log(
+            "briefing", json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+        )
     elif kind != "heartbeat":
-        state.log("telemetry", json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+        state.log(
+            "telemetry", json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+        )
 
 
 def draw(stdscr: Any, state: DashboardState, stop: threading.Event) -> None:
@@ -317,8 +355,10 @@ def draw(stdscr: Any, state: DashboardState, stop: threading.Event) -> None:
         rows = [
             f"Backend API: {status.get('backend')}",
             f"Container:   {status.get('container')}",
-            f"Telemetry:   {status.get('websocket')}  | last packet {status.get('updated')}",
-            f"PC link:     {status.get('link')}  | GPU {status.get('gpu')}  | vision queue {status.get('vision')}",
+            f"Telemetry:   {status.get('websocket')}  | last packet "
+            f"{status.get('updated')}",
+            f"PC link:     {status.get('link')}  | GPU {status.get('gpu')}  | "
+            f"vision queue {status.get('vision')}",
             f"Memory job:  {status.get('memory')}",
             "",
             "Recent events:",
@@ -342,9 +382,17 @@ def draw(stdscr: Any, state: DashboardState, stop: threading.Event) -> None:
 def main() -> int:
     load_env()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--api-url", default=os.environ.get("KAI_API_URL", "http://127.0.0.1:8765"))
-    parser.add_argument("--journal-scope", choices=("user", "system", "off"), default="user")
-    parser.add_argument("--compose-file", type=Path, default=Path(__file__).with_name("docker-compose.yml"))
+    parser.add_argument(
+        "--api-url", default=os.environ.get("KAI_API_URL", "http://127.0.0.1:8765")
+    )
+    parser.add_argument(
+        "--journal-scope", choices=("user", "system", "off"), default="user"
+    )
+    parser.add_argument(
+        "--compose-file",
+        type=Path,
+        default=Path(__file__).with_name("docker-compose.yml"),
+    )
     args = parser.parse_args()
     token = os.environ.get("KAI_AUTH_TOKEN", "")
 
@@ -359,14 +407,27 @@ def main() -> int:
             journal.append("--user")
         journal += ["--follow", "--unit=kai-backend", "--output=short-iso"]
         commands.append(("journal", journal))
-    commands.append((
-        "docker",
-        ["docker", "compose", "-f", str(args.compose_file.resolve()),
-         "logs", "--follow", "--tail=40", "--no-color", "kai-backend"],
-    ))
+    commands.append(
+        (
+            "docker",
+            [
+                "docker",
+                "compose",
+                "-f",
+                str(args.compose_file.resolve()),
+                "logs",
+                "--follow",
+                "--tail=40",
+                "--no-color",
+                "kai-backend",
+            ],
+        )
+    )
     for label, command in commands:
         threading.Thread(
-            target=tail_process, args=(state, label, command), daemon=True,
+            target=tail_process,
+            args=(state, label, command),
+            daemon=True,
         ).start()
     threading.Thread(
         target=health_worker,
@@ -374,7 +435,9 @@ def main() -> int:
         daemon=True,
     ).start()
     threading.Thread(
-        target=telemetry_worker, args=(state, args.api_url, token), daemon=True,
+        target=telemetry_worker,
+        args=(state, args.api_url, token),
+        daemon=True,
     ).start()
     try:
         curses.wrapper(draw, state, stop)

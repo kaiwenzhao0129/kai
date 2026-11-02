@@ -11,26 +11,26 @@ one costs, live in `kai/backend/device.py`.
 
 from __future__ import annotations
 
-import json
 import asyncio
 import hashlib
 import hmac
 import ipaddress
+import json
 import threading
 import time
 from collections.abc import AsyncIterator
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from kai.backend.auth import websocket_authorized
 from kai.backend.deps import DeviceDep
 from kai.backend.device import HEARTBEAT_SECONDS, MOTIONS, Device
 from kai.backend.device_page import render
 from kai.backend.schemas import DeviceStateResponse, DeviceUpdate
-from kai.backend.auth import websocket_authorized
 from kai.logging import get_logger
 from kai.memory import Kind
 
@@ -130,8 +130,13 @@ class DeviceTrigger(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     command: Literal[
-        "memory_dump", "camera_observation", "audio_output", "audio_input",
-        "display_dimming", "audio_output_volume", "display_power"
+        "memory_dump",
+        "camera_observation",
+        "audio_output",
+        "audio_input",
+        "display_dimming",
+        "audio_output_volume",
+        "display_power",
     ]
     enabled: bool | None = None
     level: int | None = None
@@ -211,6 +216,7 @@ async def trigger_device(
             finally:
                 with lock:
                     request.app.state.manual_memory_dump_pending = False
+
         threading.Thread(
             target=consolidate_now, name="kai-manual-memory-dump", daemon=True
         ).start()
@@ -355,7 +361,9 @@ async def telemetry_socket(websocket: WebSocket) -> None:
     fleet = websocket.app.state.fleet
     interrupts = websocket.app.state.speech_interrupts
     briefings = websocket.app.state.routine_briefings
-    updates: asyncio.Queue[tuple[str, object]] = asyncio.Queue(maxsize=16)
+    updates: asyncio.Queue[tuple[str, dict[str, Any] | None]] = asyncio.Queue(
+        maxsize=16
+    )
 
     async def pump_device() -> None:
         async for state in device.subscribe():
@@ -397,17 +405,17 @@ async def telemetry_socket(websocket: WebSocket) -> None:
                 await websocket.send_json({"type": "heartbeat"})
                 continue
             if name == "speech_interrupt":
-                await websocket.send_json({"type": "speech_interrupt", **value})
+                await websocket.send_json({"type": "speech_interrupt", **(value or {})})
                 continue
             if name == "briefing":
-                await websocket.send_json({"type": "briefing", **value})
+                await websocket.send_json({"type": "briefing", **(value or {})})
                 continue
             if name == "device" and value is not None:
-                current_device = value  # type: ignore[assignment]
+                current_device = value
             elif name == "memory_consolidation":
-                current_status = value  # type: ignore[assignment]
+                current_status = value
             elif name == "fleet":
-                current_fleet = value  # type: ignore[assignment]
+                current_fleet = value
             if (
                 current_device is not None
                 and current_status is not None

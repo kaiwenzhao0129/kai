@@ -31,9 +31,11 @@ def cancel_speech(request: Request) -> dict:
     if callable(interrupt):
         interrupt()
     bus = getattr(request.app.state, "speech_interrupts", None)
-    event = bus.cancel("user_barge_in") if bus is not None else {
-        "cancelled": True, "reason": "user_barge_in"
-    }
+    event = (
+        bus.cancel("user_barge_in")
+        if bus is not None
+        else {"cancelled": True, "reason": "user_barge_in"}
+    )
     return event
 
 

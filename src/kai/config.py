@@ -1117,7 +1117,8 @@ def parse_nodes(raw: str) -> tuple[NodeSpec, ...]:
             role = role[:-1].strip().lower()
             if role not in {"vision-only", "vision-deep"}:
                 raise ConfigError(
-                    f"KAI_NODES role {role!r} is unsupported; expected 'vision-only' or 'vision-deep'"
+                    f"KAI_NODES role {role!r} is unsupported; expected "
+                    "'vision-only' or 'vision-deep'"
                 )
         if "[" in name or "]" in name:
             raise ConfigError("KAI_NODES has malformed role brackets")
@@ -1573,12 +1574,16 @@ def load_config(
         model=get("KAI_DEEP_THINK_MODEL", "").strip(),
         base_url=get("KAI_DEEP_THINK_BASE_URL", "").strip().rstrip("/"),
         timeout_s=_optional_float(
-            "KAI_DEEP_THINK_TIMEOUT_S", get("KAI_DEEP_THINK_TIMEOUT_S", "120"),
-            low=5.0, high=300.0,
-        ) or 120.0,
+            "KAI_DEEP_THINK_TIMEOUT_S",
+            get("KAI_DEEP_THINK_TIMEOUT_S", "120"),
+            low=5.0,
+            high=300.0,
+        )
+        or 120.0,
         context_tokens=_int(
             "KAI_DEEP_THINK_CONTEXT_TOKENS",
-            get("KAI_DEEP_THINK_CONTEXT_TOKENS", "8192"), minimum=1024,
+            get("KAI_DEEP_THINK_CONTEXT_TOKENS", "8192"),
+            minimum=1024,
         ),
     )
 
@@ -1669,7 +1674,8 @@ def load_config(
             or vision_node.base_url.rstrip("/") != vision.base_url.rstrip("/")
         ):
             raise ConfigError(
-                "camera vision must use the gaming-pc[vision-only|vision-deep] Ollama node; "
+                "camera vision must use the gaming-pc[vision-only|vision-deep] "
+                "Ollama node; "
                 "local fallback is forbidden"
             )
         if not camera.workload_url:
@@ -1680,11 +1686,16 @@ def load_config(
 
     if deep_think.enabled:
         deep_node = next((n for n in nodes.remote if n.name == "gaming-pc"), None)
-        if (not deep_think.model or not deep_think.base_url or
-                not camera.workload_url or deep_node is None or
-                deep_node.role != "vision-deep" or deep_node.runtime != "ollama" or
-                deep_node.base_url.rstrip("/") != deep_think.base_url or
-                vision.base_url.rstrip("/") != deep_think.base_url):
+        if (
+            not deep_think.model
+            or not deep_think.base_url
+            or not camera.workload_url
+            or deep_node is None
+            or deep_node.role != "vision-deep"
+            or deep_node.runtime != "ollama"
+            or deep_node.base_url.rstrip("/") != deep_think.base_url
+            or vision.base_url.rstrip("/") != deep_think.base_url
+        ):
             raise ConfigError(
                 "Deep Think requires a gaming-pc[vision-deep] Ollama node matching "
                 "the vision URL, a model, and the PC workload endpoint"

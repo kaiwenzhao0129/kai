@@ -121,11 +121,15 @@ def compute(nodes: NodesDep, config: ConfigDep) -> dict[str, Any]:
                 "known": held is not None,
                 "last_seen": node.last_seen.isoformat() if node.last_seen else None,
                 "link": (
-                    "direct cable" if urlsplit(node.base_url).hostname ==
-                    config.backend.gaming_pc_direct_host else
-                    "Tailscale" if urlsplit(node.base_url).hostname ==
-                    config.backend.gaming_pc_tailscale_host else
-                    "local" if node.name == local else "unknown"
+                    "direct cable"
+                    if urlsplit(node.base_url).hostname
+                    == config.backend.gaming_pc_direct_host
+                    else "Tailscale"
+                    if urlsplit(node.base_url).hostname
+                    == config.backend.gaming_pc_tailscale_host
+                    else "local"
+                    if node.name == local
+                    else "unknown"
                 ),
                 "models": models,
             }
@@ -165,7 +169,8 @@ def compute(nodes: NodesDep, config: ConfigDep) -> dict[str, Any]:
         }
     if config.deep_think.enabled:
         routes["deep think"] = {
-            "node": "gaming-pc", "label": label("gaming-pc"),
+            "node": "gaming-pc",
+            "label": label("gaming-pc"),
             "model": config.deep_think.model,
         }
     if config.brain.adult_model:

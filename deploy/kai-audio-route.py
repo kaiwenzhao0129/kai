@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Select configured PipeWire defaults by node-name fragment; preserve defaults otherwise."""
+"""Select configured PipeWire defaults by node-name fragment.
+
+Preserve defaults otherwise.
+"""
 
 from __future__ import annotations
 
@@ -53,8 +56,11 @@ def main() -> int:
         return 0
     try:
         status = subprocess.run(
-            ["wpctl", "status", "-n"], capture_output=True, text=True,
-            timeout=5, check=True,
+            ["wpctl", "status", "-n"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
         ).stdout
         for kind, selector in selectors.items():
             if not selector:

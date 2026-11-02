@@ -65,8 +65,12 @@ def status(vision: VisionDep) -> VisionStatus:
 
 
 @router.post("/describe", response_model=ImageDescription, summary="Look at this")
-def describe(request: DescribeImageRequest, vision: VisionDep,
-             camera_monitor: CameraMonitorDep, config: ConfigDep) -> ImageDescription:
+def describe(
+    request: DescribeImageRequest,
+    vision: VisionDep,
+    camera_monitor: CameraMonitorDep,
+    config: ConfigDep,
+) -> ImageDescription:
     """Describe a base64 image. The bytes are dropped once described."""
     try:
         data = base64.b64decode(request.image, validate=True)
@@ -88,7 +92,9 @@ def describe(request: DescribeImageRequest, vision: VisionDep,
 
 @router.post("/describe-path", response_model=ImageDescription, summary="Look at that")
 def describe_path(
-    request: DescribePathRequest, vision: VisionDep, config: ConfigDep,
+    request: DescribePathRequest,
+    vision: VisionDep,
+    config: ConfigDep,
     camera_monitor: CameraMonitorDep,
 ) -> ImageDescription:
     """Describe an image already on this machine.
@@ -101,7 +107,9 @@ def describe_path(
     with _vision_lease(camera_monitor, config):
         if config.deep_think.enabled:
             camera_monitor.require_available()
-        return _to_schema(vision.describe(image, Detail(request.detail), request.prompt))
+        return _to_schema(
+            vision.describe(image, Detail(request.detail), request.prompt)
+        )
 
 
 @router.post(
@@ -144,8 +152,9 @@ def camera_live(camera_monitor: CameraMonitorDep) -> dict:
 
 
 @router.put("/camera/live", summary="Control optional live observations")
-def control_camera_live(request: LiveCameraControl,
-                        camera_monitor: CameraMonitorDep) -> dict:
+def control_camera_live(
+    request: LiveCameraControl, camera_monitor: CameraMonitorDep
+) -> dict:
     camera_monitor.set_paused(request.paused)
     camera_monitor.set_enabled(request.enabled)
     return camera_monitor.snapshot()

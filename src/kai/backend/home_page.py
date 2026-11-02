@@ -127,7 +127,8 @@ body::after {
 }
 .shell:not(.chat-open) .talk { display: none; }
 .shell:not(.chat-open) #stage { width: min(72vw, 740px); height: min(68vh, 760px); }
-.stage-controls { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem; margin-top:.55rem; }
+.stage-controls { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem;
+  margin-top:.55rem; }
 .stage-controls button, .settings-toggle, #settings-close, #sync-adopt {
   min-width:48px; min-height:48px; padding:.55rem .8rem; border:1px solid var(--edge);
   border-radius:14px; color:var(--ink); background:var(--panel); font:inherit;
@@ -135,10 +136,12 @@ body::after {
 }
 .stage-controls button[aria-pressed="true"] { background:hsl(var(--mood) / .24); }
 .settings-toggle { position:absolute; top:1rem; right:1rem; z-index:4; }
-.settings-panel { position:fixed; inset:1rem 1rem 1rem auto; width:min(440px,calc(100vw - 2rem));
+.settings-panel { position:fixed; inset:1rem 1rem 1rem auto;
+  width:min(440px,calc(100vw - 2rem));
   padding:1rem; overflow-y:auto; z-index:20; background:var(--bg); }
 .settings-panel[hidden] { display:none; }
-.settings-panel header { display:flex; justify-content:space-between; align-items:center; }
+.settings-panel header { display:flex; justify-content:space-between;
+  align-items:center; }
 .settings-panel label { display:flex; align-items:center; gap:.6rem; min-height:48px; }
 .settings-panel select, .settings-panel input { min-height:44px; }
 .settings-panel details { margin-top:1rem; }
@@ -252,7 +255,8 @@ body::after {
 .dots span:nth-child(3) { animation-delay: .32s; }
 @keyframes think { 0%,100% { opacity: .22; } 50% { opacity: .9; } }
 
-.compose { display: flex; flex-wrap: wrap; gap: .55rem; padding: .7rem .8rem; align-items: flex-end;
+.compose { display: flex; flex-wrap: wrap; gap: .55rem; padding: .7rem .8rem;
+  align-items: flex-end;
   border-top: 1px solid var(--edge); }
 #say {
   flex: 1; resize: none; min-height: 48px; max-height: 8.5rem; padding: .62rem .85rem;
@@ -371,7 +375,8 @@ body {
   background: var(--kai-paper);
 }
 body::before {
-  background: radial-gradient(ellipse at 50% 38%, hsl(var(--mood) / .13), transparent 60%),
+  background: radial-gradient(ellipse at 50% 38%, hsl(var(--mood) / .13), transparent
+    60%),
     radial-gradient(circle at 8% 94%, rgba(173, 123, 58, .13), transparent 32%);
 }
 body::after {
@@ -388,8 +393,10 @@ body::after {
 }
 .stage {
   justify-content: flex-start; gap: .25rem; padding: 4.5rem 1.1rem 1.15rem;
-  background: radial-gradient(circle at 50% 34%, hsl(var(--mood) / .12), transparent 42%),
-    linear-gradient(155deg, var(--kai-raised), var(--kai-surface) 65%, var(--kai-paper));
+  background: radial-gradient(circle at 50% 34%, hsl(var(--mood) / .12), transparent
+    42%),
+    linear-gradient(155deg, var(--kai-raised), var(--kai-surface) 65%,
+      var(--kai-paper));
   isolation: isolate;
 }
 .stage::before, .stage::after {
@@ -418,7 +425,8 @@ body::after {
   flex: none; width: min(78%, 540px); height: min(46vh, 460px);
   margin: .15rem auto .3rem; border-radius: 45% 45% 24px 24px;
   border: 1px solid rgba(173,123,58,.36);
-  background: radial-gradient(ellipse at 50% 58%, hsl(var(--mood) / .2), transparent 62%),
+  background: radial-gradient(ellipse at 50% 58%, hsl(var(--mood) / .2), transparent
+    62%),
     linear-gradient(180deg, rgba(181,204,180,.16), rgba(236,214,168,.1));
   box-shadow: inset 0 -26px 40px rgba(88,73,48,.09),
     0 10px 25px rgba(85,67,37,.08);
@@ -432,7 +440,8 @@ body::after {
   color:var(--kai-ink); margin-top:.15rem; }
 .mood { color:var(--kai-forest); letter-spacing:.16em; font-weight:700; }
 .room-state { display:flex; flex-wrap:wrap; gap:.2rem .7rem; justify-content:center;
-  align-items:center; margin:.35rem 0 .55rem; font-size:.78rem; color:var(--kai-muted); }
+  align-items:center; margin:.35rem 0 .55rem; font-size:.78rem;
+    color:var(--kai-muted); }
 .room-state > * { margin:0; }
 #camera-indicator { color:var(--kai-forest); }
 .settings-panel #sync-status, .settings-panel #presence-status {
@@ -449,7 +458,8 @@ body::after {
 .control-group h2 { margin:0 0 .5rem; color:var(--kai-forest);
   font:700 .68rem/1.2 var(--kai-ui); letter-spacing:.15em; text-transform:uppercase; }
 .control-row { display:flex; flex-wrap:wrap; gap:.4rem; }
-.stage-controls button { display:inline-flex; align-items:center; justify-content:center;
+.stage-controls button { display:inline-flex; align-items:center;
+  justify-content:center;
   gap:.35rem; min-height:54px; flex:1 1 auto; padding:.45rem .65rem;
   border-radius:12px; font-weight:700; line-height:1.15; white-space:nowrap; }
 .stage-controls button[aria-pressed="true"] {
@@ -524,7 +534,8 @@ body::after {
 }
 .settings-panel .tiles { justify-content:flex-start; margin:.8rem 0; }
 .settings-panel .links { justify-content:flex-start; }
-.settings-panel .links a { background:var(--kai-raised); border-color:var(--kai-border); }
+.settings-panel .links a { background:var(--kai-raised);
+  border-color:var(--kai-border); }
 .settings-section { margin-top:1.15rem; padding-top:.85rem;
   border-top:1px solid var(--kai-border); }
 .settings-section h3 { margin:0 0 .55rem; font:1.2rem/1.2 var(--kai-display); }
@@ -557,7 +568,8 @@ body::after {
   .shell.layout-vertical.chat-open { display:grid; grid-template-columns:1fr;
     grid-template-rows:auto auto; height:auto; }
   .stage { min-height:min(100svh, 820px); }
-  .shell:not(.chat-open) #stage, #stage { width:min(80%, 490px); height:min(43vh,490px); }
+  .shell:not(.chat-open) #stage, #stage { width:min(80%, 490px);
+    height:min(43vh,490px); }
   .stage-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .control-group:last-child { grid-column:1 / -1; }
   .talk { min-height:70vh; height:auto; }
@@ -571,7 +583,8 @@ body::after {
   .room-actions a { font-size:0; width:48px; }
   .room-actions a::before { content:"◈"; font-size:1.2rem; }
   #wardrobe-dock { width:48px; }
-  #wardrobe-dock .kai-hud.collapsed header { justify-content:center; padding:0; min-height:48px; }
+  #wardrobe-dock .kai-hud.collapsed header { justify-content:center; padding:0;
+    min-height:48px; }
   #wardrobe-dock .kai-hud.collapsed header b,
   #wardrobe-dock .kai-hud.collapsed header .dot,
   #wardrobe-dock .kai-hud.collapsed header .chev { display:none; }
@@ -693,7 +706,8 @@ body { overflow:hidden; }
 #settings-panel #wardrobe-dock .kai-hud.docked .personas button[aria-pressed="true"],
 #settings-panel #wardrobe-dock .kai-hud.docked .sets button[aria-pressed="true"],
 #settings-panel #wardrobe-dock .kai-hud.docked .presets button.save {
-  color:var(--kai-surface); background:var(--kai-forest); border-color:var(--kai-forest); }
+  color:var(--kai-surface); background:var(--kai-forest);
+    border-color:var(--kai-forest); }
 #settings-panel #wardrobe-dock .kai-hud.docked
   .scenes button:not([aria-pressed="true"]):not(:disabled):hover,
 #settings-panel #wardrobe-dock .kai-hud.docked
@@ -965,9 +979,11 @@ _BODY: Final[str] = """
   <section class="glass stage">
     <header class="room-head">
       <div class="room-identity"><span class="kai-emblem" aria-hidden="true">✦</span>
-        <div><span class="kai-kicker">Companion</span><strong>Kai's room</strong></div></div>
+        <div><span class="kai-kicker">Companion</span><strong>Kai's
+          room</strong></div></div>
       <div class="room-actions">
-        <a class="kai-button" href="/console" aria-label="Open system status">System status</a>
+        <a class="kai-button" href="/console" aria-label="Open system status">System
+          status</a>
         <button type="button" class="kai-button" id="wardrobe-open"
           aria-controls="settings-panel" aria-expanded="false">Wardrobe</button>
         <button type="button" class="kai-button settings-toggle" id="settings-open"
@@ -1012,18 +1028,29 @@ _BODY: Final[str] = """
     <div class="stage-controls" aria-label="Interact with Kai">
       <div class="control-group"><h2>Conversation</h2><div class="control-row">
         <button class="kai-button" type="button" id="chat-toggle" aria-expanded="false"
-          aria-controls="conversation-panel"><span class="control-icon" aria-hidden="true">❝</span><span class="control-label">Talk</span></button>
-        <button class="kai-button" type="button" id="quick-mic"><span class="control-icon" aria-hidden="true">◉</span>Listen</button>
+          aria-controls="conversation-panel"><span class="control-icon"
+            aria-hidden="true">❝</span><span class="control-label">Talk</span></button>
+        <button class="kai-button" type="button" id="quick-mic"><span
+          class="control-icon" aria-hidden="true">◉</span>Listen</button>
       </div></div>
       <div class="control-group"><h2>A little affection</h2><div class="control-row">
-        <button class="kai-button" type="button" data-touch="pat"><span class="control-icon" aria-hidden="true">♡</span>Pet</button>
-        <button class="kai-button" type="button" data-touch="feed"><span class="control-icon" aria-hidden="true">◒</span>Feed</button>
-        <button class="kai-button" type="button" data-touch="hug"><span class="control-icon" aria-hidden="true">✦</span>Hug</button>
+        <button class="kai-button" type="button" data-touch="pat"><span
+          class="control-icon" aria-hidden="true">♡</span>Pet</button>
+        <button class="kai-button" type="button" data-touch="feed"><span
+          class="control-icon" aria-hidden="true">◒</span>Feed</button>
+        <button class="kai-button" type="button" data-touch="hug"><span
+          class="control-icon" aria-hidden="true">✦</span>Hug</button>
       </div></div>
       <div class="control-group"><h2>Time together</h2><div class="control-row">
-        <button class="kai-button" type="button" id="activity-toggle"><span class="control-icon" aria-hidden="true">✧</span><span class="control-label">Join me</span></button>
-        <button class="kai-button" type="button" id="activity-end" hidden>End activity</button>
-        <button class="kai-button" type="button" id="quiet-toggle" aria-pressed="false"><span class="control-icon" aria-hidden="true">☾</span><span class="control-label">Quiet mode</span></button>
+        <button class="kai-button" type="button" id="activity-toggle"><span
+          class="control-icon" aria-hidden="true">✧</span><span
+            class="control-label">Join me</span></button>
+        <button class="kai-button" type="button" id="activity-end" hidden>End
+          activity</button>
+        <button class="kai-button" type="button" id="quiet-toggle"
+          aria-pressed="false"><span class="control-icon"
+            aria-hidden="true">☾</span><span class="control-label">Quiet
+              mode</span></button>
       </div></div>
     </div>
     <div class="followup-card" id="followup-card" hidden aria-live="polite">
@@ -1035,12 +1062,14 @@ _BODY: Final[str] = """
         <button type="button" data-followup-choice="together">Do it together</button>
         <button type="button" data-followup-choice="snooze">Snooze</button>
         <button type="button" data-followup-choice="dismiss">Dismiss</button>
-        <button type="button" data-followup-choice="disable">Don't bring this up again</button>
+        <button type="button" data-followup-choice="disable">Don't bring this up
+          again</button>
       </div>
     </div>
   </section>
 
-  <section class="glass talk" id="conversation-panel" aria-label="Conversation with Kai">
+  <section class="glass talk" id="conversation-panel"
+    aria-label="Conversation with Kai">
     <header class="talk-head"><div class="conversation-title">
       <span class="kai-kicker">Your story</span>
       <h2>Conversation</h2>
@@ -1048,7 +1077,8 @@ _BODY: Final[str] = """
         Connecting to today's conversation…</p></div>
       <div><button class="kai-button" type="button" id="layout-open"
         aria-label="Choose conversation layout">View</button>
-      <button class="kai-button" type="button" id="chat-close" aria-label="Close conversation">Close</button></div></header>
+      <button class="kai-button" type="button" id="chat-close"
+        aria-label="Close conversation">Close</button></div></header>
     <div id="log"><p class="empty">Say something to Kai.</p></div>
     <form class="compose" id="compose">
       <textarea id="say" rows="1" placeholder="Talk to Kai&#8230;"
@@ -1065,15 +1095,18 @@ _BODY: Final[str] = """
       <button id="new-chat" type="button"
         title="Start a separate conversation">New chat</button>
       <button id="chat-list-toggle" type="button" aria-expanded="false"
-        aria-controls="chat-list" title="Return to an earlier conversation">Chats</button>
+        aria-controls="chat-list"
+          title="Return to an earlier conversation">Chats</button>
       <button id="send" type="submit">Send</button>
-      <button id="deep-think" type="submit" disabled title="Checking Gaming PC availability">Deep Think</button>
+      <button id="deep-think" type="submit" disabled
+        title="Checking Gaming PC availability">Deep Think</button>
       <span id="deep-think-reason" role="status">Checking Gaming PC…</span>
     </form>
     <div id="chat-list" hidden aria-label="Earlier conversations"></div>
   </section>
 </div>
-<aside class="glass settings-panel" id="settings-panel" hidden aria-label="Kai settings">
+<aside class="glass settings-panel" id="settings-panel" hidden
+  aria-label="Kai settings">
   <header><div><span class="kai-kicker">The room menu</span><h2>Settings</h2></div>
     <button class="kai-button" type="button" id="settings-close">Close</button></header>
   <nav class="settings-nav" role="tablist" aria-label="Settings categories">
@@ -1213,7 +1246,8 @@ _BODY: Final[str] = """
         <button type="button" id="suggestion-dismiss">Dismiss</button></div>
     </div>
     <details><summary>Add a specific reminder</summary><form id="followup-form">
-      <input id="followup-text" placeholder="Something to revisit" aria-label="Follow-up topic">
+      <input id="followup-text" placeholder="Something to revisit"
+        aria-label="Follow-up topic">
       <input id="followup-when" type="datetime-local" aria-label="Follow-up time">
       <button type="submit">Remind me</button>
     </form></details>
@@ -1286,7 +1320,8 @@ const MOOD_HUE = {
 
 const shell = document.querySelector(".shell");
 const layoutMode = document.getElementById("layout-mode");
-try { layoutMode.value = localStorage.getItem("kai.layout-mode") || "auto"; } catch (_) {}
+try { layoutMode.value = localStorage.getItem("kai.layout-mode") || "auto"; } catch
+  (_) {}
 function applyLayout() {
   shell.classList.toggle("layout-horizontal", layoutMode.value === "horizontal");
   shell.classList.toggle("layout-vertical", layoutMode.value === "vertical");
@@ -1355,7 +1390,8 @@ function openChat(open) {
 }
 document.getElementById("view-room").addEventListener("click", () => openChat(false));
 document.getElementById("view-talk").addEventListener("click", () => openChat(true));
-chatToggle.addEventListener("click", () => openChat(!shell.classList.contains("chat-open")));
+chatToggle.addEventListener("click", () =>
+  openChat(!shell.classList.contains("chat-open")));
 document.getElementById("chat-close").addEventListener("click", () => {
   openChat(false);
   chatToggle.focus();
@@ -1412,7 +1448,8 @@ document.addEventListener("keydown", (event) => {
 });
 const rateControl = document.getElementById("voice-rate");
 try { rateControl.value = localStorage.getItem("kai.voice-rate") || "1"; } catch (_) {}
-if (!Array.from(rateControl.options).some((option) => option.value === rateControl.value)) {
+if (!Array.from(rateControl.options).some((option) => option.value ===
+  rateControl.value)) {
   rateControl.value = "1";
 }
 window.KaiVoiceRate = Number(rateControl.value);
@@ -1540,10 +1577,12 @@ async function refreshCamera() {
     if (!response.ok) throw new Error("unavailable");
     const status = await response.json();
     cameraMode.value = !status.enabled ? "disabled" :
-      status.state === "paused" && status.reason === "paused by the user" ? "paused" : "enabled";
+      status.state === "paused" && status.reason === "paused by the user" ? "paused"
+        : "enabled";
     document.getElementById("camera-note").textContent =
       `Camera ${status.state}: ${status.reason}` +
-      (status.last_seen ? ` · last observation ${new Date(status.last_seen).toLocaleString()}` : "");
+      (status.last_seen ? ` · last observation ${
+        new Date(status.last_seen).toLocaleString()}` : "");
     document.getElementById("camera-indicator").textContent =
       status.camera_active ? "Camera active" : status.enabled ?
       `Camera ${status.state}` : "Camera off";
@@ -1560,7 +1599,8 @@ async function refreshCamera() {
     window.KaiCameraState = status.state;
   } catch (_) {
     document.getElementById("camera-note").textContent = "Camera status unavailable.";
-    document.getElementById("camera-indicator").textContent = "Camera status unavailable";
+    document.getElementById("camera-indicator").textContent =
+      "Camera status unavailable";
     window.KaiPresence = presenceOverride?.value || "unknown";
     document.getElementById("presence-status").textContent = presenceOverride
       ? `Presence: ${presenceOverride.value} (your correction, 30 min)`
@@ -1615,7 +1655,8 @@ function capabilityStatusText(status, checkedAt) {
     status.voice_health?.degraded ? "Voice fallback active" : "Voice available";
   const memory = Number.isInteger(status.memories) ? "Saved memory inventory reported" :
     "Saved memory status unknown";
-  const compute = Number.isInteger(status.nodes_present) && Number.isInteger(status.nodes)
+  const compute = Number.isInteger(status.nodes_present) &&
+    Number.isInteger(status.nodes)
     ? `Compute inventory ${status.nodes_present}/${status.nodes} reported` :
       "Compute inventory unknown";
   return `${chat} · ${voice} · ${memory} · ${compute} · ` +
@@ -1688,7 +1729,8 @@ async function refreshHealth() {
       (health.checks_last_run
         ? `Checks last ran ${new Date(health.checks_last_run).toLocaleString()}`
         : "No recorded check run") +
-      (state === "skipped" ? ". Skipped checks are not passing; open Console for the reason." :
+      (state === "skipped" ?
+        ". Skipped checks are not passing; open Console for the reason." :
         ". Open Console for check evidence.");
   } catch (_) {
     tile("t-checks", "unavailable", "bad");
@@ -1813,9 +1855,12 @@ let deepThinkReady = false;
 let deepThinkCheck = 0;
 function deepThinkLabel(reason) {
   if (/not enabled/i.test(reason)) return "Deep Think is not enabled.";
-  if (/not definitely idle|workload changed/i.test(reason)) return "Gaming PC is busy or its activity is unknown.";
-  if (/Vision is using|Vision claimed/i.test(reason)) return "Gaming PC is busy with vision.";
-  if (/not installed/i.test(reason)) return "Deep Think model is unavailable on Gaming PC.";
+  if (/not definitely idle|workload changed/i.test(reason))
+    return "Gaming PC is busy or its activity is unknown.";
+  if (/Vision is using|Vision claimed/i.test(reason))
+    return "Gaming PC is busy with vision.";
+  if (/not installed/i.test(reason))
+    return "Deep Think model is unavailable on Gaming PC.";
   return "Gaming PC is unreachable or Deep Think is unavailable.";
 }
 async function refreshDeepThink() {
@@ -1823,7 +1868,8 @@ async function refreshDeepThink() {
   deepThinkReady = false;
   deepThinkButton.disabled = true;
   try {
-    const response = await fetch("/chat/deep-think/status", {credentials:"same-origin", cache:"no-store"});
+    const response = await fetch("/chat/deep-think/status",
+      {credentials:"same-origin", cache:"no-store"});
     if (!response.ok) throw new Error("status unavailable");
     const status = await response.json();
     if (check !== deepThinkCheck) return false;
@@ -1832,7 +1878,8 @@ async function refreshDeepThink() {
       ? "Gaming PC ready for Deep Think" : deepThinkLabel(status.reason || "");
   } catch (_) {
     if (check !== deepThinkCheck) return false;
-    deepThinkReason.textContent = "Deep Think status unavailable. Try again when connected.";
+    deepThinkReason.textContent =
+      "Deep Think status unavailable. Try again when connected.";
   }
   deepThinkButton.disabled = !deepThinkReady || send.disabled;
   deepThinkButton.title = deepThinkReason.textContent;
@@ -1853,7 +1900,8 @@ async function openChatList() {
     return;
   }
   chatList.replaceChildren();
-  const response = await fetch("/memory/conversations?limit=30", {credentials:"same-origin"});
+  const response = await fetch("/memory/conversations?limit=30",
+    {credentials:"same-origin"});
   if (!response.ok) throw new Error("Chat list unavailable");
   const chats = await response.json();
   const heading = document.createElement("h3");
@@ -1865,7 +1913,9 @@ async function openChatList() {
     button.type = "button";
     const date = new Date(chat.started_at).toLocaleDateString(undefined,
       {month:"short", day:"numeric"});
-    button.textContent = `${chat.id === conversation ? "Current · " : ""}${chat.title || `Chat ${chat.id}`} · ${date} · ${chat.turn_count} turns`;
+    button.textContent = `${chat.id === conversation ? "Current · " : ""}` +
+      `${chat.title || `Chat ${chat.id}`} · ${date} · ` +
+      `${chat.turn_count} turns`;
     button.setAttribute("aria-current", String(chat.id === conversation));
     button.addEventListener("click", async () => {
       if (send.disabled || recording) return;
@@ -1914,7 +1964,8 @@ try { deviceControl.value = localStorage.getItem("kai.device-id") || inferredDev
 catch (_) { deviceControl.value = inferredDevice; }
 if (deviceControl.value === "unknown" && inferredDevice !== "unknown")
   deviceControl.value = inferredDevice;
-if (!["unknown", "venus", "gaming-pc"].includes(deviceControl.value)) deviceControl.value = "unknown";
+if (!["unknown", "venus", "gaming-pc"].includes(deviceControl.value))
+  deviceControl.value = "unknown";
 deviceControl.addEventListener("change", () => {
   try { localStorage.setItem("kai.device-id", deviceControl.value); } catch (_) {}
 });
@@ -2369,8 +2420,9 @@ function clearSuggestion() {
 function suggestFromConversation(text, sourceId) {
   // Suggest only from an explicit future-oriented statement; vague or
   // sensitive inferences must not become proactive topics on their own.
-  const match = /^(?:let's|we should|can we) (?:revisit|check|follow up on) (.+?) tomorrow[.!?]?$/i
-    .exec(text.trim());
+  const match = new RegExp(
+    "^(?:let's|we should|can we) (?:revisit|check|follow up on) " +
+    "(.+?) tomorrow[.!?]?$", "i").exec(text.trim());
   if (!match || !sourceId) return;
   const topic = match[1].trim();
   if (!topic || topic.length > 160) return;
@@ -2438,7 +2490,8 @@ async function refreshFollowups() {
     review.replaceChildren();
     for (const item of list.followups) {
       const line = document.createElement("div");
-      line.textContent = `${item.topic} · ${item.state} · ${new Date(item.due_at).toLocaleString()} `;
+      line.textContent = `${item.topic} · ${item.state} · ` +
+        `${new Date(item.due_at).toLocaleString()} `;
       const clear = document.createElement("button");
       clear.type = "button";
       clear.textContent = "Clear";
@@ -2544,7 +2597,8 @@ const followupWhen = document.getElementById("followup-when");
 const tomorrow = new Date();
 tomorrow.setDate(tomorrow.getDate() + 1);
 tomorrow.setHours(9, 0, 0, 0);
-followupWhen.value = [tomorrow.getFullYear(), String(tomorrow.getMonth() + 1).padStart(2,"0"),
+followupWhen.value = [tomorrow.getFullYear(), String(tomorrow.getMonth() +
+  1).padStart(2,"0"),
   String(tomorrow.getDate()).padStart(2,"0")].join("-") + "T09:00";
 followupForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2564,7 +2618,8 @@ followupForm.addEventListener("submit", async (event) => {
 });
 refreshFollowups();
 setInterval(refreshFollowups, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFollowups(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden)
+  refreshFollowups(); });
 
 window.addEventListener("kai-speech-interrupt", () => voice.stop({ notify: false }));
 window.addEventListener("kai-audio-output", (event) => {
@@ -2903,7 +2958,8 @@ adultBox.addEventListener("change", () => {
 });
 try { speakBox.checked = localStorage.getItem("kai-speak") !== "off"; } catch (_) {}
 function speaking() {
-  return !quietMode && voiceReady && speakBox.checked && window.KaiAudioOutputEnabled !== false;
+  return !quietMode && voiceReady && speakBox.checked && window.KaiAudioOutputEnabled
+    !== false;
 }
 
 const voice = (() => {

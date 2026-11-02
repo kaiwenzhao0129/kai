@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -59,13 +58,15 @@ def test_hardware_mapper_applies_signed_device_state_to_host_controls(monkeypatc
     calls = []
     monkeypatch.setattr(mapper, "_run", lambda *args: calls.append(args) or "")
     monkeypatch.setenv("KAI_DISPLAY_BACKEND", "x11")
-    mapper._apply({
-        "audio_output_enabled": False,
-        "audio_output_volume_percent": 28,
-        "audio_input_enabled": True,
-        "display_dimming_percent": 44,
-        "display_power_on": False,
-    })
+    mapper._apply(
+        {
+            "audio_output_enabled": False,
+            "audio_output_volume_percent": 28,
+            "audio_input_enabled": True,
+            "display_dimming_percent": 44,
+            "display_power_on": False,
+        }
+    )
     assert calls == [
         ("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"),
         ("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "28%"),
@@ -79,22 +80,33 @@ def _signed_headers(secret: str, body: bytes) -> dict[str, str]:
     timestamp = str(int(time.time()))
     nonce = "phase11-" + str(time.time_ns())
     signature = hmac.new(
-        secret.encode(), timestamp.encode() + b"." + nonce.encode() + b"." + body,
+        secret.encode(),
+        timestamp.encode() + b"." + nonce.encode() + b"." + body,
         hashlib.sha256,
     ).hexdigest()
     return {
-        "Content-Type": "application/json", "X-Kai-Timestamp": timestamp,
-        "X-Kai-Nonce": nonce, "X-Kai-Signature": signature,
+        "Content-Type": "application/json",
+        "X-Kai-Timestamp": timestamp,
+        "X-Kai-Nonce": nonce,
+        "X-Kai-Signature": signature,
     }
 
 
-@pytest.mark.parametrize(("payload", "expected"), [
-    ({"command": "audio_output_volume", "level": 37}, "audio_output_volume_percent"),
-    ({"command": "display_dimming", "level": 42}, "display_dimming_percent"),
-    ({"command": "display_power", "enabled": False}, "display_power_on"),
-    ({"command": "audio_input", "enabled": False}, "audio_input_enabled"),
-])
-def test_signed_macro_updates_validated_hardware_state(client, monkeypatch, payload, expected):
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            {"command": "audio_output_volume", "level": 37},
+            "audio_output_volume_percent",
+        ),
+        ({"command": "display_dimming", "level": 42}, "display_dimming_percent"),
+        ({"command": "display_power", "enabled": False}, "display_power_on"),
+        ({"command": "audio_input", "enabled": False}, "audio_input_enabled"),
+    ],
+)
+def test_signed_macro_updates_validated_hardware_state(
+    client, monkeypatch, payload, expected
+):
     from kai.backend.routes import device as device_routes
 
     # TestClient's synthetic peer name is not an IP. Keep this focused on HMAC
@@ -107,11 +119,14 @@ def test_signed_macro_updates_validated_hardware_state(client, monkeypatch, payl
         backend=replace(client.app.state.config.backend, device_webhook_secret=secret),
     )
     body = json.dumps(payload, separators=(",", ":")).encode()
-    response = client.post("/device/trigger", content=body,
-                           headers=_signed_headers(secret, body))
+    response = client.post(
+        "/device/trigger", content=body, headers=_signed_headers(secret, body)
+    )
     assert response.status_code == 200, response.text
     assert response.json()["accepted"] is True
-    assert client.get("/device").json()[expected] == payload.get("level", payload.get("enabled"))
+    assert client.get("/device").json()[expected] == payload.get(
+        "level", payload.get("enabled")
+    )
 
 
 def test_signed_macro_refuses_unsigned_or_out_of_range_controls(client, monkeypatch):
@@ -123,12 +138,17 @@ def test_signed_macro_refuses_unsigned_or_out_of_range_controls(client, monkeypa
         client.app.state.config,
         backend=replace(client.app.state.config.backend, device_webhook_secret=secret),
     )
-    response = client.post("/device/trigger", json={
-        "command": "audio_output_volume", "level": 140,
-    })
+    response = client.post(
+        "/device/trigger",
+        json={
+            "command": "audio_output_volume",
+            "level": 140,
+        },
+    )
     assert response.status_code == 401
 
     body = b'{"command":"audio_output_volume","level":140}'
-    response = client.post("/device/trigger", content=body,
-                           headers=_signed_headers(secret, body))
+    response = client.post(
+        "/device/trigger", content=body, headers=_signed_headers(secret, body)
+    )
     assert response.status_code == 422

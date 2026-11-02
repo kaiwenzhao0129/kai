@@ -331,20 +331,29 @@ class AuthMiddleware(BaseHTTPMiddleware):
             RELATIONSHIP.match(request.url.path)
         )
         followup_control = (
-            request.method == "PUT" and request.url.path == "/followups/settings"
-        ) or (
-            request.method == "POST" and bool(re.fullmatch(
-                r"/followups/\d+/choice", request.url.path
-            ))
-        ) or (
-            request.method == "DELETE" and bool(re.fullmatch(
-                r"/followups/\d+", request.url.path
-            ))
+            (request.method == "PUT" and request.url.path == "/followups/settings")
+            or (
+                request.method == "POST"
+                and bool(re.fullmatch(r"/followups/\d+/choice", request.url.path))
+            )
+            or (
+                request.method == "DELETE"
+                and bool(re.fullmatch(r"/followups/\d+", request.url.path))
+            )
         )
-        camera_control = (request.method == "PUT" and
-                          request.url.path == "/vision/camera/live")
-        return (reading or talking or switching or tidying or dressing
-                or relating or followup_control or camera_control)
+        camera_control = (
+            request.method == "PUT" and request.url.path == "/vision/camera/live"
+        )
+        return (
+            reading
+            or talking
+            or switching
+            or tidying
+            or dressing
+            or relating
+            or followup_control
+            or camera_control
+        )
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in OPEN_PATHS:

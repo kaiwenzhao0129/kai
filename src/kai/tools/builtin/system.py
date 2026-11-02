@@ -22,15 +22,16 @@ class SystemStatus:
 
     def run(self, arguments: Mapping[str, Any]) -> Result:
         del arguments
-        load = os.getloadavg()
+        load_average = getattr(os, "getloadavg", None)
+        load = load_average() if callable(load_average) else (None, None, None)
         data = {
             "system": platform.system(),
             "release": platform.release(),
             "machine": platform.machine(),
             "cpus": os.cpu_count(),
-            "load_1m": round(load[0], 2),
-            "load_5m": round(load[1], 2),
-            "load_15m": round(load[2], 2),
+            "load_1m": round(load[0], 2) if load[0] is not None else None,
+            "load_5m": round(load[1], 2) if load[1] is not None else None,
+            "load_15m": round(load[2], 2) if load[2] is not None else None,
         }
         output = (
             f"{data['system']} {data['release']} on {data['machine']}, "

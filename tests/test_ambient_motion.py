@@ -50,7 +50,10 @@ assert(pose.resting > 0 && Math.abs(pose.balance) < 0.01);
 """
     result = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=ROOT, text=True, capture_output=True, check=False,
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
 
@@ -58,8 +61,11 @@ assert(pose.resting > 0 && Math.abs(pose.balance) < 0.01);
 def test_avatar_wires_existing_activity_and_quiet_controls() -> None:
     avatar = (ROOT / "src/kai/backend/avatar/kai-avatar.js").read_text(encoding="utf-8")
     home = (ROOT / "src/kai/backend/home_page.py").read_text(encoding="utf-8")
-    assert 'this.ambientMotion.setState(this.currentActivity, this.currentEmotion)' in avatar
-    assert 'body?.gesture || body?.holding' in avatar
+    assert (
+        "this.ambientMotion.setState(this.currentActivity, this.currentEmotion)"
+        in avatar
+    )
+    assert "body?.gesture || body?.holding" in avatar
     assert 'window.addEventListener("kai-quiet-mode"' in avatar
     assert 'window.addEventListener("kai-rest-mode"' in avatar
     assert 'window.dispatchEvent(new CustomEvent("kai-quiet-mode"' in home

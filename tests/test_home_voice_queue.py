@@ -44,7 +44,8 @@ class Context {
   state = 'running'; destination = {};
   createAnalyser() { return {connect() {}, fftSize: 0, frequencyBinCount: 0}; }
   createBufferSource() {
-    const item = {playbackRate: {value: 1}, connect() {}, start() { sources.push(item); },
+    const item = {playbackRate: {value: 1}, connect() {},
+      start() { sources.push(item); },
       stop() { item.onended?.(); }};
     return item;
   }

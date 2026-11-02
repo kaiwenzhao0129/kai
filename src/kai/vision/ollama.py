@@ -20,7 +20,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import Future, TimeoutError as FutureTimeout
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from typing import Any
 
@@ -90,7 +91,9 @@ class OllamaVision:
     def last_queue_latency_ms(self) -> float | None:
         return getattr(self._thread_state, "queue_latency_ms", None)
 
-    def submit(self, data: bytes, image_format: str, prompt: str) -> Future[QueuedVisionResult]:
+    def submit(
+        self, data: bytes, image_format: str, prompt: str
+    ) -> Future[QueuedVisionResult]:
         future: Future[QueuedVisionResult] = Future()
         self._ensure_worker()
         try:
@@ -137,7 +140,9 @@ class OllamaVision:
             result = future.result(timeout=self.timeout * 2 + 5)
         except FutureTimeout as exc:
             future.cancel()
-            raise VisionUnavailableError("vision request timed out in the worker queue") from exc
+            raise VisionUnavailableError(
+                "vision request timed out in the worker queue"
+            ) from exc
         self._thread_state.queue_latency_ms = result.queue_latency_ms
         return result.text
 

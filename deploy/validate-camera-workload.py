@@ -101,7 +101,9 @@ def request_json_with_fallback(
     raise last_error  # type: ignore[misc]
 
 
-def vision_node_aligned(raw: str, vision_url: str, *, deep_enabled: bool = False) -> bool:
+def vision_node_aligned(
+    raw: str, vision_url: str, *, deep_enabled: bool = False
+) -> bool:
     """Require the explicitly scoped Ollama satellite, without probing it."""
     gaming = []
     seen = set()
@@ -127,7 +129,11 @@ def vision_node_aligned(raw: str, vision_url: str, *, deep_enabled: bool = False
                 )
             )
     return bool(vision_url) and gaming == [
-        ("vision-deep" if deep_enabled else "vision-only", "ollama", vision_url.rstrip("/"))
+        (
+            "vision-deep" if deep_enabled else "vision-only",
+            "ollama",
+            vision_url.rstrip("/"),
+        )
     ]
 
 
@@ -167,8 +173,9 @@ def main() -> int:
         env.get("KAI_GAMING_PC_TAILSCALE_HOST", "").strip() or "100.114.70.81"
     )
     deep_enabled = env.get("KAI_DEEP_THINK_ENABLED", "false").lower() == "true"
-    node_match = vision_node_aligned(env.get("KAI_NODES", ""), vision_url,
-                                     deep_enabled=deep_enabled)
+    node_match = vision_node_aligned(
+        env.get("KAI_NODES", ""), vision_url, deep_enabled=deep_enabled
+    )
     role_label = "vision-deep" if deep_enabled else "vision-only"
     failures += not check(
         "Gaming PC node alignment",

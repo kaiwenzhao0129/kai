@@ -94,7 +94,9 @@ def test_text_turn_mood_reaches_websocket_and_worker_consolidates(
             )
             reader.start()
             worker.start()
-            assert finished.wait(timeout=10), client.app.state.consolidation_status.snapshot()
+            assert finished.wait(timeout=10), (
+                client.app.state.consolidation_status.snapshot()
+            )
             worker.join(timeout=5)
             reader.join(timeout=2)
             assert not worker.is_alive()
