@@ -74,7 +74,10 @@ class FleetMonitor:
             self._config.vision, "fallback_base_url", ""
         ).rstrip("/")
         workload_url = self._config.camera.workload_url
-        pc = _http_json(workload_url) if workload_url else None
+        # Windows samples foreground activity and its selected GPU in series.
+        # Keep the other fleet probes fast, but allow this safety endpoint to
+        # finish rather than reporting an idle PC as unreachable.
+        pc = _http_json(workload_url, timeout=4.5) if workload_url else None
         vision = _http_json(f"{vision_url}/api/tags") if vision_url else None
         active_url = vision_url if vision is not None else ""
         if vision is None and fallback_url and fallback_url != vision_url:

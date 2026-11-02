@@ -216,7 +216,54 @@ adds an optional `gaming-pc[vision-deep]` role only when
 and ordinary chat still cannot route to that node. The deployed `vision-only`
 role remains the default.
 
-To remove the PC detector, run elevated PowerShell:
+To upgrade the existing Windows workload task, use an **elevated Windows
+PowerShell** session in a clean checkout of the intended revision. The
+installer owns `C:\ProgramData\Kai\kai-camera-workload.ps1` and the `Kai Camera
+Workload Status` scheduled task; do not copy over that installed file directly.
+It checks the existing Venus-only firewall scope and refuses a mismatch rather
+than widening or recreating the rule. It backs up the installed script and
+exports the task XML to a timestamped directory under
+`C:\ProgramData\Kai\backups\`, verifies the script hash and XML, stops the old
+task, installs the checked-in script, preserves the task's existing principal,
+trigger and restart settings, then starts it. Before
+running, inspect the exact Git diff and confirm the task still points to that
+ProgramData script:
+
+```powershell
+git status --short
+git diff HEAD~1 HEAD -- deploy/windows src/kai/backend/camera_monitor.py src/kai/backend/fleet.py
+Get-ScheduledTask -TaskName 'Kai Camera Workload Status' | Select-Object -ExpandProperty Actions
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\install-kai-camera-workload.ps1 -PreflightOnly
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\install-kai-camera-workload.ps1
+```
+
+The task binds only its configured Gaming PC Tailscale address and accepts only
+Venus's Tailscale address. A temporarily absent bind address is retried for at
+most 12 attempts at five-second intervals; a port conflict fails immediately.
+Startup-only messages go to `C:\ProgramData\Kai\workload-startup.log` (rotated
+at 256 KiB) and contain no foreground application names. Task Scheduler's
+three one-minute restarts remain a separate bounded recovery path. Check that
+the task is Running and that port 11435 listens on the expected address, then
+verify `/status` **from Venus**. Report only `busy`, the GPU fields, and the
+unavailable reason; do not log `app` or other private activity details.
+
+If the upgrade regresses, stop the task and restore the exact backup directory
+printed by the installer from an elevated PowerShell session:
+
+```powershell
+$backup = 'C:\ProgramData\Kai\backups\workload-YYYYMMDD-HHMMSS' # replace with printed path
+Stop-ScheduledTask -TaskName 'Kai Camera Workload Status'
+Copy-Item -LiteralPath (Join-Path $backup 'kai-camera-workload.ps1') -Destination 'C:\ProgramData\Kai\kai-camera-workload.ps1' -Force
+Register-ScheduledTask -TaskName 'Kai Camera Workload Status' -Xml (Get-Content -LiteralPath (Join-Path $backup 'task.xml') -Raw) -Force
+Start-ScheduledTask -TaskName 'Kai Camera Workload Status'
+```
+
+The firewall rule is not changed during this rollback. If the update also
+changed Venus code, revert that Git revision on `main` and use the documented
+`~/kai/deploy.sh` gate to restore the previous backend; do not edit
+`~/kai/app` directly.
+
+To remove the PC detector entirely, run elevated PowerShell:
 
 ```powershell
 Unregister-ScheduledTask -TaskName "Kai Camera Workload Status" -Confirm:$false

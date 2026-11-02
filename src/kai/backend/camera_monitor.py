@@ -111,7 +111,7 @@ class CameraMonitor:
         ):
             return False, "camera vision is restricted to the gaming-pc node"
         try:
-            workload = self._request_json(self.config.workload_url)
+            workload = self._request_json(self.config.workload_url, timeout=4.5)
         except (OSError, ValueError, urllib.error.URLError) as exc:
             return False, f"Gaming PC workload status is unavailable: {exc}"
         if workload.get("busy") is not False:
@@ -142,7 +142,7 @@ class CameraMonitor:
             return {"state": "unavailable", "busy": None,
                     "reason": "Gaming PC workload monitor is not configured"}
         try:
-            data = self._request_json(self.config.workload_url)
+            data = self._request_json(self.config.workload_url, timeout=4.5)
         except (OSError, ValueError, urllib.error.URLError) as exc:
             return {"state": "unavailable", "busy": None, "reason": str(exc)}
         busy = data.get("busy")

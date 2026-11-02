@@ -206,9 +206,14 @@ def test_camera_pause_and_disable_survive_monitor_recreation(tmp_path):
 def test_gaming_workload_requires_definite_signal():
     monitor = CameraMonitor(CameraConfig(workload_url="mock://workload"),
         VisionConfig(), NodesConfig(), camera=object(), vision=Vision())
-    monitor._request_json = lambda url: {"busy": True, "app": "game", "reason": "GPU"}
+    timeouts = []
+    def response(url, timeout=3.0):
+        timeouts.append(timeout)
+        return {"busy": True, "app": "game", "reason": "GPU"}
+    monitor._request_json = response
     assert monitor.workload_snapshot()["busy"] is True
-    monitor._request_json = lambda url: {"busy": "maybe"}
+    assert timeouts == [4.5]
+    monitor._request_json = lambda url, timeout=3.0: {"busy": "maybe"}
     assert monitor.workload_snapshot()["state"] == "unknown"
 
 
