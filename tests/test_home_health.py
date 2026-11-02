@@ -31,9 +31,9 @@ const fetch = async (url, {signal}) => {
 };
 (async () => {
   for (const state of ['passing', 'failing', 'skipped', 'unknown', 'stale']) {
-    response = {checks_state: state};
+    response = {checks_state: state, checks_skipped: state === 'skipped' ? 1 : 0};
     await refreshHealth();
-    assert.equal(shown[1], state);
+    assert.equal(shown[1], state === 'skipped' ? '1 skipped' : state);
     assert.equal(shown[2], state === 'passing' ? '' :
       state === 'failing' ? 'bad' : 'warn');
   }

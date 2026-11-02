@@ -199,6 +199,8 @@ body::after {
 .tile b { color: var(--ink); font-weight: 500; }
 .tile.warn b { color: var(--warn); }
 .tile.bad  b { color: var(--dead); }
+.tile[href] { min-height:44px; align-items:center; text-decoration:none; }
+.tile[href]:focus-visible { outline:3px solid var(--kai-gold); outline-offset:2px; }
 .links { margin-top: 1rem; display: flex; flex-wrap: wrap;
   justify-content: center; gap: .55rem; }
 .links a {
@@ -1147,7 +1149,7 @@ _BODY: Final[str] = """
   <div id="sync-status">History: connecting</div>
   <div class="tiles">
     <span class="tile" id="t-nodes">nodes <b>-</b></span>
-    <span class="tile" id="t-checks">checks <b>-</b></span>
+    <a class="tile" id="t-checks" href="/console">checks <b>-</b></a>
     <span class="tile" id="t-memories">memories <b>-</b></span>
     <span class="tile" id="t-model">model <b>-</b></span>
   </div><p id="status-checked">System readings have not arrived.</p>
@@ -1599,6 +1601,21 @@ function tile(id, value, tone) {
 
 let voiceReady = false;   // does this host have a voice? (`/status`)
 
+function capabilityStatusText(status, checkedAt) {
+  const chat = status.brain_available ? "Chat service reported available" :
+    "Chat service unavailable";
+  const voice = !status.voice_available ? "Voice unavailable" :
+    status.voice_health?.degraded ? "Voice fallback active" : "Voice available";
+  const memory = Number.isInteger(status.memories) ? "Saved memory inventory reported" :
+    "Saved memory status unknown";
+  const compute = Number.isInteger(status.nodes_present) && Number.isInteger(status.nodes)
+    ? `Compute inventory ${status.nodes_present}/${status.nodes} reported` :
+      "Compute inventory unknown";
+  return `${chat} · ${voice} · ${memory} · ${compute} · ` +
+    `checked ${checkedAt}. Model availability is not a generation check; ` +
+    "open Console for current device evidence.";
+}
+
 async function refreshStatus() {
   try {
     const response = await fetch("/status");
@@ -1631,8 +1648,7 @@ async function refreshStatus() {
     // for it. The first reply after switching waits while the model loads.
     document.getElementById("adult-row").hidden = !status.adult_available;
     document.getElementById("status-checked").textContent =
-      `Status fetched ${new Date().toLocaleTimeString()} · ` +
-      "model availability is reported, not a generation check.";
+      capabilityStatusText(status, new Date().toLocaleTimeString());
   } catch (err) {
     tile("t-nodes", "unavailable", "bad");
     tile("t-memories", "unavailable", "bad");
@@ -1657,11 +1673,16 @@ async function refreshHealth() {
     const health = await response.json();
     const state = health.checks_state || "unknown";
     const tone = ["failing", "unavailable"].includes(state) ? "bad" : "warn";
-    tile("t-checks", state, state === "passing" ? "" : tone);
+    const skipped = Number.isInteger(health.checks_skipped) && health.checks_skipped > 0
+      ? health.checks_skipped : 0;
+    tile("t-checks", state === "skipped" ? `${skipped || "some"} skipped` : state,
+      state === "passing" ? "" : tone);
     if (typeof document !== "undefined") document.getElementById("t-checks").title =
-      health.checks_last_run
+      (health.checks_last_run
         ? `Checks last ran ${new Date(health.checks_last_run).toLocaleString()}`
-        : "No recorded check run";
+        : "No recorded check run") +
+      (state === "skipped" ? ". Skipped checks are not passing; open Console for the reason." :
+        ". Open Console for check evidence.");
   } catch (_) {
     tile("t-checks", "unavailable", "bad");
     if (typeof document !== "undefined")
