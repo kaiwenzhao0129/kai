@@ -7,6 +7,8 @@ what it is in the middle of, and that offering fewer tools never quietly becomes
 
 from __future__ import annotations
 
+import logging
+
 from kai.backend.context import (
     CONDITION_LIMIT,
     CONDITION_PREAMBLE,
@@ -20,6 +22,15 @@ from kai.backend.context import (
 
 def _schema(name: str, description: str) -> dict:
     return {"function": {"name": name, "description": description}}
+
+
+def test_tool_selection_diagnostics_do_not_log_unmatched_prompt(caplog) -> None:
+    prompt = "Synthetic private question without a matching tool"
+    schemas = [_schema(f"tool_{index}", "checks device status") for index in range(12)]
+    with caplog.at_level(logging.DEBUG, logger="kai.backend.context"):
+        selected, _ = ContextBuilder().select_tools(prompt, schemas)
+    assert selected
+    assert prompt not in caplog.text
 
 
 REGISTRY = [

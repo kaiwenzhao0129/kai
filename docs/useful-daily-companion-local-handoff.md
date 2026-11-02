@@ -47,6 +47,12 @@ It changes only diagnostics, not memory contents, retrieval, or retention.
 The synthetic-record regression test asserts those strings are absent from
 captured logs.
 
+A third local diagnostic pass removes spoken text from Piper and GPT-SoVITS
+timing logs and removes the unmatched user prompt from tool-selection logs.
+Synthetic speech and tool-selection tests assert that the raw text is absent
+while the normal operations still complete. Other application diagnostics may
+still need a privacy review before claiming that all logs are content-free.
+
 ## Validation and remaining work
 
 - `pytest tests/test_memory_pause_ui.py tests/test_phase22_memory_ui.py
@@ -61,6 +67,14 @@ captured logs.
 - The added privacy log test passed with the other two pause tests (**3 passed**).
   The memory module still has unrelated pre-existing Ruff line-length and
   formatting failures; no linter rule was disabled.
+- `pytest tests/test_voice.py tests/test_context.py -q`: **71 passed**, one
+  existing Starlette/httpx warning. `git diff --check` passed. Targeted Ruff
+  reports three pre-existing diagnostics in `speech/voice.py` (import order,
+  line length, and SIM105), which the separate CI hygiene PR addresses.
+- PR #232 isolates repository-wide lint and type cleanup. Its local Ruff,
+  format, and mypy checks passed; GitHub lint is green, while its full test
+  jobs remain pending. PR #231 is still unmerged and its lint check remains red
+  against the old base. No deployment or physical acceptance occurred.
 - Browser confirmation rendering was updated in the existing Playwright test,
   but that test skipped locally. Verify it in a PC browser before release.
 - Natural conversational confirmation prompts, interest/routine extraction,
