@@ -1153,6 +1153,11 @@ _BODY: Final[str] = """
   </div><p id="status-checked">System readings have not arrived.</p>
   <details class="memory-review" id="memory-review">
     <summary>Review saved memories</summary>
+    <label class="lets"><input type="checkbox" id="memory-pause">
+      <span>Pause saved context in this browser</span></label>
+    <p>This stops saved memories from informing chat replies here. Today's chat
+      still continues, and follow-ups have separate controls. This choice stays
+      on this browser after refresh.</p>
     <p>Inspect, correct, forget, or export retained memories. Corrections become
       confirmed statements. Forgetting cannot be undone. The admin token is
       required for this private view and is cleared when Settings closes.</p>
@@ -2177,6 +2182,13 @@ function showMemoryContext(answer, records) {
   answer.appendChild(details);
 }
 const memoryReview = document.getElementById("memory-review");
+const memoryPause = document.getElementById("memory-pause");
+try { memoryPause.checked = localStorage.getItem("kai.memory-pause") === "on"; }
+catch (_) {}
+memoryPause.addEventListener("change", () => {
+  try { localStorage.setItem("kai.memory-pause", memoryPause.checked ? "on" : "off"); }
+  catch (_) {}
+});
 const memoryToken = document.getElementById("memory-token");
 const memoryStatus = document.getElementById("memory-status");
 const memoryList = document.getElementById("memory-list");
@@ -2239,6 +2251,21 @@ function renderMemoryReview(records) {
     forget.type = "button";
     forget.textContent = "Forget";
     forget.setAttribute("aria-label", `Forget memory ${record.id}`);
+    if (record.origin === "inferred" && !record.confirmed_at) {
+      const agree = document.createElement("button");
+      agree.type = "button";
+      agree.textContent = "Yes, remember this";
+      agree.setAttribute("aria-label", `Confirm memory ${record.id}`);
+      agree.addEventListener("click", async () => {
+        agree.disabled = true;
+        try {
+          await memoryRequest(`/memory/${record.id}/confirm`, {method:"POST"});
+          await loadMemoryReview("Memory confirmed across devices.");
+        } catch (error) { memoryStatus.textContent = error.message; }
+        finally { agree.disabled = false; }
+      });
+      actions.appendChild(agree);
+    }
     actions.append(edit, forget);
     item.appendChild(actions);
     const editor = document.createElement("textarea");
@@ -2809,6 +2836,7 @@ async function sendVoice(blob, type) {
     const hints = currentHints();
     for (const [key, value] of Object.entries(hints)) form.append(key, value);
     form.append("use_tools", document.getElementById("tools").checked);
+    form.append("recall", !memoryPause.checked);
     const res = await fetch("/chat/voice", { method: "POST", body: form });
     if (res.status === 501) throw new Error("no-speech");
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -3457,6 +3485,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
         conversation_id: await conversationId(),
         device_id: deviceControl.value,
         ...currentHints(),
+        recall: !memoryPause.checked,
         // The box `/chat` has always had, and this page did not - so the
         // surface that replaced it could not reach a single one of Kai's
         // tools, `read_own_condition` included. Unticked by default: tool

@@ -1,0 +1,80 @@
+# Useful Daily Companion — local increment (2026-11-01)
+
+## Release state
+
+PR #231 (`a653d20`) adds the touch-sized System Status actions. Its two-file
+diff passed `tests/test_backend_console.py` locally (18 passed). GitHub CI lint
+is failing on repository-wide baseline issues: the PR head and its base each
+have 223 Ruff diagnostics, 56 files that the current Ruff would reformat, and
+six local mypy errors. The other PR jobs were still running at the last check.
+The release gate is **not green**, so no merge or deployment was attempted.
+Venus was checked read-only: runtime `1636325`, `/dev/sdc` mounted at `/srv/ai`,
+user-scoped backend and kiosk active, and `/health` HTTP 200. `/console` requires
+authentication. The PR actions have **not** been verified live.
+
+The existing dirty `kai-consumer-release` checkout and its untracked motion,
+room, and status work remain untouched. This increment is isolated on
+`feat/kai-learning-pause` from `d1e36ac`. A separate isolated release worktree
+was returned to its clean PR head after a mechanical lint-format trial. That
+trial was saved as a local draft patch under `%TEMP%`; it was not committed,
+pushed, or deployed.
+
+## What exists and what changed
+
+Kai already has nightly conversation distillation, inferred versus confirmed
+memory records, source/time/evidence, a bearer-protected confirmation endpoint,
+correction, forgetting, export, same-day conversation continuity, and opt-in
+follow-ups with quiet hours and snooze/dismiss/disable. Idle/walk/sit clips and
+procedural fallback exist locally and were previously deployed. Physical motion
+quality remains unverified.
+
+This increment exposes the existing `recall` gate in Settings as **Pause saved
+context in this browser**. It persists in browser local storage and applies to
+typed and voice chat. It does not stop the chat history or the separate
+follow-up controls. The memory review now offers **Yes, remember this** only on
+unconfirmed inferred records. It calls the existing token-protected endpoint;
+correction and forgetting remain separate. No memory contents were read or
+modified in a live system.
+
+Changed files: `src/kai/backend/home_page.py`,
+`tests/test_memory_pause_ui.py`, `tests/test_phase22_memory_ui.py`, and this
+handoff.
+
+## Validation and remaining work
+
+- `pytest tests/test_memory_pause_ui.py tests/test_phase22_memory_ui.py
+  tests/test_memory_confirmation.py tests/test_backend_memory.py -q`:
+  **35 passed, 1 skipped** (Playwright browser fixture unavailable), one
+  existing Starlette/httpx deprecation warning. The pause test verifies
+  persistence and that `recall=false` omits a relevant saved memory.
+- Earlier focused context and UI selection: **16 passed, 1 skipped**, same
+  warning. Node syntax for the home script, targeted Ruff for the changed test
+  files, and `git diff --check` passed. Full Ruff and mypy still fail on the
+  pre-existing repository baseline described above.
+- Browser confirmation rendering was updated in the existing Playwright test,
+  but that test skipped locally. Verify it in a PC browser before release.
+- Natural conversational confirmation prompts, interest/routine extraction,
+  scheduling from confirmed interests, and motion tuning are still open. Avoid
+  deriving personal facts or check-ins from unconfirmed records. Do not claim
+  physical smoothness from the existing fixture screenshots.
+
+The PC browser also opened the **October 29** local Manuka fixture with its
+licensed idle/walk/sit clips. Idle showed relaxed arms rather than a T-pose;
+Walk changed her pose and position and returned to standing; Sit reached a
+seated pose with the boots near the stage edge. This fixture predates the later
+November 1 pose correction and has no backend feed. A few sampled frames do
+not establish loop smoothness, planted feet, or the current deployed pose, so
+no motion constants or clip assets were changed on that evidence.
+
+## Next acceptance sequence
+
+1. Repair the repository lint/type gate in a reviewed, separate increment,
+   finish PR #231 CI, verify a fresh `/srv/ai` backup and rollback, then deploy
+   through `~/kai/deploy.sh`. Confirm Return to Kai and Refresh on the signed-in
+   PC web Status page.
+2. Review this memory increment in a PC browser with disposable inferred data:
+   pause and refresh; confirm an inferred record; correct/forget it; verify the
+   authorization boundary and later answers. Do not use a real personal record.
+3. Only after PC acceptance, reload the signed-in Venus kiosk and inspect two
+   full idle loops, walk/sit/stand, gesture and cup interruption, rest/quiet and
+   reduced motion, framing, foot contact, and frame time on its display.
