@@ -11,7 +11,9 @@
 //           wardrobe panel (PUT /device/motion).
 //   clips   an animation file per motion, if the owner has put any in
 //           ~/kai/avatar/clips with an index.json: Mixamo .fbx (retargeted) or
-//           .vrma. Without one the motion is procedural - legs and arms swung
+//           .vrma. Idle, walk and seated idle sample selected normalized bones
+//           over the procedural base; hands/props and travel remain independent.
+//           Without one the motion is procedural - legs and arms swung
 //           from a phase, hips lowered onto a stool - so it works with no
 //           assets at all.
 //
@@ -20,6 +22,7 @@
 
 import * as THREE from "three";
 import { createGestures, GESTURES, LABELS } from "./gestures.js";
+import { CLIP_ACTIONS, createClipMotion, handClipWeight, validClipFile } from "./clip-motion.js";
 
 const SPEED = 0.42; // metres a second, a stroll
 const STRIDES = 1.85; // strides a second while walking
@@ -29,6 +32,19 @@ const PAT_SECONDS = 1.3;
 const HEAD_RADIUS = 0.13;
 const CLIPS_URL = "/avatar/clips/";
 const ACTIONS = ["walk", "sit", "stand", "closer", "back"];
+const CLIP_BONES = {
+  idle: new Set(["spine", "chest", "upperChest",
+    "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
+    "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]),
+  walk: new Set(["spine", "chest", "upperChest", "leftUpperLeg", "leftLowerLeg",
+    "leftFoot", "leftToes", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"]),
+  sit: new Set(["spine", "chest", "upperChest", "leftUpperLeg", "leftLowerLeg",
+    "leftFoot", "leftToes", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes",
+    "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
+    "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]),
+};
+const SIT_ARMS = new Set(["leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
+  "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]);
 
 const STYLES = `
 .kai-hud .moves{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
@@ -135,8 +151,10 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   const v = new THREE.Vector3();
   let heartMap = null;
   let stool = null;
-  let mixer = null;
-  const clips = {}; // action -> THREE.AnimationAction, for the current model
+  const clips = {}; // action -> sampled, filtered tracks for the current model
+  const clipMotion = createClipMotion();
+  const legRest = new Map();
+  const armRest = new Map();
   let clipIndex = null; // action -> file name, from index.json
   const hands = createGestures({ avatar, flip: () => s.fwd });
 
@@ -160,7 +178,18 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       const a = thigh.getWorldPosition(new THREE.Vector3());
       s.thigh = a.distanceTo(shin.getWorldPosition(v)) || 0.4;
     }
-    mixer = null;
+    legRest.clear();
+    for (const name of ["leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes",
+      "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"]) {
+      const bone = avatar._bone(name);
+      if (bone) legRest.set(name, bone.rotation.clone());
+    }
+    armRest.clear();
+    for (const name of SIT_ARMS) {
+      const bone = avatar._bone(name);
+      if (bone) armRest.set(name, bone.rotation.clone());
+    }
+    clipMotion.reset();
     for (const key of Object.keys(clips)) delete clips[key];
     loadClips();
   }
@@ -170,13 +199,15 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     try {
       if (clipIndex === null) {
         const res = await fetchImpl(CLIPS_URL + "index.json", { credentials: "same-origin" });
-        clipIndex = res.ok ? await res.json() : {};
+        const manifest = res.ok ? await res.json() : {};
+        clipIndex = manifest && typeof manifest === "object" &&
+          !Array.isArray(manifest) ? manifest : {};
       }
     } catch (_) {
       clipIndex = {};
     }
     for (const [action, file] of Object.entries(clipIndex)) {
-      if (!ACTIONS.includes(action) || typeof file !== "string") continue;
+      if (!CLIP_ACTIONS.includes(action) || !validClipFile(file)) continue;
       try {
         const url = CLIPS_URL + encodeURIComponent(file);
         const clip = file.toLowerCase().endsWith(".vrma") ? await loadVrma(url, vrm) : await loadMixamo(url, vrm);
@@ -184,15 +215,17 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
           throw new Error("clip contains no usable motion");
         }
         if (avatar.vrm !== vrm) return; // the model changed while this loaded
-        mixer ??= new THREE.AnimationMixer(vrm.scene);
-        const act = mixer.clipAction(clip);
-        act.setEffectiveWeight(0);
-        if (action === "sit") {
-          act.setLoop(THREE.LoopOnce, 1);
-          act.clampWhenFinished = true;
-        }
-        act.play();
-        clips[action] = act;
+        const tracks = clip.tracks.flatMap((track) => {
+          const [name, property] = track.name.split(".");
+          const bone = vrm.scene.getObjectByName(name);
+          const owned = [...CLIP_BONES[action]].some((key) => avatar._bone(key) === bone);
+          return owned && property === "quaternion" &&
+            track instanceof THREE.QuaternionKeyframeTrack ?
+            [{ bone, interpolant:track.createInterpolant(),
+              arm:action !== "walk" && [...SIT_ARMS].some((key) => avatar._bone(key) === bone) }] : [];
+        });
+        if (!tracks.length) throw new Error("clip has no safe body tracks");
+        clips[action] = { duration:clip.duration, tracks };
         console.info("[kai-body] clip for", action, "from", file);
       } catch (e) {
         console.warn("[kai-body] could not load the clip for", action, e);
@@ -216,7 +249,6 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       s.sitTarget = 1;
       s.tx = s.x;
       s.tz = s.z;
-      clips.sit?.reset();
     } else {
       s.sitTarget = 0;
       if (action === "walk") {
@@ -244,7 +276,24 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
 
   function setX(name, x) {
     const bone = avatar._bone(name);
-    if (bone) bone.rotation.x = x;
+    if (bone) {
+      const rest = legRest.get(name);
+      if (rest) bone.rotation.set(x, rest.y, rest.z);
+      else bone.rotation.x = x;
+    }
+  }
+
+  const clipQuaternion = new THREE.Quaternion();
+  function applyClip(action, weight, armWeight, seconds) {
+    const clip = clips[action];
+    if (!clip || (weight <= 0 && armWeight <= 0)) return;
+    const time = seconds % clip.duration;
+    for (const { bone, interpolant, arm } of clip.tracks) {
+      const effective = arm ? handClipWeight(armWeight, hands.playing || hands.holding) : weight;
+      if (effective <= 0) continue;
+      clipQuaternion.fromArray(interpolant.evaluate(time));
+      bone.quaternion.slerp(clipQuaternion, effective);
+    }
   }
 
   function update(dt) {
@@ -284,22 +333,43 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     root.position.y = s.baseY - drop + Math.abs(Math.sin(s.phase)) * 0.012 * s.walk;
 
     // Legs and arms: a clip if there is one for what she is doing, else this.
-    const walkClip = clips.walk;
-    const sitClip = clips.sit;
-    if (walkClip) walkClip.setEffectiveWeight(s.walk);
-    if (sitClip) sitClip.setEffectiveWeight(s.sit);
-    const swing = walkClip ? 0 : Math.sin(s.phase) * SWING * s.walk;
-    const bend = sitClip ? 0 : SIT_BEND * s.sit;
+    const swing = Math.sin(s.phase) * SWING * s.walk;
+    const bend = SIT_BEND * s.sit;
     const f = s.fwd;
     setX("leftUpperLeg", f * (-swing - bend));
     setX("rightUpperLeg", f * (swing - bend));
-    const knee = walkClip ? 0 : 0.65 * s.walk;
+    const knee = 0.65 * s.walk;
     // The knee bends as that leg swings back, and both bend to sit.
     setX("leftLowerLeg", f * (Math.max(0, Math.sin(s.phase)) * knee + bend));
     setX("rightLowerLeg", f * (Math.max(0, -Math.sin(s.phase)) * knee + bend));
     setX("leftUpperArm", swing * 0.55);
     setX("rightUpperArm", -swing * 0.55);
-    if (mixer) mixer.update(dt);
+    for (const [name, rest] of armRest) {
+      const bone = avatar._bone(name);
+      if (!bone) continue;
+      if (name.endsWith("UpperArm")) {
+        bone.rotation.y = rest.y;
+        bone.rotation.z = rest.z;
+      } else bone.rotation.copy(rest);
+    }
+    // Procedural pose is the base every frame. Clip tracks never include the
+    // hips/root, neck/head, or fingers. Seated arm tracks apply only when
+    // hands are free; gestures and held props always take hand ownership.
+    for (const name of ["spine", "chest", "upperChest"]) {
+      const bone = avatar._bone(name), rest = avatar.restRotations.get(name);
+      if (bone && rest) { bone.rotation.y = rest.y; bone.rotation.z = rest.z; }
+    }
+    for (const name of ["leftFoot", "leftToes", "rightFoot", "rightToes"]) {
+      const bone = avatar._bone(name), rest = legRest.get(name);
+      if (bone && rest) bone.rotation.copy(rest);
+    }
+    const blend = clipMotion.update(dt, { available:Object.keys(clips), walk:s.walk,
+      sit:s.sit, activity:avatar.currentActivity, quiet:avatar.quietMode,
+      reduced:!!avatar.motionPreference?.matches, resting:avatar.restingTogether,
+      handsBusy:!!(hands.playing || hands.holding) });
+    for (const action of CLIP_ACTIONS)
+      applyClip(action, blend.weights[action], blend.armWeights[action] || 0,
+        blend.times[action]);
     // Hands over all of that: a gesture, or holding something.
     hands.update(dt, s.walk > 0.05);
 

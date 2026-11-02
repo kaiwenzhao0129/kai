@@ -18,9 +18,9 @@ from pathlib import Path
 
 
 def _profile() -> None:
-    path = Path(os.environ.get(
-        "KAI_PERIPHERAL_ENV", "~/.config/kai/peripherals.env"
-    )).expanduser()
+    path = Path(
+        os.environ.get("KAI_PERIPHERAL_ENV", "~/.config/kai/peripherals.env")
+    ).expanduser()
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -81,7 +81,9 @@ def _display_power(enabled: bool) -> None:
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             failures.append(str(exc))
             if backend == "wayland":
-                raise RuntimeError("could not change Wayland display power: " + "; ".join(failures))
+                raise RuntimeError(
+                    "could not change Wayland display power: " + "; ".join(failures)
+                ) from exc
     if backend in ("auto", "x11"):
         try:
             _run("xset", "dpms", "force", "on" if enabled else "off")
@@ -97,11 +99,17 @@ def _send(payload: dict[str, object]) -> dict:
     )
     secret = os.environ.get("KAI_DEVICE_WEBHOOK_SECRET", "")
     if len(secret) < 32:
-        raise RuntimeError("KAI_DEVICE_WEBHOOK_SECRET must be set to a 32+ character key")
+        raise RuntimeError(
+            "KAI_DEVICE_WEBHOOK_SECRET must be set to a 32+ character key"
+        )
     token = os.environ.get("KAI_AUTH_TOKEN", "")
     if len(token) < 32:
-        raise RuntimeError("KAI_AUTH_TOKEN must be set in the protected peripheral profile")
-    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        raise RuntimeError(
+            "KAI_AUTH_TOKEN must be set in the protected peripheral profile"
+        )
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
     timestamp = str(int(time.time()))
     nonce = secrets.token_urlsafe(24)
     signature = hmac.new(
@@ -132,15 +140,25 @@ def _send(payload: dict[str, object]) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    audio = commands.add_parser("audio", help="mute, unmute, or toggle the default speaker")
+    audio = commands.add_parser(
+        "audio", help="mute, unmute, or toggle the default speaker"
+    )
     audio.add_argument("state", choices=("mute", "unmute", "toggle"))
-    mic = commands.add_parser("mic", help="mute, unmute, or toggle the default microphone")
+    mic = commands.add_parser(
+        "mic", help="mute, unmute, or toggle the default microphone"
+    )
     mic.add_argument("state", choices=("mute", "unmute", "toggle"))
-    display = commands.add_parser("dim", help="set display brightness from 0 to 100 percent")
+    display = commands.add_parser(
+        "dim", help="set display brightness from 0 to 100 percent"
+    )
     display.add_argument("level", type=int)
-    volume = commands.add_parser("volume", help="set default speaker volume from 0 to 100 percent")
+    volume = commands.add_parser(
+        "volume", help="set default speaker volume from 0 to 100 percent"
+    )
     volume.add_argument("level", type=int)
-    power = commands.add_parser("display-power", help="turn the companion display on or off")
+    power = commands.add_parser(
+        "display-power", help="turn the companion display on or off"
+    )
     power.add_argument("state", choices=("on", "off"))
     camera = commands.add_parser("camera", help="toggle live camera observation")
     camera.add_argument("state", choices=("on", "off"))
@@ -151,14 +169,14 @@ def main() -> int:
         _profile()
         if args.action == "audio":
             enabled = (
-                _audio_toggle() if args.state == "toggle"
-                else args.state == "unmute"
+                _audio_toggle() if args.state == "toggle" else args.state == "unmute"
             )
             _audio(not enabled)
             payload = {"command": "audio_output", "enabled": enabled}
         elif args.action == "mic":
             enabled = (
-                _audio_toggle("@DEFAULT_AUDIO_SOURCE@") if args.state == "toggle"
+                _audio_toggle("@DEFAULT_AUDIO_SOURCE@")
+                if args.state == "toggle"
                 else args.state == "unmute"
             )
             _audio(not enabled, "@DEFAULT_AUDIO_SOURCE@")

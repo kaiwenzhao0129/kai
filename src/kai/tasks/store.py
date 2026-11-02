@@ -161,16 +161,21 @@ class Store:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA journal_mode = WAL")
             self._connection.executescript(SCHEMA)
-            columns = {row["name"] for row in self._connection.execute(
-                "PRAGMA table_info(followup_settings)"
-            )}
+            columns = {
+                row["name"]
+                for row in self._connection.execute(
+                    "PRAGMA table_info(followup_settings)"
+                )
+            }
             if "initiative" not in columns:
                 self._connection.execute(
-                    "ALTER TABLE followup_settings ADD COLUMN initiative TEXT NOT NULL DEFAULT 'visual'"
+                    "ALTER TABLE followup_settings ADD COLUMN initiative TEXT "
+                    "NOT NULL DEFAULT 'visual'"
                 )
-            followup_columns = {row["name"] for row in self._connection.execute(
-                "PRAGMA table_info(followups)"
-            )}
+            followup_columns = {
+                row["name"]
+                for row in self._connection.execute("PRAGMA table_info(followups)")
+            }
             if "accepted_choice" not in followup_columns:
                 self._connection.execute(
                     "ALTER TABLE followups ADD COLUMN accepted_choice TEXT"
@@ -182,8 +187,9 @@ class Store:
             self._connection.close()
 
     # Follow-ups reuse this store and the existing task scheduler.
-    def followup_create(self, topic: str, reason: str, opener: str,
-                        source: str, due_at: datetime) -> dict:
+    def followup_create(
+        self, topic: str, reason: str, opener: str, source: str, due_at: datetime
+    ) -> dict:
         with self._write() as connection:
             existing = connection.execute(
                 "SELECT * FROM followups WHERE topic=? AND due_at=? AND "
@@ -207,22 +213,31 @@ class Store:
         return dict(rows[0])
 
     def followup_list(self) -> list[dict]:
-        return [dict(row) for row in self._query(
-            "SELECT * FROM followups ORDER BY created_at DESC, id DESC"
-        )]
+        return [
+            dict(row)
+            for row in self._query(
+                "SELECT * FROM followups ORDER BY created_at DESC, id DESC"
+            )
+        ]
 
     def followup_settings(self) -> dict:
         return dict(self._query("SELECT * FROM followup_settings WHERE id = 1")[0])
 
-    def followup_configure(self, *, enabled: bool, quiet_start: str,
-                           quiet_end: str, min_hours: float, activity: str,
-                           initiative: str = "visual") -> dict:
+    def followup_configure(
+        self,
+        *,
+        enabled: bool,
+        quiet_start: str,
+        quiet_end: str,
+        min_hours: float,
+        activity: str,
+        initiative: str = "visual",
+    ) -> dict:
         with self._write() as connection:
             connection.execute(
                 "UPDATE followup_settings SET enabled=?, quiet_start=?, quiet_end=?, "
                 "min_hours=?, activity=?, initiative=? WHERE id=1",
-                (int(enabled), quiet_start, quiet_end, min_hours, activity,
-                 initiative),
+                (int(enabled), quiet_start, quiet_end, min_hours, activity, initiative),
             )
         return self.followup_settings()
 
@@ -254,31 +269,46 @@ class Store:
 
     def followup_next_ready(self) -> dict | None:
         rows = self._query(
-            "SELECT * FROM followups WHERE state='ready' "
-            "ORDER BY due_at,id LIMIT 1"
+            "SELECT * FROM followups WHERE state='ready' ORDER BY due_at,id LIMIT 1"
         )
         return dict(rows[0]) if rows else None
 
-    def followup_transition(self, followup_id: int, before: str,
-                            after: str, *, due_at: datetime | None = None,
-                            conversation_id: int | None = None,
-                            accepted_choice: str | None = None) -> bool:
+    def followup_transition(
+        self,
+        followup_id: int,
+        before: str,
+        after: str,
+        *,
+        due_at: datetime | None = None,
+        conversation_id: int | None = None,
+        accepted_choice: str | None = None,
+    ) -> bool:
         with self._write() as connection:
             cursor = connection.execute(
                 "UPDATE followups SET state=?, due_at=COALESCE(?,due_at), "
                 "conversation_id=COALESCE(?,conversation_id), "
                 "accepted_choice=COALESCE(?,accepted_choice), updated_at=? "
                 "WHERE id=? AND state=?",
-                (after, _iso(due_at), conversation_id, accepted_choice,
-                 _now(), followup_id, before),
+                (
+                    after,
+                    _iso(due_at),
+                    conversation_id,
+                    accepted_choice,
+                    _now(),
+                    followup_id,
+                    before,
+                ),
             )
             return cursor.rowcount > 0
 
     def followup_delete(self, followup_id: int) -> bool:
         with self._write() as connection:
-            return connection.execute(
-                "DELETE FROM followups WHERE id=?", (followup_id,)
-            ).rowcount > 0
+            return (
+                connection.execute(
+                    "DELETE FROM followups WHERE id=?", (followup_id,)
+                ).rowcount
+                > 0
+            )
 
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:

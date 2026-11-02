@@ -645,14 +645,15 @@ class Store:
 
     def all_memories(self) -> list[Record]:
         """Exportable long-term records, with their original timestamps."""
-        return [_record(row) for row in self._query(
-            "SELECT * FROM memories ORDER BY created_at, id"
-        )]
+        return [
+            _record(row)
+            for row in self._query("SELECT * FROM memories ORDER BY created_at, id")
+        ]
 
     def source_forgotten(self, source: str) -> bool:
-        return bool(self._query(
-            "SELECT 1 FROM forgotten_sources WHERE source=?", (source,)
-        ))
+        return bool(
+            self._query("SELECT 1 FROM forgotten_sources WHERE source=?", (source,))
+        )
 
     def forgotten_turn_dates(self) -> set:
         """Local dates whose generated diary could quote forgotten turns."""
@@ -898,8 +899,9 @@ class Store:
             )
             return int(cursor.fetchone()["id"])
 
-    def active_conversation(self, day: str, *, new: bool = False,
-                            preferred_id: int | None = None) -> int:
+    def active_conversation(
+        self, day: str, *, new: bool = False, preferred_id: int | None = None
+    ) -> int:
         """Claim or replace the shared pointer atomically across browser sessions."""
         with self._write() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -919,14 +921,16 @@ class Store:
                 conversation_id = int(candidate["id"])
             else:
                 cursor = connection.execute(
-                    "INSERT INTO conversations(title,started_at) VALUES (?,?) RETURNING id",
+                    "INSERT INTO conversations(title,started_at) "
+                    "VALUES (?,?) RETURNING id",
                     (None, _now()),
                 )
                 conversation_id = int(cursor.fetchone()["id"])
             connection.execute(
                 "INSERT INTO active_conversations(day,conversation_id,updated_at) "
                 "VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET "
-                "conversation_id=excluded.conversation_id, updated_at=excluded.updated_at",
+                "conversation_id=excluded.conversation_id, "
+                "updated_at=excluded.updated_at",
                 (day, conversation_id, _now()),
             )
             return conversation_id
@@ -999,8 +1003,13 @@ class Store:
             for row in self._query(sql, tuple(params))
         ]
 
-    def search_turns(self, query: str, limit: int, scope: Scope | None = None,
-                     exclude_conversation: int | None = None) -> list[Turn]:
+    def search_turns(
+        self,
+        query: str,
+        limit: int,
+        scope: Scope | None = None,
+        exclude_conversation: int | None = None,
+    ) -> list[Turn]:
         """Turns matching a full-text query, best match first.
 
         Ranked by `bm25` alone, unlike `search_memories` which breaks ties on
@@ -1036,10 +1045,13 @@ class Store:
             for row in self._query(sql, tuple(params))
         ]
 
-    def set_turn_vector(self, turn_id: int, model: str, vector: Sequence[float]) -> None:
+    def set_turn_vector(
+        self, turn_id: int, model: str, vector: Sequence[float]
+    ) -> None:
         with self._write() as connection:
             connection.execute(
-                """INSERT INTO turn_vectors (turn_id, model, dimensions, vector, created_at)
+                """INSERT INTO turn_vectors
+                   (turn_id, model, dimensions, vector, created_at)
                    VALUES (?, ?, ?, ?, ?)
                    ON CONFLICT(turn_id) DO UPDATE SET model=excluded.model,
                    dimensions=excluded.dimensions, vector=excluded.vector,
@@ -1048,14 +1060,20 @@ class Store:
             )
 
     def turn_vectors(self, model: str) -> list[tuple[int, tuple[float, ...]]]:
-        return [(row["turn_id"], unpack_vector(row["vector"])) for row in self._query(
-            "SELECT v.turn_id, v.vector FROM turn_vectors v "
-            "JOIN turns t ON t.id = v.turn_id WHERE v.model = ? "
-            "AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE "
-            "x.source = 'conversation:' || t.conversation_id)", (model,)
-        )]
+        return [
+            (row["turn_id"], unpack_vector(row["vector"]))
+            for row in self._query(
+                "SELECT v.turn_id, v.vector FROM turn_vectors v "
+                "JOIN turns t ON t.id = v.turn_id WHERE v.model = ? "
+                "AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE "
+                "x.source = 'conversation:' || t.conversation_id)",
+                (model,),
+            )
+        ]
 
-    def unvectorised_turns(self, model: str, limit: int, before: datetime | None = None) -> list[Turn]:
+    def unvectorised_turns(
+        self, model: str, limit: int, before: datetime | None = None
+    ) -> list[Turn]:
         sql = """SELECT t.* FROM turns t LEFT JOIN turn_vectors v
                  ON v.turn_id=t.id AND v.model=? WHERE v.turn_id IS NULL
                  AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE
@@ -1066,10 +1084,17 @@ class Store:
             params.append(_bound(before))
         sql += " ORDER BY t.id LIMIT ?"
         params.append(limit)
-        return [Turn(id=row["id"], conversation_id=row["conversation_id"],
-                     role=row["role"], content=row["content"],
-                     created_at=_parse(row["created_at"]), persona_id=_persona_of(row))
-                for row in self._query(sql, tuple(params))]
+        return [
+            Turn(
+                id=row["id"],
+                conversation_id=row["conversation_id"],
+                role=row["role"],
+                content=row["content"],
+                created_at=_parse(row["created_at"]),
+                persona_id=_persona_of(row),
+            )
+            for row in self._query(sql, tuple(params))
+        ]
 
     def turns_by_ids(self, ids: Sequence[int]) -> dict[int, Turn]:
         if not ids:
@@ -1078,11 +1103,20 @@ class Store:
         rows = self._query(
             f"SELECT t.* FROM turns t WHERE t.id IN ({placeholders}) "
             "AND NOT EXISTS (SELECT 1 FROM forgotten_sources x WHERE "
-            "x.source = 'conversation:' || t.conversation_id)", tuple(ids)
+            "x.source = 'conversation:' || t.conversation_id)",
+            tuple(ids),
         )
-        return {row["id"]: Turn(id=row["id"], conversation_id=row["conversation_id"],
-                role=row["role"], content=row["content"], created_at=_parse(row["created_at"]),
-                persona_id=_persona_of(row)) for row in rows}
+        return {
+            row["id"]: Turn(
+                id=row["id"],
+                conversation_id=row["conversation_id"],
+                role=row["role"],
+                content=row["content"],
+                created_at=_parse(row["created_at"]),
+                persona_id=_persona_of(row),
+            )
+            for row in rows
+        }
 
     def turns_in(self, start: datetime, end: datetime) -> list[Turn]:
         """Every turn in a half-open window, across all conversations.

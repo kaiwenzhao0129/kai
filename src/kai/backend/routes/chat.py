@@ -183,10 +183,13 @@ def _assemble(
                 "id": record.id,
                 "kind": record.kind.value,
                 "origin": (
-                    "explicit correction" if (record.source or "").startswith(
-                        "user:correction:"
-                    ) else "summary" if record.kind is Kind.SUMMARY else
-                    "explicit" if record.confirmed else "inferred"
+                    "explicit correction"
+                    if (record.source or "").startswith("user:correction:")
+                    else "summary"
+                    if record.kind is Kind.SUMMARY
+                    else "explicit"
+                    if record.confirmed
+                    else "inferred"
                 ),
                 "content": record.content,
                 "source": record.source,
@@ -274,12 +277,18 @@ def _record(
         return []
     try:
         memory.add_turn(
-            request.conversation_id, "user", request.prompt,
-            persona_id=persona_id, device_id=request.device_id,
+            request.conversation_id,
+            "user",
+            request.prompt,
+            persona_id=persona_id,
+            device_id=request.device_id,
         )
         memory.add_turn(
-            request.conversation_id, "assistant", answer,
-            persona_id=persona_id, device_id=request.device_id,
+            request.conversation_id,
+            "assistant",
+            answer,
+            persona_id=persona_id,
+            device_id=request.device_id,
         )
     except Exception:  # noqa: BLE001 - see the docstring
         log.exception("could not record the exchange; returning the answer anyway")
@@ -537,8 +546,9 @@ async def chat_voice(
     device_id: str | None = Form(default=None, pattern=r"^[a-zA-Z0-9_-]{1,32}$"),
     presence_hint: Literal["present", "absent", "unknown"] = Form(default="unknown"),
     presence_source: Literal["manual", "camera", "unknown"] = Form(default="unknown"),
-    activity_hint: Literal["gaming", "editing", "studying", "call", "busy",
-                           "unknown"] = Form(default="unknown"),
+    activity_hint: Literal[
+        "gaming", "editing", "studying", "call", "busy", "unknown"
+    ] = Form(default="unknown"),
     use_tools: bool = Form(default=False),
     recall: bool = Form(default=True),
 ) -> ChatResponse:

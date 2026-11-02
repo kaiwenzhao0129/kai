@@ -32,6 +32,7 @@ import { createPersonas } from "./wardrobe/personas.js";
 import { createPresets } from "./wardrobe/presets.js";
 import { KAI_CATALOG } from "./kai-catalog.js";
 import { createBody } from "./body.js";
+import { createAmbientMotion } from "./ambient-motion.js";
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -75,8 +76,7 @@ const CONFIG = {
   // over the captured rest pose so nothing accumulates or fights the emotion pose.
   idleArmDown: 1.18, // radians the upper arms drop from the T-pose to the sides
   idleElbowBend: 0.12, // a little bend so the arms are not ramrod-straight
-  swayRate: 0.11, // Hz - a slow weight shift through the hips
-  swayAmp: 0.022, // radians of that sway
+  swayAmp: 0.022, // maximum radians of a held balance shift
   lookAroundMinS: 5.0, // how often the gaze wanders to a new point in the room...
   lookAroundMaxS: 13.0,
   lookAroundAmp: 0.22, // ...how far it goes (radians)...
@@ -179,7 +179,7 @@ const STATES = {
 const ACTIVITY_OVERLAY = {
   idle: {},
   listening: { pose: { tilt: 0.06 } }, // head cocked, attentive
-  thinking: { pose: { browHint: 0.3, lean: 0.02 }, gazeDrift: 0.09 }, // focused: squint + eyes wander up/aside
+  thinking: { pose: { browHint: 0.2, lean: 0.015 }, gazeDrift: 0.025 },
   speaking: {}, // mouth is driven by updateMouthSync, so nothing here
 };
 
@@ -276,7 +276,6 @@ class Avatar {
     this.consolidationActive = false;
     this.consolidationPhase = 0;
     this.breathPhase = 0;
-    this.swayPhase = 0;
 
     // Turning her around in the wardrobe (item 11). Active while the wardrobe
     // panel is open; `yaw` chases `target`, and both return to 0 on close.
@@ -299,6 +298,10 @@ class Avatar {
 
     this.currentEmotion = "neutral";
     this.currentActivity = "idle";
+    this.ambientMotion = createAmbientMotion();
+    this.ambientPose = { balance: 0, nod: 0, resting: 0 };
+    this.quietMode = false;
+    this.restingTogether = false;
     this._lastExpression = null; // the feed's derived preset, re-applied on swaps
     this.onStatus = () => {}; // overridden by the page for the debug HUD
     this.motionPreference = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -494,6 +497,18 @@ class Avatar {
     rotZ("rightUpperArm", -CONFIG.idleArmDown);
     rotZ("leftLowerArm", CONFIG.idleElbowBend);
     rotZ("rightLowerArm", -CONFIG.idleElbowBend);
+    // A slight resting curl is captured as the gesture layer's per-model base.
+    // It never competes with a grip, wave, or a saved outfit.
+    const fwd = this.vrm?.meta?.metaVersion === "0" ? -1 : 1;
+    for (const side of ["left", "right"]) {
+      const sign = side === "right" ? 1 : -1;
+      for (const finger of ["Index", "Middle", "Ring", "Little"]) {
+        for (const [joint, curl] of [["Proximal", 0.075], ["Intermediate", 0.045]]) {
+          const bone = this._bone(side + finger + joint);
+          if (bone) bone.rotation.z = fwd * sign * curl;
+        }
+      }
+    }
   }
 
   _bone(name) {
@@ -537,6 +552,7 @@ class Avatar {
 
     if (emotion) this.currentEmotion = emotion;
     if (activity) this.currentActivity = activity;
+    this.ambientMotion.setState(this.currentActivity, this.currentEmotion);
 
     // Build the target weight set from the emotion, then let the backend's own
     // derived `expression` preset override if it named one we can render — it
@@ -629,7 +645,8 @@ class Avatar {
   _updateBreathing(dt = 0) {
     if (!this.vrm) return;
     this.breathPhase += dt * CONFIG.breathRate * this.idle.breath * Math.PI * 2;
-    const sway = Math.sin(this.breathPhase) * (this.motionPreference?.matches ? 0.2 : 1);
+    const sway = Math.sin(this.breathPhase) *
+      (this.motionPreference?.matches ? 0.2 : this.quietMode ? 0.45 : 1);
     // Spine and chest sway together but the chest a little more, so the breath
     // reads in the shoulders. Applied on top of the captured rest rotation so
     // it never accumulates.
@@ -667,7 +684,8 @@ class Avatar {
     // glance across the room carries the whole face, not just the eyeballs. Split
     // across neck and head so it reads as articulated rather than a hinge.
     const follow = this.gazeCurrent.yaw * CONFIG.headFollowGaze;
-    const lean = this.poseCurrent.lean + this.idle.droop;
+    const lean = this.poseCurrent.lean + this.idle.droop +
+      this.ambientPose.nod + this.ambientPose.resting;
     if (neck && neckRest) {
       neck.rotation.z = neckRest.z + this.poseCurrent.tilt * 0.5;
       neck.rotation.x = neckRest.x + lean * 0.5;
@@ -709,7 +727,8 @@ class Avatar {
   }
 
   _updateSaccades(dt) {
-    if (this.motionPreference?.matches) {
+    if (this.motionPreference?.matches || this.quietMode ||
+        this.restingTogether || this.currentActivity !== "idle") {
       this.gazeSaccade = { yaw:0, pitch:0 };
       return;
     }
@@ -726,18 +745,22 @@ class Avatar {
     }
   }
 
-  // A slow weight shift through the hips, over the captured rest so it never
-  // accumulates. Two sines at different rates so it reads as breathing-adjacent
-  // idle, not a metronome.
+  // Held balance targets avoid a synchronized, metronomic sway. The current
+  // action owns the body while walking, gesturing, or holding a prop.
   _updateIdleBody(dt = 0) {
     const hips = this._bone("hips");
     const rest = this.restRotations.get("hips");
     if (!hips || !rest) return;
-    this.swayPhase += dt * CONFIG.swayRate * Math.PI * 2;
-    const t = this.swayPhase;
-    const amp = CONFIG.swayAmp * this.idle.sway;
-    hips.rotation.z = rest.z + Math.sin(t) * amp;
-    hips.rotation.y = rest.y + Math.sin(t * 0.5) * amp * 0.5;
+    const body = this.body?.state;
+    this.ambientPose = this.ambientMotion.update(dt, {
+      quiet: this.quietMode,
+      reduced: !!this.motionPreference?.matches,
+      occupied: !!(body?.walking || body?.gesture || body?.holding),
+      resting: this.restingTogether || (body?.sit ?? 0) > 0.1,
+    });
+    const balance = this.ambientPose.balance * CONFIG.swayAmp * 0.8 * this.idle.sway;
+    hips.rotation.z = rest.z + balance;
+    hips.rotation.y = rest.y + balance * 0.25;
   }
 
   // Every few seconds the gaze drifts to a new point in the room, holds, and
@@ -745,6 +768,12 @@ class Avatar {
   // sets a target; _applyGaze lerps to it, so the move is smooth, and the head
   // follows a fraction of the way (see _updatePose) so it is not just the eyes.
   _updateLookAround(dt) {
+    if (this.motionPreference?.matches || this.quietMode ||
+        this.restingTogether || this.currentActivity !== "idle") {
+      this.lookAround = { yaw: 0, pitch: 0 };
+      this.lookAroundT = 0;
+      return;
+    }
     this.lookAroundT += dt;
     if (this._lookingAround) {
       if (this.lookAroundT >= CONFIG.lookAroundHoldS) {
@@ -1001,6 +1030,7 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
   let closed = false;
   let backoff = 2000; // grows to a ceiling so a missing endpoint does not flood
   let warned = false;
+  let fallbackLive = false;
   const MAX_BACKOFF = 30000;
 
   const applyFrame = (frame) => {
@@ -1050,12 +1080,19 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
     target.pathname = target.pathname.replace(/\/ws\/?$/, "/stream");
     fallback = new EventSource(target);
     fallback.addEventListener("state", (ev) => {
-      try { applyFrame(JSON.parse(ev.data)); onConn(true); } catch (e) {
+      try { applyFrame(JSON.parse(ev.data)); fallbackLive = true; onConn(true); } catch (e) {
         console.warn("[kai-avatar] bad fallback state frame", e);
       }
     });
-    fallback.addEventListener("heartbeat", () => onConn(true));
-    fallback.onerror = () => onConn(false);
+    fallback.addEventListener("heartbeat", () => { fallbackLive = true; onConn(true); });
+    fallback.onerror = () => {
+      fallbackLive = false;
+      onConn(false);
+      if (!warned) {
+        console.warn(`[kai-avatar] ${url} telemetry unavailable on WebSocket and SSE; retrying.`);
+        warned = true;
+      }
+    };
   };
 
   const open = () => {
@@ -1070,7 +1107,7 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
       backoff = 2000; // reset once we are actually connected
       warned = false;
       retryScheduled = false;
-      if (fallback) { fallback.close(); fallback = null; }
+      if (fallback) { fallback.close(); fallback = null; fallbackLive = false; }
       onConn(true);
     };
     socket.onmessage = (ev) => {
@@ -1098,25 +1135,15 @@ function connectFeed(avatar, url = CONFIG.feedUrl, onConn = () => {}) {
       }
     };
     socket.onerror = () => {
-      onConn(false);
+      if (!fallbackLive) onConn(false);
       // Browsers normally follow an error with close, but explicitly closing
       // makes the retry path deterministic across implementations.
       socket?.close();
     };
     socket.onclose = () => {
-      onConn(false);
+      if (!fallbackLive) onConn(false);
       window.dispatchEvent(new CustomEvent("kai-consolidation", { detail: { active: false } }));
       startFallback(); // retain device updates through the compatible SSE bus
-      if (!warned) {
-        // Warn once, not every retry. A standalone serve (no kai-backend on
-        // this origin) will never have /device/ws; that is fine, the HUD still
-        // drives the avatar. Point CONFIG.feedUrl at the backend origin.
-        console.warn(
-          `[kai-avatar] ${url} unreachable; retrying with backoff. ` +
-            "This is expected when served without the backend on the same origin.",
-        );
-        warned = true;
-      }
       if (!closed && !retryScheduled) {
         retryScheduled = true;
         retryTimer = setTimeout(open, backoff);
@@ -1174,6 +1201,14 @@ function rememberOutfit(outfits, forced) {
 export async function boot({ container, feed = true, onStatus, onError, hudContainer, framing }) {
   if (framing) CONFIG.framing = framing;
   const avatar = new Avatar(container);
+  avatar.quietMode = window.KaiQuietMode === true;
+  avatar.restingTogether = window.KaiRestingTogether === true;
+  window.addEventListener("kai-quiet-mode", (event) => {
+    avatar.quietMode = event.detail?.enabled === true;
+  });
+  window.addEventListener("kai-rest-mode", (event) => {
+    avatar.restingTogether = event.detail?.enabled === true;
+  });
   window.addEventListener("kai-consolidation", (event) => avatar.setConsolidationStatus(event.detail));
   window.addEventListener("kai-audio-output", (event) => {
     window.KaiAudioOutputEnabled = Boolean(event.detail?.enabled);

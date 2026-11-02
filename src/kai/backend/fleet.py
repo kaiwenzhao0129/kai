@@ -33,7 +33,10 @@ def _gpu_utilization() -> float | None:
                 "--query-gpu=utilization.gpu",
                 "--format=csv,noheader,nounits",
             ],
-            capture_output=True, text=True, timeout=1.5, check=True,
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=True,
         )
         return float(result.stdout.strip().splitlines()[0])
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
@@ -70,11 +73,12 @@ class FleetMonitor:
         vision_url = (
             self._config.vision.base_url or self._config.brain.base_url
         ).rstrip("/")
-        fallback_url = getattr(
-            self._config.vision, "fallback_base_url", ""
-        ).rstrip("/")
+        fallback_url = getattr(self._config.vision, "fallback_base_url", "").rstrip("/")
         workload_url = self._config.camera.workload_url
-        pc = _http_json(workload_url) if workload_url else None
+        # Windows samples foreground activity and its selected GPU in series.
+        # Keep the other fleet probes fast, but allow this safety endpoint to
+        # finish rather than reporting an idle PC as unreachable.
+        pc = _http_json(workload_url, timeout=4.5) if workload_url else None
         vision = _http_json(f"{vision_url}/api/tags") if vision_url else None
         active_url = vision_url if vision is not None else ""
         if vision is None and fallback_url and fallback_url != vision_url:

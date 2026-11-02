@@ -234,10 +234,19 @@ the signed state update.
 # Phase 8 Gaming PC telemetry
 
 The Windows workload endpoint includes `gpu_utilization_percent`,
-`gpu_vendor`, and `gpu_name`. It reads NVIDIA utilization from the local
-`nvidia-smi` command when available; other GPUs use the Windows 3D-engine
-counter as a best-effort estimate. Telemetry collection does not change the
-workload gate decision.
+`gpu_vendor`, `gpu_name`, `gpu_device_id`, `gpu_adapter_luid`, and
+`gpu_unavailable_reason`. On the Gaming PC it identifies the RX 9070 XT by
+DXGI PCI vendor/device ID `1002:7550`, then matches only that adapter's LUID
+in the local Windows GPU Engine performance counters. It sums process shares
+on each engine and reports the busiest engine, the convention used by Windows
+Task Manager. The AMD integrated GPU is excluded. On a single-NVIDIA-adapter
+host, `nvidia-smi` remains the provider. A missing adapter, counter, or valid
+reading gives **null utilization with an explicit reason**; null does not mean
+idle. This optional telemetry never changes the foreground workload gate:
+unknown foreground activity or an unreadable foreground GPU counter stays
+busy. Windows' DXGI adapter LUID and busiest-engine behavior are documented by
+[Microsoft DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1)
+and the [DirectX Task Manager explanation](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/).
 # Daily fleet briefing
 
 The daily routine agent probes the current fleet snapshot and publishes a

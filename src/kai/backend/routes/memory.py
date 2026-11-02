@@ -48,20 +48,28 @@ def current_active_conversation(memory: MemoryDep) -> ConversationResponse | Non
     conversation = memory.current_active_conversation(_active_day())
     if conversation is None:
         return None
-    return ConversationResponse(id=conversation.id, title=conversation.title,
+    return ConversationResponse(
+        id=conversation.id,
+        title=conversation.title,
         started_at=conversation.started_at.isoformat(),
-        turn_count=conversation.turn_count)
+        turn_count=conversation.turn_count,
+    )
 
 
 @router.post("/conversations/active", response_model=ConversationResponse)
-def claim_active_conversation(body: ActiveConversationRequest,
-                              memory: MemoryDep) -> ConversationResponse:
+def claim_active_conversation(
+    body: ActiveConversationRequest, memory: MemoryDep
+) -> ConversationResponse:
     conversation = memory.active_conversation(
         _active_day(), new=body.new_chat, preferred_id=body.preferred_id
     )
-    return ConversationResponse(id=conversation.id, title=conversation.title,
+    return ConversationResponse(
+        id=conversation.id,
+        title=conversation.title,
         started_at=conversation.started_at.isoformat(),
-        turn_count=conversation.turn_count)
+        turn_count=conversation.turn_count,
+    )
+
 
 SUMMARY_PROMPT = (
     "Summarise this conversation in two or three sentences. Keep decisions, "
@@ -161,14 +169,22 @@ def candidates(
 
 @router.get("/export", summary="Export retained long-term memory")
 def export_memory(memory: MemoryDep) -> dict:
-    return {"memories": [
-        {**_to_schema(record).model_dump(), "sources": sources,
-         "origin": "explicit correction" if (record.source or "").startswith(
-             "user:correction:") else
-                   "summary" if record.kind is Kind.SUMMARY else
-                   "explicit" if record.confirmed else "inferred"}
-        for record, sources in memory.export()
-    ]}
+    return {
+        "memories": [
+            {
+                **_to_schema(record).model_dump(),
+                "sources": sources,
+                "origin": "explicit correction"
+                if (record.source or "").startswith("user:correction:")
+                else "summary"
+                if record.kind is Kind.SUMMARY
+                else "explicit"
+                if record.confirmed
+                else "inferred",
+            }
+            for record, sources in memory.export()
+        ]
+    }
 
 
 @router.post(
@@ -198,7 +214,9 @@ def forget(memory_id: int, memory: MemoryDep, knowledge: KnowledgeDep) -> None:
 
 @router.put("/{memory_id}", response_model=MemoryRecord, summary="Correct a memory")
 def correct(
-    memory_id: int, request: CorrectMemoryRequest, memory: MemoryDep,
+    memory_id: int,
+    request: CorrectMemoryRequest,
+    memory: MemoryDep,
     knowledge: KnowledgeDep,
 ) -> MemoryRecord:
     # Relations extracted from the old wording must not survive the correction.

@@ -115,7 +115,8 @@ def test_history(setup, scenario):
 
 @pytest.mark.parametrize("succeeds", [True, False])
 def test_new_chat_waits_for_server_before_clearing(succeeds):
-    script = r"""
+    script = (
+        r"""
 const assert = require('node:assert/strict');
 let conversation = 12, historyRevision = 0, pendingActiveId = 9;
 let uncertainPrompt = 'draft', recording = false, syncReady = Promise.resolve();
@@ -135,7 +136,9 @@ const document = {getElementById: () => ({
 let resolveFetch;
 const fetch = () => new Promise(resolve => { resolveFetch = resolve; });
 document.getElementById("new-chat").addEventListener("click", () => {
-""" + NEW_CHAT + f"""
+"""
+        + NEW_CHAT
+        + f"""
 (async () => {{
   handler();
   assert.equal(conversation, 12);
@@ -145,12 +148,13 @@ document.getElementById("new-chat").addEventListener("click", () => {
   resolveFetch({{ok: {str(succeeds).lower()}, json: async () => ({{id: 13}})}});
   await syncReady;
   assert.equal(conversation, {13 if succeeds else 12});
-  assert.equal(say.value, '{'' if succeeds else 'draft'}');
+  assert.equal(say.value, '{"" if succeeds else "draft"}');
   assert.equal(emptied, {str(succeeds).lower()});
   assert.equal(status.includes(
     '{"History synced" if succeeds else "current chat kept"}'), true);
 }})().catch(e => {{ console.error(e); process.exit(1); }});
 """
+    )
     result = subprocess.run(
         [NODE, "-e", script], capture_output=True, text=True, timeout=10
     )

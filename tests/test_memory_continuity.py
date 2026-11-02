@@ -87,8 +87,9 @@ def test_older_chat_requires_explicit_selection(memory) -> None:
     yesterday = memory.active_conversation("2026-10-26")
     today = memory.active_conversation("2026-10-27")
     assert today.id != yesterday.id
-    resumed = memory.active_conversation("2026-10-27", new=True,
-                                         preferred_id=yesterday.id)
+    resumed = memory.active_conversation(
+        "2026-10-27", new=True, preferred_id=yesterday.id
+    )
     assert resumed.id == yesterday.id
     assert len(memory.conversations()) == 2
 

@@ -40,7 +40,8 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from kai.backend.device import EMOTIONS, MOTIONS, MOVES
+from kai.backend.device import EMOTIONS, MOTIONS, MOVES, Device
+from kai.personality.mood import Mood
 
 MARKERS: Final[tuple[str, ...]] = tuple(f"<{name}>" for name in sorted(EMOTIONS))
 """Taken from the device's vocabulary rather than restated.
@@ -112,7 +113,7 @@ def split(text: str) -> tuple[str | None, str]:
     return _mood(match), text[match.end() :]
 
 
-def emit_mood(marker: str, tracker: object, device: object) -> dict[str, object]:
+def emit_mood(marker: str, tracker: Mood, device: Device) -> dict[str, object]:
     """Apply a parsed mood to Kai's internal tracker and publish avatar state.
 
     `Device.update` is the event emitter: it derives the controller pose and
@@ -122,8 +123,8 @@ def emit_mood(marker: str, tracker: object, device: object) -> dict[str, object]
     emotion = marker.strip().lower()
     if emotion not in EMOTIONS:
         raise ValueError(f"unknown mood marker {marker!r}")
-    felt = getattr(tracker, "felt")
-    update = getattr(device, "update")
+    felt = tracker.felt
+    update = device.update
     felt(emotion)
     state = update(emotion=emotion)
     return state.as_dict()

@@ -270,9 +270,11 @@ def test_unrelated_memories_are_not_semantic_results(semantic_memory) -> None:
 
 def test_greetings_do_not_run_semantic_memory_search() -> None:
     """Even a broad embedding must not turn small talk into saved context."""
-    memory = Memory(Store(":memory:"),
-                    embedder=lambda texts: [[1.0] for _ in texts],
-                    embed_model="fake-embed")
+    memory = Memory(
+        Store(":memory:"),
+        embedder=lambda texts: [[1.0] for _ in texts],
+        embed_model="fake-embed",
+    )
     try:
         memory.store("RTX 3080 eGPU on a PCIe x2 link", kind=Kind.FACT)
         memory.store("I drink my espresso as a cortado", kind=Kind.PREFERENCE)

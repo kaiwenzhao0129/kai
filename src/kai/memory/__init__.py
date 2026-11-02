@@ -69,9 +69,17 @@ def is_small_talk(prompt: str) -> bool:
     if words[0] in {"hi", "hello", "hey", "hiya", "yo"}:
         words = words[1:]
         greeted = True
-    elif len(words) >= 2 and words[0] == "good" and words[1] in {
-        "morning", "afternoon", "evening", "night",
-    }:
+    elif (
+        len(words) >= 2
+        and words[0] == "good"
+        and words[1]
+        in {
+            "morning",
+            "afternoon",
+            "evening",
+            "night",
+        }
+    ):
         words = words[2:]
         greeted = True
     while words and words[0] in {"kai", "there"}:
@@ -80,11 +88,19 @@ def is_small_talk(prompt: str) -> bool:
         words = words[:-1]
     remainder = " ".join(words)
     pleasantries = {
-        "how are you", "how are you doing", "how are you today",
-        "how s it going", "how is it going", "what s up", "what is up",
-        "how s your day", "how is your day", "hope you are well",
+        "how are you",
+        "how are you doing",
+        "how are you today",
+        "how s it going",
+        "how is it going",
+        "what s up",
+        "what is up",
+        "how s your day",
+        "how is your day",
+        "hope you are well",
     }
     return (greeted and not remainder) or remainder in pleasantries
+
 
 Summariser = Callable[[str], str]
 """Turns conversation text into a summary. Supplied by the caller - the backend
@@ -646,8 +662,9 @@ class Memory:
         log.info("embedded %d memories with %s", embedded, model)
         return embedded
 
-    def index_turns(self, *, limit: int = 256, batch: int = 32,
-                    before: datetime | None = None) -> int:
+    def index_turns(
+        self, *, limit: int = 256, batch: int = 32, before: datetime | None = None
+    ) -> int:
         """Index a bounded set of settled episodic turns with the local embedder."""
         if self._embedder is None:
             return 0
@@ -655,7 +672,7 @@ class Memory:
         pending = self._store.unvectorised_turns(model, limit, before)
         embedded = 0
         for start in range(0, len(pending), batch):
-            chunk = pending[start:start + batch]
+            chunk = pending[start : start + batch]
             vectors = self._vectors_for(
                 [turn.content for turn in chunk], task="document"
             )
@@ -666,9 +683,14 @@ class Memory:
                 embedded += 1
         return embedded
 
-    def search_turns_hybrid(self, query: str, *, limit: int = 5,
-                            scope: Scope | None = None,
-                            exclude_conversation: int | None = None) -> list[Turn]:
+    def search_turns_hybrid(
+        self,
+        query: str,
+        *,
+        limit: int = 5,
+        scope: Scope | None = None,
+        exclude_conversation: int | None = None,
+    ) -> list[Turn]:
         """Fuse local FTS and embedding recall over episodic turns."""
         if not query.strip():
             return []
@@ -682,18 +704,19 @@ class Memory:
                 (
                     (score, turn_id)
                     for turn_id, vector in self._store.turn_vectors(self._vector_space)
-                    if (score := _similarity(query_vector[0], vector))
-                    >= MIN_SIMILARITY
+                    if (score := _similarity(query_vector[0], vector)) >= MIN_SIMILARITY
                 ),
                 reverse=True,
-            )[:limit * VECTOR_CANDIDATES]
+            )[: limit * VECTOR_CANDIDATES]
             by_id = self._store.turns_by_ids([turn_id for _, turn_id in ranked])
             semantic = [
                 by_id[turn_id]
                 for _, turn_id in ranked
                 if turn_id in by_id
-                and (scope is None or by_id[turn_id].persona_id in
-                     (None, scope.persona_id))
+                and (
+                    scope is None
+                    or by_id[turn_id].persona_id in (None, scope.persona_id)
+                )
                 and by_id[turn_id].conversation_id != exclude_conversation
             ]
         ranks: dict[int, float] = {}
@@ -887,8 +910,10 @@ class Memory:
 
     def export(self) -> list[tuple[Record, list[str]]]:
         """All retained long-term memory and its inspectable source list."""
-        return [(record, self.evidence_for(record.id))
-                for record in self._store.all_memories()]
+        return [
+            (record, self.evidence_for(record.id))
+            for record in self._store.all_memories()
+        ]
 
     def source_forgotten(self, source: str) -> bool:
         return self._store.source_forgotten(source)
@@ -907,8 +932,9 @@ class Memory:
         assert conversation is not None
         return conversation
 
-    def active_conversation(self, day: str, *, new: bool = False,
-                            preferred_id: int | None = None) -> Conversation:
+    def active_conversation(
+        self, day: str, *, new: bool = False, preferred_id: int | None = None
+    ) -> Conversation:
         conversation_id = self._store.active_conversation(
             day, new=new, preferred_id=preferred_id
         )
@@ -919,8 +945,7 @@ class Memory:
     def current_active_conversation(self, day: str) -> Conversation | None:
         conversation_id = self._store.current_active_conversation(day)
         return (
-            self._store.get_conversation(conversation_id)
-            if conversation_id else None
+            self._store.get_conversation(conversation_id) if conversation_id else None
         )
 
     def add_turn(
@@ -934,8 +959,9 @@ class Memory:
     ) -> Turn:
         if self._store.get_conversation(conversation_id) is None:
             raise MemoryNotFoundError(f"no conversation with id {conversation_id}")
-        turn_id = self._store.add_turn(conversation_id, role, content,
-                                       persona_id, device_id)
+        turn_id = self._store.add_turn(
+            conversation_id, role, content, persona_id, device_id
+        )
         return next(
             turn for turn in self._store.turns(conversation_id) if turn.id == turn_id
         )
