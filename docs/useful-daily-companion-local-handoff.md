@@ -111,7 +111,19 @@ that every possible traceback is free of user text.
   machine; Linux CI retains it. Full Ruff, format (442 files), mypy (176 source
   files), and `git diff --check` passed on the updated branch.
 - Browser confirmation rendering was updated in the existing Playwright test,
-  but that test skipped locally. Verify it in a PC browser before release.
+  but that test skipped locally. Verify the confirmation action with a
+  disposable record and an authenticated backend before release.
+- On November 2, a separate local PC browser fixture loaded this draft's
+  rendered home page and the existing Manuka avatar assets at `127.0.0.1:8891`.
+  Settings → Room → Review saved memories exposed the pause checkbox and
+  explained that it affects saved context in this browser, not today's chat or
+  follow-ups. Checking it, reloading the page, and reopening the panel showed
+  it still checked; it was then unchecked in the fixture. The admin-token field
+  and disabled export control were visible. The fixture had no backend or
+  private records, so confirmation, correction, forgetting, and later answers
+  were not exercised in that browser. Offline status appeared unavailable,
+  rather than healthy. The avatar was visible beside the open settings panel
+  at the browser's 1280×720 viewport; a still frame does not verify motion.
 - Natural conversational confirmation prompts, interest/routine extraction,
   scheduling from confirmed interests, and motion tuning are still open. Avoid
   deriving personal facts or check-ins from unconfirmed records. Do not claim
