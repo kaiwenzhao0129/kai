@@ -399,3 +399,28 @@ and boots stayed inside the stage at 1280×800 and 800×1280. No page errors
 were observed in the fixture. This review did not establish foot locking,
 physical smoothness, touchscreen response, or Venus frame time. No production
 asset, service, camera, or microphone was touched.
+
+### November 6 local Hug path correction
+
+On the real Manuka rig, the earlier Hug's inward forearm rotation made both
+wrists meet at the sternum. The local PC preview confirmed that it looked like
+a brief clasp. `src/kai/backend/avatar/gestures.js` now moves from a relaxed
+downward open reach to an arms-forward, open-palm invitation, holds, reopens,
+and returns to idle. The first candidate raised the arms into a T-like pose;
+the final open angle was lowered and checked again before keeping it. No clip
+or gesture ownership path changed. `tests/test_gesture_poses.py` adds a focused
+calibrated-pose check.
+
+With the real VRM and licensed external idle/walk/sit clips, the revised Hug
+kept head and hands in frame at 1280×800 and 800×1280. A local headless Chrome
+completion saw 164 frames in 2.876 seconds, with no page error or stuck Hug.
+The retained preview images are under `%TEMP%/kai-motion-review-20261106/`.
+The local prop sequence still returned cup, table, hand, and queued Wave to
+their expected states after pickup, drink, putdown, and interruption. Relevant
+avatar, gesture, clip, and UI tests: **62 passed**, one dependency deprecation
+warning; JavaScript syntax, Ruff on the changed test, and `git diff --check`
+passed. This is PC browser evidence only. The owner cannot inspect Venus's
+touchscreen now, and a new Tailscale SSH identity check stopped remote revision
+verification. Physical smoothness, contact, and touchscreen frame time remain
+open; do not infer them from these screenshots or tests. The prior PR head
+`b795d30` had four green CI checks; the Hug revision needs its own CI run.

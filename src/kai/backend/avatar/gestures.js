@@ -200,9 +200,11 @@ const DEFS = {
     at(t, p, body) {
       const wrap = hugWrapAt(t);
       for (const side of ["right", "left"]) {
-        const upper = [0, mix(0.28, 0.55, wrap), mix(-0.95, -1.3, wrap)];
-        const lower = [0, mix(1.25, 2.8, wrap), mix(0.1, -0.4, wrap)];
-        arm(p, side, upper, lower, [0, 0, mix(-0.1, 0.12, wrap)]);
+        // On Manuka, large inward forearm rotation meets both wrists at her
+        // sternum and reads as a clasp. Reach forward with open palms instead.
+        const upper = [0, mix(0.45, 1.1, wrap), mix(-0.55, 0.15, wrap)];
+        const lower = [0, mix(0.2, 0.45, wrap), mix(0.1, -0.1, wrap)];
+        arm(p, side, upper, lower, [mix(-0.4, -1.2, wrap), 0, mix(-0.1, 0.12, wrap)]);
         fingers(p, side, mix(0.08, 0.22, wrap), { thumb: mix(0, 0.35, wrap) });
       }
       body.shoulders = 0.05 * (1 - wrap);

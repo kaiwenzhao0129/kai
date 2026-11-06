@@ -768,3 +768,52 @@ learning-pause setting. Restore the pre-release data archive only if the owner
 accepts losing any writes made after it. No runtime config or code was changed
 and no deployment occurred. The owner is unavailable for Venus touchscreen
 acceptance; local PC motion review remains separate from physical evidence.
+
+## November 6 release review and local Hug correction
+
+The combined worktree was clean at `b795d30` before this review. All four
+checks on draft PR #233 completed successfully on that exact head: lint,
+Python 3.12, Python 3.13, and the headless desktop job. GitHub's PR file list
+matched the local combined diff; PR remained draft and mergeable. The original
+learning and motion worktrees remain dirty and untouched.
+
+The selected local improvement fixes a specific Manuka pose defect in
+`src/kai/backend/avatar/gestures.js`: Hug's large inward forearm rotation met
+both wrists at the sternum, making the gesture read as a clasp. Its revised
+path opens both arms at a relaxed downward angle, reaches forward with open
+palms, holds briefly, reopens, and returns to idle. The change stays in the
+existing gesture controller; no clip, asset, or state owner was added.
+`tests/test_gesture_poses.py` now checks forward reach, separated wrists,
+open palms, and mirrored arms. `git diff --check`, JavaScript syntax, targeted
+Ruff lint/format, and the focused avatar/gesture/UI selection passed:
+**62 passed**, one existing Starlette/httpx deprecation warning. The earlier
+full Linux gate and green PR checks describe the prior `b795d30` revision;
+the new Hug revision requires its own CI result before release.
+
+Local PC preview used the real owner Manuka VRM and hash-matched external
+idle/walk/sit clips. At 1280×800 and 800×1280, Hug's revised reach and hold
+kept Kai's head, hands, and boots in frame, with no observed page errors or
+stuck gesture. A completion run saw 164 frames over 2.876 seconds in headless
+Chrome on the RX 9070 XT. The portrait and landscape images are in the
+disposable `%TEMP%/kai-motion-review-20261106/` folder. A scripted browser
+sequence confirmed cup pickup/drink/putdown, automatic putdown before Wave,
+and interruption while holding a prop followed by putdown. This is local PC
+evidence; physical smoothness, foot contact, touch feel, and Venus frame time
+remain unverified.
+
+Read-only operational evidence on November 6: Windows reported its direct
+Ethernet adapter Up at 2.5 Gbps and a ping to Venus `10.10.10.1` succeeded.
+Venus public `/health` returned `ok`, zero failing checks, and **one skipped**
+check; skipped is not healthy evidence for that check. SSH requested a new
+Tailscale identity verification and was stopped before any remote command.
+The deployed revision, Venus-to-PC direct path, model generation, GPU load,
+voice, camera, and physical display were not reverified. No camera or
+microphone capture, production model change, network change, or deployment
+occurred. The November 5 data/config archives above were verified then; take
+and verify fresh ones before any later deployment. Preserve the learning-pause
+rollback safeguard above.
+
+Next: (1) review and pass CI on the Hug revision; (2) have the owner check Hug,
+idle, seated feet, prop handling, and touch response on Venus when available;
+(3) refresh read-only Venus status after normal Tailscale authentication;
+(4) only then prepare a fresh backup and documented deploy/rollback review.
