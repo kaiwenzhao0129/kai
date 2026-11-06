@@ -119,7 +119,7 @@ assert.equal(cleared,1);
     _node(script)
 
 
-def test_cancel_removes_held_and_table_props_and_discards_queue():
+def test_cancel_preserves_held_prop_but_clears_table_and_queue():
     source = (
         Path(__file__).parents[1] / "src/kai/backend/avatar/gestures.js"
     ).read_text(encoding="utf-8")
@@ -148,9 +148,22 @@ function cancel() {"""
 cancel();
 assert.equal(g.name,null);assert.equal(g.def,null);
 assert.deepEqual(g.queue,[]);
+assert.equal(g.holding,held);assert.equal(g.prop,null);
+assert.equal(g.table.visible,false);
+assert.equal(g.tableWanted,0);
+assert.equal(g.tableFade,0);
+assert.equal(held.removed,undefined);
+assert(prop.removed);
+g.holding=null;
+g.prop={removeFromParent(){this.removed=true}};
+g.table.visible=true;
+g.tableWanted=1;
+g.tableFade=1;
+const unheld=g.prop;
+cancel();
 assert.equal(g.holding,null);assert.equal(g.prop,null);
 assert.equal(g.table.visible,false);
-assert(held.removed && prop.removed);
+assert(unheld.removed);
 """
     )
     _node(script)

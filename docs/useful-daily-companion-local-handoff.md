@@ -735,3 +735,36 @@ read-only check. The tested combined work remains uncommitted at this point.
 The next step is to update that PR with this reviewed diff and run CI on its
 new head. No deployment or runtime backup has been performed; the learning-
 pause rollback safeguard and fresh data/config backup remain release gates.
+
+## PR #233 CI follow-up and verified release backups (2026-11-05 PT)
+
+The combined work was committed as `40a9e01` and pushed to draft PR #233.
+Its first CI run passed lint but all three test jobs failed on the same
+`test_ui_polish_review.py` assertion. The test still expected interruption to
+remove a cup already in Kai's hand. The reviewed motion behavior intentionally
+retains that held cup while clearing the queued gesture and removing the table
+prop; an interrupted reach with no held cup removes the prop. The focused test
+now checks both states. This was a stale expectation exposed by CI's Node.js
+installation, not evidence that the cup was left detached. Focused UI, ambient
+motion, clip integration, and gesture tests passed **13/13** with Node.js 24;
+targeted Ruff lint/format and `git diff --check` passed. The full CI suite must
+pass on the follow-up PR revision before release.
+
+On Venus, `/srv/ai` was confirmed mounted on the real backup disk. A fresh
+data archive `/srv/ai/backups/kai-data-20261105-164117.tar.gz` (SHA-256
+`883d65688099ad140469922d8e726e29464b85ae32771016a2082d51940c85aa`)
+was restored in isolation; four SQLite databases passed integrity checks. A
+restricted config archive
+`/srv/ai/backups/kai-runtime-config-20261105-164158.tar.gz` (SHA-256
+`8d52822c602c5bbe7a15e5ac078f5e9aee0c1059400b4b71f7f55bbeeb3a3996`)
+had its manifest and extracted file hashes verified. No secrets were printed.
+These archives capture the pre-release runtime and configuration; refresh them
+if a later deployment makes them stale.
+
+The rollback safeguard remains mandatory: before reverting schema-10 code,
+set `KAI_MEMORY_DISTIL_ENABLED=false` in the runtime configuration and verify
+it is effective, because the schema-9 code would otherwise ignore the user's
+learning-pause setting. Restore the pre-release data archive only if the owner
+accepts losing any writes made after it. No runtime config or code was changed
+and no deployment occurred. The owner is unavailable for Venus touchscreen
+acceptance; local PC motion review remains separate from physical evidence.
