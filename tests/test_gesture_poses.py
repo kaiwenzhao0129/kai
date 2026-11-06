@@ -44,9 +44,14 @@ DEFS.feed.at(1.0, {}, before);
 DEFS.feed.at(2.3, {}, after);
 assert.equal(before.consumeAt, undefined);
 assert.equal(after.consumeAt, 2.2);
-const hug = {};
-DEFS.hug.at(1, hug, {});
+const open = {}, hug = {};
+DEFS.hug.at(0.45, open, {});
+DEFS.hug.at(1.2, hug, {});
 assert(hug.leftUpperArm && hug.rightUpperArm);
+assert(hug.rightUpperArm[1] > open.rightUpperArm[1], 'arms reach forward');
+assert(hug.rightLowerArm[1] < 1, 'wrists stay apart instead of clasping');
+assert(hug.rightHand[0] < -1, 'palms open toward the user');
+assert.equal(hug.leftUpperArm[1], -hug.rightUpperArm[1]);
 """
     )
     result = subprocess.run(

@@ -1013,7 +1013,7 @@ def _stream_events(
                 _move(device, stripper, moved)
     except KaiError as exc:
         status, hint = status_for(exc)
-        log.error("stream failed: %s: %s", type(exc).__name__, exc)
+        log.error("stream failed: %s", type(exc).__name__)
         yield _sse(
             "error",
             {

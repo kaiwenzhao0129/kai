@@ -32,8 +32,10 @@ UNATTRIBUTED = "unknown"
 All of them collapse to this one row, so unattributed repeats cannot be
 shown to be independent and do not count as though they were."""
 
-SCHEMA_VERSION = 9
-"""9 added a shared daily conversation pointer and optional turn device label.
+SCHEMA_VERSION = 10
+"""10 added persistent owner control over automatic memory distillation.
+
+9 added a shared daily conversation pointer and optional turn device label.
 Both are local SQLite data; existing turns retain an unknown device label.
 
 8 added `turn_vectors`: optional local embeddings for semantic episodic
@@ -184,6 +186,12 @@ CREATE TABLE IF NOT EXISTS active_conversations (
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     updated_at TEXT NOT NULL
 );
+
+-- Persistent owner-controlled settings for automatic memory behavior.
+CREATE TABLE IF NOT EXISTS memory_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS turns (
     id              INTEGER PRIMARY KEY,
@@ -388,6 +396,28 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._connection.close()
+
+    def automatic_learning_enabled(self) -> bool:
+        """Whether conversational distillation may create long-term memories.
+
+        Missing settings preserve the historical default (enabled). This does
+        not affect explicit user memory writes or erase existing data.
+        """
+        rows = self._query(
+            "SELECT value FROM memory_settings WHERE key = ?",
+            ("automatic_learning",),
+        )
+        return not rows or rows[0]["value"] == "enabled"
+
+    def set_automatic_learning_enabled(self, enabled: bool) -> None:
+        value = "enabled" if enabled else "paused"
+        with self._write() as connection:
+            connection.execute(
+                """INSERT INTO memory_settings (key, value)
+                   VALUES ('automatic_learning', ?)
+                   ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
+                (value,),
+            )
 
     def checkpoint(self) -> tuple[int, int, int]:
         """Flush committed WAL pages before an orderly process stop."""

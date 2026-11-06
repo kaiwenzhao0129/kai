@@ -902,8 +902,7 @@ class ContextBuilder:
             # tools at all, which is a different and worse claim than offering
             # it a general set - so fall back to everything, capped.
             log.debug(
-                "no tool matched %r; offering the first %d",
-                prompt[:40],
+                "no tool matched; offering the first %d",
                 self._max_tools,
             )
             return [row[2] for row in scored[: self._max_tools]], tuple(

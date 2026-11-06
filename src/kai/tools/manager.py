@@ -265,7 +265,7 @@ class ToolManager:
                 issued_at=self._now(),
             )
             summary = self.summarise(tool, arguments)
-            log.warning("confirmation required for %s: %s", tool.name, summary)
+            log.warning("confirmation required for %s", tool.name)
             raise ConfirmationRequiredError(
                 f"{tool.name!r} needs confirmation before it runs",
                 token=token,

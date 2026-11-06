@@ -6,6 +6,7 @@ because for this module the interesting behaviour is what does not happen.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -131,6 +132,26 @@ def test_write_requires_confirmation(manager: ToolManager, allowed: Path) -> Non
     assert caught.value.token
     assert "write_file" in caught.value.summary
     assert not (allowed / "new.txt").exists(), "must not write before confirming"
+
+
+def test_confirmation_logs_tool_without_private_arguments(
+    manager: ToolManager, allowed: Path, caplog
+) -> None:
+    private_name = "synthetic-private-filename.txt"
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(ConfirmationRequiredError),
+    ):
+        manager.execute(
+            "write_file",
+            {
+                "path": str(allowed / private_name),
+                "content": "synthetic private body",
+            },
+        )
+    assert "confirmation required for write_file" in caplog.text
+    assert private_name not in caplog.text
+    assert "synthetic private body" not in caplog.text
 
 
 def test_confirmation_token_lets_it_through(

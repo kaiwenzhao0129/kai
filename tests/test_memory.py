@@ -9,7 +9,7 @@ import pytest
 from kai.config import load_config
 from kai.errors import MemoryNotFoundError
 from kai.memory import Kind, Memory
-from kai.memory.store import _bound
+from kai.memory.store import Store, _bound
 
 
 @pytest.fixture
@@ -26,6 +26,21 @@ def test_store_and_get(memory) -> None:
     record = memory.store("The host has an RTX 3080", kind=Kind.FACT)
     assert memory.get(record.id).content == "The host has an RTX 3080"
     assert record.kind is Kind.FACT
+
+
+def test_automatic_learning_preference_defaults_on_and_persists(tmp_path) -> None:
+    path = tmp_path / "memory.db"
+    memory = Memory(Store(path))
+    assert memory.automatic_learning_enabled is True
+    memory.set_automatic_learning_enabled(False)
+    assert memory.automatic_learning_enabled is False
+    memory.close()
+
+    reopened = Memory(Store(path))
+    assert reopened.automatic_learning_enabled is False
+    reopened.set_automatic_learning_enabled(True)
+    assert reopened.automatic_learning_enabled is True
+    reopened.close()
 
 
 def test_storing_the_same_thing_twice_does_not_duplicate(memory) -> None:

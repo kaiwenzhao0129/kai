@@ -8,6 +8,9 @@ who it is halfway through a long conversation.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from kai.brain.budget import (
@@ -220,8 +223,12 @@ def test_tool_schemas_are_counted() -> None:
 
 
 def test_the_real_builtin_toolset_is_charged_realistically() -> None:
-    """Five built-in tools measured at ~415 tokens against the live model, and
-    the whole prompt had been estimated at 249."""
+    """Compare the 415-token measurement to the schemas that were measured.
+
+    The five schemas gained typed argument metadata after that measurement.
+    Charging the larger current schemas while keeping the old 700-token ceiling
+    conflates schema growth with a change in estimator accuracy.
+    """
     from dataclasses import replace
 
     from kai.backend.agent import tool_schemas
@@ -230,7 +237,25 @@ def test_the_real_builtin_toolset_is_charged_realistically() -> None:
 
     config = load_config(environ={"KAI_BRAIN_PROVIDER": "echo"})
     schemas = tool_schemas(build_manager(replace(config.tools, enabled=True)))
-    assert 300 < estimate_tools(schemas) < 700
+    measured_schemas = json.loads(
+        (Path(__file__).parent / "fixtures/tool-schemas-2026-08-27.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    measured_cost = estimate_tools(measured_schemas)
+    current_cost = estimate_tools(schemas)
+    assert 415 <= measured_cost < 700
+    assert [item["function"]["name"] for item in schemas] == [
+        item["function"]["name"] for item in measured_schemas
+    ]
+
+    # The new schema metadata costs tokens too. It must never be priced below
+    # the measured vintage, or inflate faster than the serialized schema grew.
+    measured_size = len(json.dumps(measured_schemas, separators=(",", ":")))
+    current_size = len(json.dumps(schemas, separators=(",", ":")))
+    assert current_size > measured_size
+    assert current_cost >= measured_cost
+    assert current_cost / current_size <= measured_cost / measured_size * 1.1
 
 
 def test_the_estimate_errs_high_against_measured_reality() -> None:

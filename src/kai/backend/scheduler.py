@@ -196,7 +196,7 @@ class Scheduler:
                 outcome=Outcome.REFUSED,
                 detail=f"Kai is stopped: {state.reason or 'no reason given'}",
             )
-            log.warning("task %r not run: Kai is stopped", task.name)
+            log.warning("task #%s not run: Kai is stopped", task.id)
             return self._tasks.get(task.id)
 
         attempt = _attempt_number(task)
@@ -211,10 +211,20 @@ class Scheduler:
             outcome, detail = Outcome.OK, str(detail)
         except KaiError as exc:
             outcome, detail = Outcome.FAILED, f"{type(exc).__name__}: {exc}"
-            log.warning("task %r attempt %d failed: %s", task.name, attempt, exc)
+            log.warning(
+                "task #%s attempt %d failed: %s",
+                task.id,
+                attempt,
+                type(exc).__name__,
+            )
         except Exception as exc:  # noqa: BLE001 - a task is arbitrary work
             outcome, detail = Outcome.FAILED, f"{type(exc).__name__}: {exc}"
-            log.exception("task %r attempt %d raised", task.name, attempt)
+            log.error(
+                "task #%s attempt %d raised %s",
+                task.id,
+                attempt,
+                type(exc).__name__,
+            )
         finally:
             self._running.discard(task.id)
 
@@ -231,15 +241,15 @@ class Scheduler:
         if outcome is Outcome.FAILED and attempt < task.retry.attempts:
             delay = task.retry.delay_for(attempt)
             log.info(
-                "task %r retrying in %.0fs (attempt %d of %d)",
-                task.name,
+                "task #%s retrying in %.0fs (attempt %d of %d)",
+                task.id,
                 delay,
                 attempt + 1,
                 task.retry.attempts,
             )
             return self._tasks.defer(task.id, delay)
 
-        log.info("task %r %s: %s", task.name, outcome.value, detail[:120])
+        log.info("task #%s %s", task.id, outcome.value)
         return self._tasks.reschedule(task.id, outcome)
 
     # -- events -----------------------------------------------------------
@@ -255,7 +265,7 @@ class Scheduler:
             return []
         listeners = self._tasks.for_event(event)
         if listeners:
-            log.info("event %r fired, waking %d task(s)", event, len(listeners))
+            log.info("event fired, waking %d task(s)", len(listeners))
         return [self.run(task) for task in listeners if task.id not in self._running]
 
 

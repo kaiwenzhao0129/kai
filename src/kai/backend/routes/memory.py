@@ -13,7 +13,7 @@ from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 from pydantic import BaseModel
 
-from kai.backend.deps import InterfaceDep, KnowledgeDep, MemoryDep
+from kai.backend.deps import ConfigDep, InterfaceDep, KnowledgeDep, MemoryDep
 from kai.backend.schemas import (
     AddTurnRequest,
     Candidate,
@@ -39,8 +39,40 @@ class ActiveConversationRequest(BaseModel):
     new_chat: bool = False
 
 
+class AutomaticLearningRequest(BaseModel):
+    enabled: bool
+
+
+class AutomaticLearningResponse(BaseModel):
+    enabled: bool
+    configured: bool
+
+
 def _active_day() -> str:
     return datetime.now().date().isoformat()
+
+
+@router.get("/learning", response_model=AutomaticLearningResponse)
+def get_automatic_learning(
+    memory: MemoryDep, config: ConfigDep
+) -> AutomaticLearningResponse:
+    """Read the persistent owner preference; the existing API token is required."""
+    return AutomaticLearningResponse(
+        enabled=memory.automatic_learning_enabled,
+        configured=config.memory.distil_enabled,
+    )
+
+
+@router.put("/learning", response_model=AutomaticLearningResponse)
+def set_automatic_learning(
+    request: AutomaticLearningRequest, memory: MemoryDep, config: ConfigDep
+) -> AutomaticLearningResponse:
+    """Pause or resume automatic distillation without changing explicit memory."""
+    memory.set_automatic_learning_enabled(request.enabled)
+    return AutomaticLearningResponse(
+        enabled=memory.automatic_learning_enabled,
+        configured=config.memory.distil_enabled,
+    )
 
 
 @router.get("/conversations/active", response_model=ConversationResponse | None)

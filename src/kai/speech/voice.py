@@ -213,10 +213,9 @@ class PiperSynthesizer:
             raise SpeechError(f"could not synthesise speech: {exc}") from exc
         audio = buffer.getvalue()
         log.debug(
-            "spoke %d chars in %.3fs: %.60s",
+            "spoke %d chars in %.3fs",
             len(text),
             time.monotonic() - started,
-            text,
         )
         return audio
 
@@ -364,10 +363,9 @@ class SoVITSSynthesizer:
         if not audio.startswith(b"RIFF"):
             raise SpeechError("GPT-SoVITS answered with something that is not a WAV")
         log.debug(
-            "sovits spoke %d chars in %.2fs: %.60s",
+            "sovits spoke %d chars in %.2fs",
             len(text),
             time.monotonic() - started,
-            text,
         )
         return audio
 

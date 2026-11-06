@@ -175,7 +175,7 @@ class RecallConversations:
             lines.append(
                 f"#{turn.conversation_id} - {when.day} {when:%B} - {turn.role}: {text}"
             )
-        log.info("found %d turns matching %r", len(found), query)
+        log.info("found %d matching conversation turns", len(found))
         return Result(
             tool=self.name,
             ok=True,

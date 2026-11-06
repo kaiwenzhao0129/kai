@@ -44,9 +44,48 @@ pose = motion.update(0.05, {quiet:true});
 assert.equal(pose.nod, 0, 'quiet mode suppresses reaction');
 pose = motion.update(0.05, {reduced:true});
 assert.equal(pose.balance, 0, 'reduced motion suppresses balance shift');
+const thinking = createAmbientMotion(() => 0.9);
+thinking.setState('thinking', 'neutral');
+for (let i = 0; i < 360; i++) pose = thinking.update(0.05);
+assert(pose.balance > 0.01 && pose.balance <= 0.38,
+  'a sustained thinking pause gets a restrained posture shift');
+for (let i = 0; i < 100; i++) pose = thinking.update(0.05, {quiet:true});
+assert(Math.abs(pose.balance) < 0.01,
+  'quiet mode eases thinking posture back to centre');
+pose = thinking.update(0.05, {reduced:true});
+assert.equal(pose.balance, 0, 'reduced motion suppresses thinking posture');
+const handoff = createAmbientMotion(() => 0.9);
+handoff.setState('thinking', 'neutral');
+for (let i = 0; i < 360; i++) pose = handoff.update(0.05);
+const thinkingBalance = pose.balance;
+handoff.setState('idle', 'neutral');
+pose = handoff.update(0.05);
+assert(pose.balance < thinkingBalance && pose.balance > thinkingBalance * 0.9,
+  'thinking-to-idle eases amplitude instead of jumping');
+const reverse = createAmbientMotion(() => 0.9);
+for (let i = 0; i < 360; i++) pose = reverse.update(0.05);
+const idleBalance = pose.balance;
+reverse.setState('thinking', 'neutral');
+pose = reverse.update(0.05);
+assert(pose.balance < idleBalance && pose.balance > idleBalance * 0.9,
+  'idle-to-thinking eases the current posture instead of snapping');
 motion.setState('idle', 'neutral');
 pose = motion.update(0.05, {resting:true});
 assert(pose.resting > 0 && Math.abs(pose.balance) < 0.01);
+const fidget = createAmbientMotion(() => 0);
+for (let i = 0; i < 406; i++) pose = fidget.update(0.05);
+assert(pose.hand.left > 0.5, 'idle occasionally loosens one hand');
+pose = fidget.update(0.05, {reduced:true});
+assert.equal(pose.hand.left, 0, 'reduced motion stops hand variation immediately');
+for (let i = 0; i < 100; i++) pose = fidget.update(0.05, {occupied:true});
+assert(pose.hand.left < 0.01 && pose.hand.right === 0,
+  'an action smoothly takes ownership of the hands');
+for (let i = 0; i < 200; i++) pose = fidget.update(0.05, {quiet:true});
+assert(pose.hand.left < 0.001 && pose.hand.right === 0,
+  'quiet mode suppresses spontaneous hand motion');
+pose = fidget.update(0.05, {reduced:true});
+assert(pose.hand.left < 0.001 && pose.hand.right === 0,
+  'reduced motion suppresses spontaneous hand motion');
 """
     result = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -70,3 +109,20 @@ def test_avatar_wires_existing_activity_and_quiet_controls() -> None:
     assert 'window.addEventListener("kai-rest-mode"' in avatar
     assert 'window.dispatchEvent(new CustomEvent("kai-quiet-mode"' in home
     assert 'window.dispatchEvent(new CustomEvent("kai-rest-mode"' in home
+
+
+def test_idle_hand_adjustments_use_the_existing_gesture_owner() -> None:
+    body = (ROOT / "src/kai/backend/avatar/body.js").read_text(encoding="utf-8")
+    gestures = (ROOT / "src/kai/backend/avatar/gestures.js").read_text(encoding="utf-8")
+    assert "hands.update(dt, s.walk > 0.05, avatar.ambientPose.hand)" in body
+    assert "ambientHand?.[side]" in gestures
+    assert "!walking && !g.def && !g.holding" in gestures
+
+
+def test_interrupt_keeps_held_prop_until_explicit_release() -> None:
+    gestures = (ROOT / "src/kai/backend/avatar/gestures.js").read_text(encoding="utf-8")
+    cancel = gestures.split("  function cancel() {", 1)[1].split("\n  }", 1)[0]
+    assert "g.queue = []" in cancel
+    assert "if (g.holding)" in cancel
+    assert "else dropProp(true)" in cancel
+    assert "g.tableWanted = 0" in cancel

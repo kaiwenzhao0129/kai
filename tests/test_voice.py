@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -288,6 +289,13 @@ def test_sovits_sends_the_text_and_its_language(sovits) -> None:
             "top_k": 15,
         }
     ]
+
+
+def test_sovits_diagnostics_do_not_log_spoken_text(sovits, caplog) -> None:
+    spoken = "Synthetic secret phrase for speech diagnostics."
+    with caplog.at_level(logging.DEBUG, logger="kai.speech.voice"):
+        assert SoVITSSynthesizer(sovits.url).synthesize(spoken) == b"RIFF-sovits"
+    assert spoken not in caplog.text
 
 
 @pytest.mark.parametrize(

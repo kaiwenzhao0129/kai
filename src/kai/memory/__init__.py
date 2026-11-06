@@ -456,6 +456,15 @@ class Memory:
         """Checkpoint the episodic/long-term SQLite WAL before shutdown."""
         return self._store.checkpoint()
 
+    @property
+    def automatic_learning_enabled(self) -> bool:
+        """Whether automatic conversation-to-memory distillation is enabled."""
+        return self._store.automatic_learning_enabled()
+
+    def set_automatic_learning_enabled(self, enabled: bool) -> None:
+        """Pause or resume automatic distillation; preserve existing records."""
+        self._store.set_automatic_learning_enabled(enabled)
+
     # -- long-term --------------------------------------------------------
 
     def store(
@@ -524,11 +533,10 @@ class Memory:
                 refreshed = self._store.get_memory(already.id)
                 assert refreshed is not None
                 log.info(
-                    "already remembered as #%s (%d source%s): %.60s",
+                    "already remembered as #%s (%d source%s)",
                     already.id,
                     seen,
                     "" if seen == 1 else "s",
-                    content,
                 )
                 return refreshed
 
@@ -548,7 +556,7 @@ class Memory:
         self._store.record_evidence(memory_id, source)
         record = self._store.get_memory(memory_id)
         assert record is not None  # just written
-        log.debug("stored %s #%s: %.60s", kind.value, memory_id, content)
+        log.debug("stored %s #%s", kind.value, memory_id)
         if vector is not None:
             self._store.set_vector(record.id, self._vector_space, vector)
         return record
@@ -616,7 +624,9 @@ class Memory:
         try:
             return [_normalise(vector) for vector in self._embedder(prompted)]
         except Exception as exc:
-            log.warning("could not embed %d text(s): %s", len(texts), exc)
+            log.warning(
+                "could not embed %d text(s): %s", len(texts), type(exc).__name__
+            )
             return None
 
     def _embed_record(self, record: Record) -> bool:
@@ -792,9 +802,7 @@ class Memory:
             raise MemoryNotFoundError(f"no memory with id {memory_id}")
         record = self._store.get_memory(memory_id)
         assert record is not None
-        log.info(
-            "confirmed %s #%s: %.60s", record.kind.value, record.id, record.content
-        )
+        log.info("confirmed %s #%s", record.kind.value, record.id)
         return record
 
     def observed(self, *, kind: Kind | None = None, limit: int = 20) -> list[Record]:
@@ -1065,6 +1073,7 @@ class Memory:
         distiller: Distiller,
         *,
         limit: int = 5,
+        continue_if: Callable[[], bool] | None = None,
     ) -> list[Record]:
         """Read a conversation and keep the few things worth keeping.
 
@@ -1126,6 +1135,11 @@ class Memory:
         proposals.sort(key=lambda item: item["importance"], reverse=True)
         kept = []
         for proposal in proposals[:limit]:
+            # Automatic callers can stop writes if the owner pauses while the
+            # model is still generating. Explicit callers retain the old
+            # behavior by leaving this callback unset.
+            if continue_if is not None and not continue_if():
+                break
             try:
                 kept.append(
                     self.store(
@@ -1141,8 +1155,8 @@ class Memory:
                         persona_id=persona if proposal["only_with"] else None,
                     )
                 )
-            except ValueError as exc:
-                log.info("dropped a proposed memory: %s", exc)
+            except ValueError:
+                log.info("dropped an invalid proposed memory")
         log.info(
             "kept %d memor%s of %d proposed from conversation %s",
             len(kept),
@@ -1207,8 +1221,7 @@ class Memory:
         ordered = sorted(scores, key=lambda memory_id: -scores[memory_id])[:limit]
         records = self._store.memories_by_ids(ordered)
         log.debug(
-            "recall for %.40s: %d keyword, %d semantic, %d fused",
-            prompt,
+            "recall: %d keyword, %d semantic, %d fused",
             len(lexical),
             len(semantic),
             len(ordered),

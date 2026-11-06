@@ -186,7 +186,7 @@ def install_handlers(app: FastAPI) -> None:
         too short to be worth keeping. That is the client's fault, not the
         server's, so it is a 422 rather than an unhandled 500 with a traceback.
         """
-        log.warning("invalid request on %s: %s", request.url.path, exc)
+        log.warning("invalid request on %s: %s", request.url.path, type(exc).__name__)
         return JSONResponse(
             status_code=422,
             content={"error": "ValueError", "detail": str(exc)},

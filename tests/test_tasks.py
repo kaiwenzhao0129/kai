@@ -8,6 +8,7 @@ must reset - are exactly the ones you cannot wait for.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, time, timedelta
 
 import pytest
@@ -144,6 +145,16 @@ def test_a_due_task_runs_and_moves_on(tasks, scheduler):
     assert after.last_outcome is Outcome.OK
     assert after.attempts[0].detail == "did nothing"
     assert after.next_due > local_now()
+
+
+def test_task_diagnostics_omit_name_and_result(tasks, scheduler, caplog):
+    name = "synthetic private reminder topic"
+    result = "synthetic private action result"
+    with caplog.at_level(logging.INFO):
+        task = tasks.create(name=name, action="noop", schedule=_every())
+        scheduler(actions={"noop": lambda arguments, context: result}).run(task)
+    assert name not in caplog.text
+    assert result not in caplog.text
 
 
 def test_every_run_is_traced(tasks, scheduler):

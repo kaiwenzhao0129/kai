@@ -87,6 +87,60 @@ def test_a_finished_conversation_is_read_back(memory) -> None:
     ]
 
 
+def test_paused_automatic_learning_leaves_conversation_untouched(memory) -> None:
+    conversation_id = a_conversation(memory)
+    memory.set_automatic_learning_enabled(False)
+    brain = ScriptedBrain(PROPOSALS, "They asked for shorter answers.")
+
+    done = nightly.distil_settled(
+        settings(), memory=memory, brain=brain, now=datetime.now(UTC) + LATER
+    )
+
+    assert done == 0
+    assert brain.asked == []
+    assert memory.recall() == []
+    assert memory.history(conversation_id)
+
+
+def test_resuming_automatic_learning_processes_waiting_conversations(memory) -> None:
+    a_conversation(memory)
+    memory.set_automatic_learning_enabled(False)
+    brain = ScriptedBrain(PROPOSALS, "They asked for shorter answers.")
+    assert (
+        nightly.distil_settled(
+            settings(), memory=memory, brain=brain, now=datetime.now(UTC) + LATER
+        )
+        == 0
+    )
+
+    memory.set_automatic_learning_enabled(True)
+    assert (
+        nightly.distil_settled(
+            settings(), memory=memory, brain=brain, now=datetime.now(UTC) + LATER
+        )
+        == 1
+    )
+
+
+def test_pause_during_model_generation_prevents_memory_writes(memory) -> None:
+    conversation_id = a_conversation(memory)
+
+    class PausingBrain(ScriptedBrain):
+        def ask(self, prompt: str, *, system=None, history=()) -> str:
+            self.asked.append(prompt)
+            memory.set_automatic_learning_enabled(False)
+            return PROPOSALS
+
+    brain = PausingBrain()
+    done = nightly.distil_settled(
+        settings(), memory=memory, brain=brain, now=datetime.now(UTC) + LATER
+    )
+
+    assert done == 0
+    assert memory.recall() == []
+    assert memory.settled(datetime.now(UTC) + LATER, limit=10)[0].id == conversation_id
+
+
 def test_the_summary_is_written_too(memory) -> None:
     conversation_id = a_conversation(memory)
     brain = ScriptedBrain(PROPOSALS, "They asked for shorter answers.")
