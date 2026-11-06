@@ -270,7 +270,7 @@ def distil_settled(
     model, and a model can refuse, time out, or return something unparseable
     for one conversation and be perfectly fine for the next.
     """
-    if not config.distil_enabled:
+    if not config.distil_enabled or not memory.automatic_learning_enabled:
         return 0
     # Two callers since Module E - the nightly thread and the scheduler's
     # `consolidate_memory` - and at midnight both can be due. Two passes over
@@ -367,10 +367,26 @@ def _distil_settled(
     if not settled:
         return 0
 
+    def learning_enabled() -> bool:
+        # Read the persisted switch again after each model call; it may change
+        # while inference is running.
+        return memory.automatic_learning_enabled
+
     done = 0
     for conversation in settled:
+        if not learning_enabled():
+            break
         try:
-            kept = memory.distil(conversation.id, brain.ask, limit=config.distil_max)
+            kept = memory.distil(
+                conversation.id,
+                brain.ask,
+                limit=config.distil_max,
+                continue_if=learning_enabled,
+            )
+            # A pause may arrive during the model call. Leave the conversation
+            # unsettled so it can be processed if the owner resumes later.
+            if not learning_enabled():
+                break
             # Between the memories and the summary on purpose. The summary is
             # the mark that says this conversation is done, so a crash before
             # it leaves the conversation owed and all three writes run again -

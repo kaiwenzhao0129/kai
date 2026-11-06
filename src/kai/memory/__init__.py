@@ -456,6 +456,15 @@ class Memory:
         """Checkpoint the episodic/long-term SQLite WAL before shutdown."""
         return self._store.checkpoint()
 
+    @property
+    def automatic_learning_enabled(self) -> bool:
+        """Whether automatic conversation-to-memory distillation is enabled."""
+        return self._store.automatic_learning_enabled()
+
+    def set_automatic_learning_enabled(self, enabled: bool) -> None:
+        """Pause or resume automatic distillation; preserve existing records."""
+        self._store.set_automatic_learning_enabled(enabled)
+
     # -- long-term --------------------------------------------------------
 
     def store(
@@ -1064,6 +1073,7 @@ class Memory:
         distiller: Distiller,
         *,
         limit: int = 5,
+        continue_if: Callable[[], bool] | None = None,
     ) -> list[Record]:
         """Read a conversation and keep the few things worth keeping.
 
@@ -1125,6 +1135,11 @@ class Memory:
         proposals.sort(key=lambda item: item["importance"], reverse=True)
         kept = []
         for proposal in proposals[:limit]:
+            # Automatic callers can stop writes if the owner pauses while the
+            # model is still generating. Explicit callers retain the old
+            # behavior by leaving this callback unset.
+            if continue_if is not None and not continue_if():
+                break
             try:
                 kept.append(
                     self.store(

@@ -51,7 +51,13 @@ from kai.nodes.models import (
     Runtime,
     residency_rank,
 )
-from kai.nodes.probes import DEGRADED_ABOVE_MS, TIMEOUT_SECONDS, Probe, probe
+from kai.nodes.probes import (
+    DEGRADED_ABOVE_MS,
+    TIMEOUT_SECONDS,
+    Probe,
+    endpoint_label,
+    probe,
+)
 
 __all__ = [
     "Registry",
@@ -160,7 +166,10 @@ class Registry:
         with self._lock:
             self._nodes[node.name] = node
         log.info(
-            "registered node %s (%s at %s)", node.name, node.runtime, node.base_url
+            "registered node %s (%s at %s)",
+            node.name,
+            node.runtime,
+            endpoint_label(node.base_url),
         )
         return node
 

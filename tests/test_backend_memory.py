@@ -72,6 +72,47 @@ def test_status_counts_memories(client) -> None:
     assert client.get("/status").json()["memories"] == 1
 
 
+def test_automatic_learning_setting_round_trip(client) -> None:
+    assert client.get("/memory/learning").json() == {
+        "enabled": True,
+        "configured": True,
+    }
+    paused = client.put("/memory/learning", json={"enabled": False})
+    assert paused.status_code == 200
+    assert paused.json() == {"enabled": False, "configured": True}
+    assert client.get("/memory/learning").json() == {
+        "enabled": False,
+        "configured": True,
+    }
+    assert client.put("/memory/learning", json={"enabled": True}).json() == {
+        "enabled": True,
+        "configured": True,
+    }
+
+
+def test_learning_status_distinguishes_disabled_service_configuration(client) -> None:
+    config = client.app.state.config
+    client.app.state.config = replace(
+        config, memory=replace(config.memory, distil_enabled=False)
+    )
+
+    assert client.get("/memory/learning").json() == {
+        "enabled": True,
+        "configured": False,
+    }
+
+
+def test_pausing_automatic_learning_does_not_disable_explicit_memory_writes(
+    client,
+) -> None:
+    client.put("/memory/learning", json={"enabled": False})
+    response = client.post(
+        "/memory/store", json={"content": "A deliberately saved preference"}
+    )
+    assert response.status_code == 200
+    assert response.json()["content"] == "A deliberately saved preference"
+
+
 # -- conversations ------------------------------------------------------------
 
 

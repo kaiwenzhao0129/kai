@@ -5,6 +5,13 @@ export const validClipFile = (name) => typeof name === "string" &&
   /^[A-Za-z0-9][A-Za-z0-9_.-]{0,90}\.(?:fbx|vrma)$/i.test(name) &&
   !name.includes("..");
 export const handClipWeight = (weight, busy) => busy ? 0 : weight;
+// Root travel owns walk phase. Match its cadence to the loaded in-place clip
+// so the feet, body bob and sampled pose do not run on separate clocks.
+export const walkStrideRate = (duration, fallback) =>
+  Number.isFinite(duration) && duration > 0 ? 1 / duration : fallback;
+export const walkClipTime = (phase, duration) =>
+  Number.isFinite(duration) && duration > 0 ?
+    (((phase / (Math.PI * 2)) % 1 + 1) % 1) * duration : 0;
 
 export function createClipMotion() {
   const weights = { idle:0, walk:0, sit:0 };

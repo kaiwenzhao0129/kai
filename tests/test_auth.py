@@ -95,6 +95,21 @@ def test_signed_in_cookie_can_list_chats_but_cannot_mutate_memory(secured) -> No
     assert secured.post("/memory/search", json={"query": "anything"}).status_code == 401
 
 
+def test_signed_in_cookie_cannot_read_or_change_automatic_learning_setting(
+    secured,
+) -> None:
+    secured.cookies.set(COOKIE_NAME, cookie_value(TOKEN))
+    assert secured.get("/memory/learning").status_code == 401
+    assert secured.put("/memory/learning", json={"enabled": False}).status_code == 401
+    assert secured.get("/memory/learning", headers=_auth()).json() == {
+        "enabled": True,
+        "configured": True,
+    }
+    assert secured.put(
+        "/memory/learning", json={"enabled": False}, headers=_auth()
+    ).json() == {"enabled": False, "configured": True}
+
+
 @pytest.mark.parametrize(
     "header",
     [

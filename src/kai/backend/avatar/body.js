@@ -22,7 +22,8 @@
 
 import * as THREE from "three";
 import { createGestures, GESTURES, LABELS } from "./gestures.js";
-import { CLIP_ACTIONS, createClipMotion, handClipWeight, validClipFile } from "./clip-motion.js";
+import { CLIP_ACTIONS, createClipMotion, handClipWeight, validClipFile,
+  walkClipTime, walkStrideRate } from "./clip-motion.js";
 
 const SPEED = 0.42; // metres a second, a stroll
 const STRIDES = 1.85; // strides a second while walking
@@ -287,7 +288,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   function applyClip(action, weight, armWeight, seconds) {
     const clip = clips[action];
     if (!clip || (weight <= 0 && armWeight <= 0)) return;
-    const time = seconds % clip.duration;
+    const time = action === "walk" ? walkClipTime(s.phase, clip.duration) :
+      seconds % clip.duration;
     for (const { bone, interpolant, arm } of clip.tracks) {
       const effective = arm ? handClipWeight(armWeight, hands.playing || hands.holding) : weight;
       if (effective <= 0) continue;
@@ -320,7 +322,9 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       const step = Math.min(far, SPEED * dt * s.walk);
       s.x += (dx / far) * step;
       s.z += (dz / far) * step;
-      s.phase += (step / SPEED) * STRIDES * Math.PI * 2;
+      s.phase += (step / SPEED) *
+        walkStrideRate(avatar.motionPreference?.matches ? null :
+          clips.walk?.duration, STRIDES) * Math.PI * 2;
     }
     // Turn toward where she is going - most of the way, never her back to you.
     const heading = moving ? clamp(Math.atan2(dx, Math.abs(dz) + 0.15), -1.1, 1.1) : 0;
@@ -371,7 +375,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       applyClip(action, blend.weights[action], blend.armWeights[action] || 0,
         blend.times[action]);
     // Hands over all of that: a gesture, or holding something.
-    hands.update(dt, s.walk > 0.05);
+    hands.update(dt, s.walk > 0.05, avatar.ambientPose.hand);
 
     // Something to sit on, and the camera goes down with her so her face
     // stays where it was (a full-body view already shows all of it).
@@ -404,19 +408,17 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       }
       seat.material.opacity = solid ? 1 : clamp(s.sit * 1.5, 0, 1);
     }
-    // In the close-up views the camera follows her: down when she sits, and
-    // part of the way when she steps closer or back, so her head stays in the
-    // frame. Framing is measured as if she were standing (see _frameHead), and
-    // her motion is added here - measuring her mid-motion and then adding the
-    // motion again framed her belly (2026-09-30). The full-body view shows all
-    // of her already and stays put.
-    s.camLift = lerpTo(s.camLift, -s.drop, 5, dt);
+    // Close-up views follow her full seated drop. The full-body view follows
+    // only a little: otherwise the seated boots touch the bottom edge when the
+    // wardrobe narrows the landscape stage. Keep headroom while she sits.
+    const cameraDrop = -s.drop * (config.framing === "full" ? 0.4 : 1);
+    s.camLift = lerpTo(s.camLift, cameraDrop, 5, dt);
     s.camZ = lerpTo(s.camZ, s.z * 0.6, 5, dt);
     const aim = avatar._frameAim;
-    if (aim && config.framing !== "full") {
+    if (aim) {
       avatar.camera.position.y = aim.y + s.camLift;
       avatar.cameraTarget.y = aim.y + s.camLift;
-      avatar.camera.position.z = aim.z + s.camZ;
+      if (config.framing !== "full") avatar.camera.position.z = aim.z + s.camZ;
       avatar.camera.lookAt(avatar.cameraTarget);
     }
 

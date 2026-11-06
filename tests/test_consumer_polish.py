@@ -20,18 +20,60 @@ def test_chat_controls_explain_availability_and_offer_history() -> None:
     assert "body:JSON.stringify({new_chat:true, preferred_id:chat.id})" in _JS
 
 
+def test_mood_label_tracks_feed_health_without_faking_sleep() -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    helper = _JS.split('let currentActivity = "idle";', 1)[1].split(
+        "// -- the quiet tiles", 1
+    )[0]
+    script = (
+        r"""
+const assert = require('node:assert/strict');
+const moodNode = {textContent:'connecting'};
+const signals = [];
+const document = {getElementById:() => moodNode,
+  documentElement:{style:{setProperty(){}}}};
+class CustomEvent {
+  constructor(type, options) {
+    this.type=type;
+    this.detail=options.detail;
+  }
+}
+const window = {dispatchEvent:event => signals.push(event)};
+const MOOD_HUE = {neutral:'210 38% 52%',happy:'45 70% 50%'};
+let currentActivity = "idle";
+"""
+        + helper
+        + r"""
+window.onKaiState({emotion:'happy',activity:'idle'});
+assert.equal(mood.textContent,'happy');
+window.onKaiLive(false);
+assert.equal(mood.textContent,'offline');
+window.onKaiState({emotion:'neutral',activity:'idle'});
+assert.equal(mood.textContent,'offline','stale frames cannot replace offline');
+window.onKaiLive(true);
+assert.equal(mood.textContent,'syncing','do not revive a stale mood');
+window.onKaiState({emotion:'neutral',activity:'idle'});
+assert.equal(mood.textContent,'neutral','fresh state restores the actual mood');
+assert.deepEqual(signals.map(event => event.detail.connected),[false,true]);
+"""
+    )
+    result = subprocess.run(
+        [node, "-e", script], capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_empty_saved_context_has_no_chat_cue() -> None:
     assert "Saved context supplied (${records.length})" in _JS
     assert "They may not have influenced her answer." in _JS
     node = shutil.which("node")
     if not node:
         pytest.skip("Node unavailable")
-    helper = (
-        "function showMemoryContext(answer, records) {"
-        + _JS.split("function showMemoryContext(answer, records) {", 1)[1].split(
-            "const memoryReview =", 1
-        )[0]
-    )
+    helper = _JS.split("const mutedMemoryPrompts = new Set();", 1)[1].split(
+        "const memoryReview =", 1
+    )[0]
     script = (
         """
 const assert = require('node:assert/strict');
@@ -41,6 +83,88 @@ const document = {createElement() {throw Error('unexpected cue')}};
         + """
 showMemoryContext({}, []);
 showMemoryContext({}, undefined);
+"""
+    )
+    result = subprocess.run(
+        [node, "-e", script], capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_tentative_context_links_to_existing_explicit_review_flow() -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    helper = _JS.split("const mutedMemoryPrompts = new Set();", 1)[1].split(
+        "const memoryReview =", 1
+    )[0]
+    script = (
+        """
+const assert = require('node:assert/strict');
+globalThis.fetch = () => { throw new Error('unexpected memory mutation'); };
+function savedSource() { return 'saved'; }
+class Element {
+  constructor(tag) { this.tag = tag; this.children = []; this.listeners = {};
+    this.attrs = {}; this.className = ''; this.textContent = ''; this.parent = null; }
+  appendChild(child) { child.parent = this; this.children.push(child); }
+  append(...children) { children.forEach(child => this.appendChild(child)); }
+  setAttribute(name, value) { this.attrs[name] = value; }
+  addEventListener(name, callback) { this.listeners[name] = callback; }
+  click() { this.listeners.click({currentTarget:this}); }
+  remove() { this.parent.children = this.parent.children.filter(x => x !== this); }
+}
+const document = {createElement: tag => new Element(tag)};
+const muted = new Map();
+const sessionStorage = {getItem:key => muted.get(key) || null,
+  setItem:(key,value) => muted.set(key,value)};
+const memoryReview = {open:false};
+const memoryStatus = {textContent:''};
+let focused = false, tab = null, opened = false;
+const memoryToken = {focus() {focused = true;}};
+let pendingMemoryReviewId = null;
+const mutedMemoryPrompts = new Set();
+"""
+        + helper
+        + """
+function selectSettingsTab(value) {tab = value;}
+function showSettings() {opened = true;}
+const answer = new Element('answer');
+showMemoryContext(answer, [
+  {id:17,kind:'preference',origin:'inferred',content:'Tentative'},
+  {id:18,kind:'preference',origin:'explicit',content:'Confirmed',
+    confirmed_at:'2026-10-20T10:00:00Z'}
+]);
+const checkin = answer.children[0];
+const details = answer.children[1];
+assert.equal(checkin.className, 'memory-checkin');
+assert.match(checkin.children[0].textContent, /tentative note/);
+assert.doesNotMatch(checkin.children[0].textContent, /Tentative/,
+  'the notice should not expose memory wording outside the disclosure');
+const review = checkin.children[1].children[0];
+assert.equal(review.textContent, 'Review note');
+review.click();
+assert.equal(pendingMemoryReviewId, 17);
+assert.equal(tab, 2);
+assert.equal(opened, true);
+assert.equal(memoryReview.open, true);
+assert.equal(focused, true);
+assert.match(memoryStatus.textContent, /Enter the admin token/);
+assert.equal(sessionStorage.getItem('kai.memory-prompt-muted:17'), '1');
+const afterReview = new Element('answer');
+showMemoryContext(afterReview, [{id:17,kind:'preference',origin:'inferred',
+  content:'Tentative'}]);
+assert.equal(afterReview.children.length, 1,
+  'reviewed notes should not nudge repeatedly in this browser tab');
+const laterAnswer = new Element('answer');
+showMemoryContext(laterAnswer, [{id:19,kind:'fact',origin:'inferred',
+  content:'Another tentative note'}]);
+laterAnswer.children[0].children[1].children[1].click();
+assert.equal(sessionStorage.getItem('kai.memory-prompt-muted:19'), '1');
+const confirmedAnswer = new Element('answer');
+showMemoryContext(confirmedAnswer, [{id:20,kind:'preference',origin:'explicit',
+  confirmed_at:'2026-10-20T10:00:00Z'}]);
+assert.equal(confirmedAnswer.children.length, 1,
+  'confirmed context should never ask for a second confirmation');
 """
     )
     result = subprocess.run(

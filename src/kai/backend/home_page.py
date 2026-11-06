@@ -912,8 +912,29 @@ body { overflow:hidden; }
   font:700 .8rem var(--kai-ui); cursor:pointer; }
 .memory-actions button:hover { background:var(--kai-surface); }
 .memory-actions button:disabled { opacity:.55; cursor:default; }
+.memory-checkin-form { display:grid; gap:.5rem; padding:.65rem;
+  border:1px solid var(--kai-border); border-radius:11px; }
+.memory-checkin-form[hidden] { display:none; }
+.memory-checkin-form label { display:grid; gap:.2rem; }
+.memory-checkin-form input { min-height:44px; width:100%; padding:.35rem .5rem;
+  border:1px solid var(--kai-border); border-radius:9px; font:inherit; }
+.memory-checkin-form button { min-height:44px; padding:.35rem .65rem;
+  color:var(--kai-ink); background:var(--kai-raised);
+  border:1px solid var(--kai-border); border-radius:10px;
+  font:700 .8rem var(--kai-ui); }
 .memory-item { padding:.65rem 0; border-top:1px solid var(--kai-border);
   overflow-wrap:anywhere; }
+.memory-item-target { outline:2px solid var(--glow);
+  outline-offset:.25rem; border-radius:.4rem; }
+.memory-checkin { margin-top:.65rem; padding:.55rem .7rem;
+  border:1px solid var(--edge); border-radius:12px; background:var(--panel);
+  font:.78rem/1.4 var(--kai-ui); }
+.memory-checkin p { margin:.15rem 0 .4rem; }
+.memory-checkin-actions { display:flex; flex-wrap:wrap; gap:.4rem; }
+.memory-checkin-actions button { min-height:44px; padding:.35rem .65rem;
+  color:var(--kai-ink); background:var(--kai-raised);
+  border:1px solid var(--kai-border); border-radius:10px;
+  font:700 .78rem var(--kai-ui); cursor:pointer; touch-action:manipulation; }
 .memory-item p { margin:.3rem 0; }
 .memory-item small { color:var(--kai-muted); }
 .settings-panel, .settings-panel.look-open { overflow-y:auto;
@@ -1193,6 +1214,16 @@ _BODY: Final[str] = """
     <p>This stops saved memories from informing chat replies here. Today's chat
       still continues, and follow-ups have separate controls. This choice stays
       on this browser after refresh.</p>
+    <label class="lets"><input type="checkbox" id="memory-learning" disabled>
+      <span>Pause automatic learning across devices</span></label>
+    <p>When paused, Kai will not turn conversations into new long-term memories.
+      Existing memories and chat history stay saved, and you can still add,
+      correct, or forget a memory yourself. Load memories and enter the admin
+      token to view or change this setting.</p>
+    <p id="memory-learning-state" role="status" aria-live="polite">
+      Automatic learning status has not been loaded.</p>
+    <button type="button" id="memory-learning-save" disabled>
+      Save learning setting</button>
     <p>Inspect, correct, forget, or export retained memories. Corrections become
       confirmed statements. Forgetting cannot be undone. The admin token is
       required for this private view and is cleared when Settings closes.</p>
@@ -1626,22 +1657,26 @@ setInterval(refreshCamera, 30000);
 
 // The face draws itself; this is everything else the frame is good for.
 let currentActivity = "idle";
+let feedConnected = null;
+const mood = document.getElementById("mood");
 window.onKaiState = (state) => {
   currentActivity = state.activity || "idle";
   const hue = MOOD_HUE[state.emotion] || MOOD_HUE.neutral;
   document.documentElement.style.setProperty("--mood", hue);
-  const mood = document.getElementById("mood");
-  mood.textContent = state.activity === "idle"
+  const reportedMood = state.activity === "idle"
     ? (state.emotion || "neutral")
     : `${state.emotion || "neutral"} \\u00b7 ${state.activity}`;
+  if (feedConnected !== false) mood.textContent = reportedMood;
 };
 
-// A dropped stream dims the room rather than announcing itself: the face
-// already falls asleep, and two ways of saying the same thing is one too many.
-window.onKaiLive = (yes, why) => {
+// Connection health is not an emotion: never call a neutral/offline face
+// "asleep", and do not leave an old mood displayed as if it were live.
+window.onKaiLive = (yes) => {
+  feedConnected = yes;
   window.dispatchEvent(new CustomEvent("kai-room-signal",
     { detail: { connected: yes } }));
-  if (!yes) document.getElementById("mood").textContent = why || "asleep";
+  if (!yes) mood.textContent = "offline";
+  else if (mood.textContent === "offline") mood.textContent = "syncing";
 };
 
 // -- the quiet tiles -------------------------------------------------------
@@ -2236,6 +2271,17 @@ function savedSource(source) {
   if (source === "api") return "Saved directly";
   return "Saved source";
 }
+const mutedMemoryPrompts = new Set();
+function memoryPromptMuted(id) {
+  const key = `kai.memory-prompt-muted:${id}`;
+  try { return sessionStorage.getItem(key) === "1"; }
+  catch (_) { return mutedMemoryPrompts.has(id); }
+}
+function muteMemoryPrompt(id) {
+  mutedMemoryPrompts.add(id);
+  try { sessionStorage.setItem(`kai.memory-prompt-muted:${id}`, "1"); }
+  catch (_) {}
+}
 function showMemoryContext(answer, records) {
   if (!Array.isArray(records) || !records.length) return;
   const details = document.createElement("details");
@@ -2258,9 +2304,47 @@ function showMemoryContext(answer, records) {
     list.appendChild(item);
   }
   details.appendChild(list);
+  const tentative = records.find((record) =>
+    record.origin === "inferred" && !record.confirmed_at &&
+    Number.isSafeInteger(Number(record.id)) && Number(record.id) > 0);
+  if (tentative && !memoryPromptMuted(tentative.id)) {
+    const checkin = document.createElement("section");
+    checkin.className = "memory-checkin";
+    checkin.setAttribute("role", "status");
+    const message = document.createElement("p");
+    message.textContent =
+      "I received a tentative note for this reply. Want to review or correct it?";
+    const actions = document.createElement("div");
+    actions.className = "memory-checkin-actions";
+    const review = document.createElement("button");
+    review.type = "button";
+    review.textContent = "Review note";
+    review.setAttribute("aria-label", "Review tentative memory in Settings");
+    review.addEventListener("click", (event) => {
+      muteMemoryPrompt(tentative.id);
+      pendingMemoryReviewId = Number(tentative.id);
+      selectSettingsTab(2);
+      showSettings(event.currentTarget);
+      memoryReview.open = true;
+      memoryStatus.textContent =
+        "Enter the admin token and load memories to review this tentative item.";
+      memoryToken.focus({preventScroll: true});
+    });
+    const later = document.createElement("button");
+    later.type = "button";
+    later.textContent = "Later";
+    later.addEventListener("click", () => {
+      muteMemoryPrompt(tentative.id);
+      checkin.remove();
+    });
+    actions.append(review, later);
+    checkin.append(message, actions);
+    answer.appendChild(checkin);
+  }
   answer.appendChild(details);
 }
 const memoryReview = document.getElementById("memory-review");
+let pendingMemoryReviewId = null;
 const memoryPause = document.getElementById("memory-pause");
 try { memoryPause.checked = localStorage.getItem("kai.memory-pause") === "on"; }
 catch (_) {}
@@ -2272,6 +2356,19 @@ const memoryToken = document.getElementById("memory-token");
 const memoryStatus = document.getElementById("memory-status");
 const memoryList = document.getElementById("memory-list");
 const memoryExport = document.getElementById("memory-export");
+const memoryLearning = document.getElementById("memory-learning");
+const memoryLearningSave = document.getElementById("memory-learning-save");
+const memoryLearningState = document.getElementById("memory-learning-state");
+function renderAutomaticLearningState(setting) {
+  if (!setting.configured) {
+    memoryLearningState.textContent =
+      "Automatic distillation is disabled by Kai's service configuration.";
+  } else if (!setting.enabled) {
+    memoryLearningState.textContent = "Automatic learning is paused across devices.";
+  } else {
+    memoryLearningState.textContent = "Automatic learning is active across devices.";
+  }
+}
 let reviewedMemories = null;
 let memoryReviewEpoch = 0;
 function clearMemoryReview() {
@@ -2280,6 +2377,9 @@ function clearMemoryReview() {
   reviewedMemories = null;
   memoryList.replaceChildren();
   memoryExport.disabled = true;
+  memoryLearning.checked = false;
+  memoryLearning.disabled = true;
+  memoryLearningSave.disabled = true;
   memoryStatus.textContent = "Enter the admin token to review saved memories.";
 }
 memoryReview.addEventListener("toggle", () => {
@@ -2308,6 +2408,7 @@ function renderMemoryReview(records) {
   for (const record of records) {
     const item = document.createElement("section");
     item.className = "memory-item";
+    item.dataset.memoryId = String(record.id);
     const title = document.createElement("h4");
     title.textContent = `${record.kind} · ${record.origin}`;
     item.appendChild(title);
@@ -2347,6 +2448,77 @@ function renderMemoryReview(records) {
     }
     actions.append(edit, forget);
     item.appendChild(actions);
+    if (record.confirmed_at && ["fact", "preference"].includes(record.kind)) {
+      const plan = document.createElement("button");
+      plan.type = "button";
+      plan.textContent = "Plan a check-in";
+      plan.setAttribute("aria-label", `Plan check-in from memory ${record.id}`);
+      actions.appendChild(plan);
+      const form = document.createElement("form");
+      form.className = "memory-checkin-form";
+      form.hidden = true;
+      const intro = document.createElement("p");
+      intro.textContent = "Review the time and wording. Kai will only offer " +
+        "this when follow-ups are enabled and you're available.";
+      form.appendChild(intro);
+      function field(labelText, type, value, maxLength) {
+        const label = document.createElement("label");
+        label.textContent = labelText;
+        const input = document.createElement("input");
+        input.type = type;
+        input.required = true;
+        if (maxLength) input.maxLength = maxLength;
+        input.value = value;
+        label.appendChild(input);
+        form.appendChild(label);
+        return input;
+      }
+      const topic = field("Topic", "text",
+        (record.subject || record.content).slice(0, 160), 160);
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(9, 0, 0, 0);
+      const when = field("Check-in time", "datetime-local",
+        `${tomorrow.getFullYear()}-${String(tomorrow.getMonth()+1).padStart(2,"0")}-${String(tomorrow.getDate()).padStart(2,"0")}T09:00`);
+      const opener = field("What Kai will say", "text",
+        "Would you like to talk about this now?", 400);
+      const schedule = document.createElement("button");
+      schedule.type = "submit";
+      schedule.textContent = "Schedule check-in";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "Cancel";
+      cancel.addEventListener("click", () => { form.hidden = true; plan.focus(); });
+      form.append(schedule, cancel);
+      plan.addEventListener("click", () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) topic.focus();
+      });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const due = new Date(when.value);
+        if (!Number.isFinite(due.getTime()) || due <= new Date()) {
+          memoryStatus.textContent = "Choose a future check-in time.";
+          return;
+        }
+        schedule.disabled = true;
+        try {
+          await memoryRequest("/followups", {
+            method:"POST", headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({topic:topic.value.trim(),
+              reason:"You confirmed this saved note and approved a check-in",
+              opener:opener.value.trim(), due_at:due.toISOString(),
+              memory_id:record.id}),
+          });
+          form.hidden = true;
+          memoryStatus.textContent = "Check-in scheduled. You can review or " +
+            "disable it under Follow-ups.";
+          refreshFollowups();
+        } catch (error) { memoryStatus.textContent = error.message; }
+        finally { schedule.disabled = false; }
+      });
+      item.appendChild(form);
+    }
     const editor = document.createElement("textarea");
     editor.className = "memory-edit";
     editor.setAttribute("aria-label", `Correct memory ${record.id}`);
@@ -2394,22 +2566,64 @@ function renderMemoryReview(records) {
 async function loadMemoryReview(message = "") {
   const epoch = ++memoryReviewEpoch;
   memoryStatus.textContent = "Loading saved memories…";
+  let targetMessage = "";
   try {
-    const loaded = await (await memoryRequest("/memory/export")).json();
+    const [loaded, learning] = await Promise.all([
+      memoryRequest("/memory/export").then(response => response.json()),
+      memoryRequest("/memory/learning").then(response => response.json()),
+    ]);
     if (epoch !== memoryReviewEpoch) return;
     reviewedMemories = loaded;
+    memoryLearning.checked = !learning.enabled;
+    renderAutomaticLearningState(learning);
+    memoryLearning.disabled = false;
+    memoryLearningSave.disabled = false;
     renderMemoryReview(reviewedMemories.memories || []);
+    if (pendingMemoryReviewId !== null) {
+      const target = memoryList.querySelector(
+        `[data-memory-id="${pendingMemoryReviewId}"]`);
+      if (target) {
+        target.classList.add("memory-item-target");
+        target.scrollIntoView({block:"nearest", behavior:"smooth"});
+        targetMessage =
+          "The tentative item from Kai's reply is highlighted below.";
+      } else {
+        targetMessage =
+          "That item is no longer saved. The current memory list is shown below.";
+      }
+      pendingMemoryReviewId = null;
+    }
     memoryExport.disabled = false;
-    memoryStatus.textContent = message ||
+    memoryStatus.textContent = message || targetMessage ||
       `${reviewedMemories.memories.length} saved memories loaded.`;
   } catch (error) {
     if (epoch !== memoryReviewEpoch) return;
     reviewedMemories = null;
     memoryList.replaceChildren();
     memoryExport.disabled = true;
+    memoryLearning.disabled = true;
+    memoryLearningSave.disabled = true;
     memoryStatus.textContent = error.message;
   }
 }
+memoryLearningSave.addEventListener("click", async () => {
+  memoryLearningSave.disabled = true;
+  try {
+    const response = await memoryRequest("/memory/learning", {
+      method:"PUT", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({enabled:!memoryLearning.checked}),
+    });
+    const saved = await response.json();
+    memoryLearning.checked = !saved.enabled;
+    renderAutomaticLearningState(saved);
+    memoryStatus.textContent =
+      "Learning preference saved. Existing memory is unchanged.";
+  } catch (error) {
+    memoryStatus.textContent = error.message;
+  } finally {
+    memoryLearningSave.disabled = false;
+  }
+});
 document.getElementById("memory-load").addEventListener("click", () =>
   loadMemoryReview());
 memoryExport.addEventListener("click", () => {

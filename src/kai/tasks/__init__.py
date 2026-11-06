@@ -123,7 +123,7 @@ class Tasks:
             raise ValueError("follow-up due time needs a timezone")
         if not all((topic.strip(), reason.strip(), opener.strip())):
             raise ValueError("follow-up topic, reason, and opener are required")
-        if source != "user" and not source.startswith("conversation:"):
+        if source != "user" and not source.startswith(("conversation:", "memory:")):
             raise ValueError("follow-ups must be explicitly user requested")
         row = self._store.followup_create(
             topic.strip(), reason.strip(), opener.strip(), source, due_at

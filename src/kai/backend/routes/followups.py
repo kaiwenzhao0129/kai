@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from kai.backend.deps import CameraMonitorDep, DeviceDep, MemoryDep, TasksDep
+from kai.errors import MemoryNotFoundError
+from kai.memory import Kind
 from kai.tasks import followup_eligible
 
 router = APIRouter(prefix="/followups", tags=["followups"])
@@ -20,6 +22,7 @@ class FollowupRequest(BaseModel):
     opener: str = Field(min_length=1, max_length=400)
     due_at: datetime
     conversation_id: int | None = None
+    memory_id: int | None = Field(default=None, gt=0)
 
 
 class SettingsRequest(BaseModel):
@@ -47,11 +50,22 @@ def _get(tasks: TasksDep, followup_id: int) -> dict:
 
 def _suppress_forgotten(tasks: TasksDep, memory: MemoryDep) -> None:
     for row in tasks.followups():
-        if (
-            row["source"].startswith("conversation:")
-            and row["state"] in ("scheduled", "ready", "offered")
-            and memory.source_forgotten(row["source"])
-        ):
+        if row["state"] not in ("scheduled", "ready", "offered"):
+            continue
+        source = row["source"]
+        obsolete = False
+        if source.startswith("conversation:"):
+            obsolete = memory.source_forgotten(source)
+        elif source.startswith("memory:"):
+            try:
+                _, raw_id, revision = source.split(":", 2)
+                record = memory.get(int(raw_id))
+                obsolete = (
+                    not record.confirmed or record.updated_at.isoformat() != revision
+                )
+            except (MemoryNotFoundError, ValueError):
+                obsolete = True
+        if obsolete:
             tasks.transition_followup(row["id"], row["state"], "disabled")
 
 
@@ -93,7 +107,17 @@ def configure(request: SettingsRequest, tasks: TasksDep) -> dict:
 def create(request: FollowupRequest, tasks: TasksDep, memory: MemoryDep) -> dict:
     if request.due_at.tzinfo is None or request.due_at <= datetime.now(UTC):
         raise HTTPException(422, "due_at must be a future time with timezone")
+    if request.memory_id is not None and request.conversation_id is not None:
+        raise HTTPException(422, "choose one follow-up source")
     source = "user"
+    if request.memory_id is not None:
+        try:
+            record = memory.get(request.memory_id)
+        except MemoryNotFoundError as exc:
+            raise HTTPException(404, "saved note not found") from exc
+        if not record.confirmed or record.kind not in (Kind.FACT, Kind.PREFERENCE):
+            raise HTTPException(409, "confirm this saved note before scheduling")
+        source = f"memory:{record.id}:{record.updated_at.isoformat()}"
     if request.conversation_id is not None:
         memory.conversation(request.conversation_id)
         source = f"conversation:{request.conversation_id}"
@@ -165,6 +189,7 @@ def current(
 def choose(
     followup_id: int, request: ChoiceRequest, tasks: TasksDep, memory: MemoryDep
 ) -> dict:
+    _suppress_forgotten(tasks, memory)
     row = _get(tasks, followup_id)
     if request.choice in ("talk", "together"):
         if row["state"] == "accepted":

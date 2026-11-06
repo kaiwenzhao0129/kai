@@ -34,6 +34,13 @@ const PROPS = ["cup", "book", "flower", "apple"];
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const mix = (a, b, k) => a + (b - a) * k;
 
+// Hug starts open, folds into a brief embrace, then opens again before the
+// outer gesture blend returns her to idle. The return-to-open phase avoids a
+// single held, clasped pose that reads as a static puppet gesture.
+export function hugWrapAt(t) {
+  return smooth(Math.min((t - 0.45) / 0.55, (2.35 - t) / 0.55));
+}
+
 // Poses are written for the right side; `side("left", ...)` mirrors them.
 function pose() {
   return {};
@@ -191,13 +198,15 @@ const DEFS = {
   hug: {
     seconds: 2.8,
     at(t, p, body) {
-      const k = smooth(Math.min(t / 0.5, (2.8 - t) / 0.5));
+      const wrap = hugWrapAt(t);
       for (const side of ["right", "left"]) {
-        arm(p, side, [0, 0.42, -0.52], [0, 2.15, -0.72], [0, 0, 0.12]);
-        fingers(p, side, 0.28, { thumb: 0.35 });
+        const upper = [0, mix(0.28, 0.55, wrap), mix(-0.95, -1.3, wrap)];
+        const lower = [0, mix(1.25, 2.8, wrap), mix(0.1, -0.4, wrap)];
+        arm(p, side, upper, lower, [0, 0, mix(-0.1, 0.12, wrap)]);
+        fingers(p, side, mix(0.08, 0.22, wrap), { thumb: mix(0, 0.35, wrap) });
       }
-      body.shoulders = 0.035 * k;
-      body.headTilt = -0.04 * k;
+      body.shoulders = 0.05 * (1 - wrap);
+      body.headTilt = -0.09 * wrap;
     },
   },
 };
@@ -310,9 +319,14 @@ export function createGestures({ avatar, flip }) {
     beginTransition();
     g.name = g.def = null;
     g.queue = [];
-    // An interrupted reach or drink must not strand a prop in the hand or on
-    // the table while the body returns to idle. The arm itself blends out.
-    dropProp(true);
+    // A held prop remains in her grip when speech or motion is interrupted;
+    // the hold pose eases in from the rendered action. A reach that has not
+    // reached contact has no owner, so its table prop is removed.
+    if (g.holding) {
+      if (g.prop) { g.prop.removeFromParent(); g.prop = null; }
+      g.tableFade = 0;
+      if (g.table) g.table.visible = false;
+    } else dropProp(true);
     g.tableWanted = 0;
   }
 
@@ -523,7 +537,7 @@ export function createGestures({ avatar, flip }) {
   }
 
   // -- every frame ----------------------------------------------------------------
-  function update(dt, walking) {
+  function update(dt, walking, ambientHand = { left:0, right:0 }) {
     dt = Math.max(0, Math.min(dt, 0.05)); // a resumed tab must not skip contact phases
     const vrm = avatar.vrm;
     if (!vrm) return;
@@ -583,6 +597,16 @@ export function createGestures({ avatar, flip }) {
           b.rotation.z = rest[2];
           if (!name.endsWith("UpperArm")) b.rotation.x = rest[0];
           b.userData.kaiGesture = false;
+        }
+        const side = name.startsWith("left") ? "left" : "right";
+        const amount = !walking && !g.def && !g.holding
+          ? Math.max(0, Math.min(1, ambientHand?.[side] || 0)) : 0;
+        if (name.endsWith("Hand")) {
+          const mirror = side === "left" ? -1 : 1;
+          b.rotation.y += flip() * mirror * 0.08 * amount;
+        } else if (/(?:Index|Middle|Ring|Little)Proximal$/.test(name)) {
+          const mirror = side === "left" ? -1 : 1;
+          b.rotation.set(rest[0], rest[1], rest[2] + flip() * mirror * 0.045 * amount);
         }
         // Leave idle clip tracks intact when this layer does not own the bone.
         rendered[name] = [b.rotation.x, b.rotation.y, b.rotation.z];

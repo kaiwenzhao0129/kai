@@ -10,12 +10,88 @@ test.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from kai.config import ConfigError, parse_nodes
 from kai.errors import NodeNotFoundError
 from kai.nodes import Model, Node, Probe, Registry, Runtime
 from kai.nodes.models import NodeStatus
+
+
+def test_node_registration_log_redacts_url_credentials_and_query(caplog) -> None:
+    node = _node(
+        url="https://kai:credential-secret@runtime.example:11434/v1?api_key=query-secret"
+    )
+    with caplog.at_level(logging.INFO, logger="kai.nodes"):
+        Registry().register(node)
+
+    assert "https://runtime.example:11434" in caplog.text
+    assert "credential-secret" not in caplog.text
+    assert "query-secret" not in caplog.text
+
+
+def test_unexpected_probe_failure_does_not_echo_exception_or_url_secrets(
+    monkeypatch, caplog
+) -> None:
+    from kai.nodes import probes
+
+    def fail(_url, _timeout):
+        raise RuntimeError("body included query-secret")
+
+    monkeypatch.setitem(probes.PROBES, Runtime.OLLAMA, fail)
+    with caplog.at_level(logging.WARNING, logger="kai.nodes.probes"):
+        result = probes.probe(
+            Runtime.OLLAMA,
+            "https://kai:credential-secret@runtime.example:11434?api_key=query-secret",
+        )
+
+    assert result.error == "probe failed (RuntimeError)"
+    assert "runtime.example:11434" in caplog.text
+    assert "credential-secret" not in caplog.text
+    assert "query-secret" not in caplog.text
+    assert "body included" not in caplog.text
+
+
+def test_expected_network_errors_do_not_echo_url_or_reason_secrets(monkeypatch) -> None:
+    from urllib.error import URLError
+
+    from kai.nodes import probes
+
+    def fail(_url, _timeout):
+        raise URLError("query-secret")
+
+    monkeypatch.setattr(probes, "_get_json", fail)
+    result = probes.probe_ollama(
+        "https://kai:credential-secret@runtime.example:11434?api_key=query-secret"
+    )
+
+    assert result.error == "unreachable"
+    assert "credential-secret" not in result.error
+    assert "query-secret" not in result.error
+
+
+def test_residency_debug_log_redacts_configured_url(monkeypatch, caplog) -> None:
+    from urllib.error import URLError
+
+    from kai.nodes import probes
+
+    def answer(url, _timeout):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "test-model"}]}
+        raise URLError("private-reason")
+
+    monkeypatch.setattr(probes, "_get_json", answer)
+    with caplog.at_level(logging.DEBUG, logger="kai.nodes.probes"):
+        result = probes.probe_ollama(
+            "https://kai:credential-secret@runtime.example:11434/token-path?api_key=query-secret"
+        )
+
+    assert result.ok and result.models[0].loaded is None
+    assert "runtime.example:11434" in caplog.text
+    for secret in ("credential-secret", "query-secret", "token-path", "private-reason"):
+        assert secret not in caplog.text
 
 
 def _node(name="venus", runtime=Runtime.OLLAMA, url="http://x:11434") -> Node:

@@ -181,3 +181,74 @@ def test_forgetting_request_source_disables_its_followup(client):
     rows = client.get("/followups").json()["followups"]
     assert rows[0]["state"] == "disabled"
     assert client.get("/followups/current").json() is None
+
+
+def test_confirmed_note_requires_reviewed_schedule_and_forget_suppresses(client):
+    memory = client.app.state.memory
+    tasks = client.app.state.tasks
+    conversation = memory.start_conversation("Synthetic routine")
+    record = memory.store(
+        "The test person checks a fictional plant each Friday",
+        kind=Kind.PREFERENCE,
+        source=f"conversation:{conversation.id}",
+        inferred=True,
+    )
+    due = datetime.now(UTC) + timedelta(days=1)
+    proposal = {
+        "topic": "Check the fictional plant",
+        "reason": "You confirmed this saved note and approved a check-in",
+        "opener": "Want to check the fictional plant together?",
+        "due_at": due.isoformat(),
+        "memory_id": record.id,
+    }
+    assert client.post("/followups", json=proposal).status_code == 409
+    assert tasks.followups() == []
+
+    assert client.post(f"/memory/{record.id}/confirm").status_code == 200
+    created = client.post("/followups", json=proposal)
+    assert created.status_code == 201
+    row = created.json()
+    assert row["source"].startswith(f"memory:{record.id}:")
+    assert client.post("/followups", json=proposal).json()["id"] == row["id"]
+
+    tasks.ready_followup(row["id"])
+    tasks._store.followup_claim(due)
+    assert client.delete(f"/memory/{record.id}").status_code == 204
+    assert (
+        client.post(
+            f"/followups/{row['id']}/choice", json={"choice": "talk"}
+        ).status_code
+        == 409
+    )
+    assert tasks.followup(row["id"])["state"] == "disabled"
+
+
+def test_corrected_note_disables_old_checkin_and_new_text_can_be_scheduled(client):
+    memory = client.app.state.memory
+    record = memory.store(
+        "The test person checks a fictional plant each Friday",
+        kind=Kind.FACT,
+        source="user",
+    )
+    due = datetime.now(UTC) + timedelta(days=1)
+    proposal = {
+        "topic": "Check the fictional plant",
+        "reason": "You approved this check-in",
+        "opener": "Ready to check the fictional plant?",
+        "due_at": due.isoformat(),
+        "memory_id": record.id,
+    }
+    first = client.post("/followups", json=proposal)
+    assert first.status_code == 201
+    assert (
+        client.put(
+            f"/memory/{record.id}",
+            json={"content": "The test person checks a fictional plant on Mondays"},
+        ).status_code
+        == 200
+    )
+    rows = client.get("/followups").json()["followups"]
+    assert rows[0]["state"] == "disabled"
+    second = client.post("/followups", json=proposal)
+    assert second.status_code == 201
+    assert second.json()["id"] != first.json()["id"]

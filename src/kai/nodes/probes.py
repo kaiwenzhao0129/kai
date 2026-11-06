@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from kai.logging import get_logger
 from kai.nodes.models import Model, Runtime
@@ -37,6 +38,20 @@ PC through a relay at 86-95 ms (`docs/network.md`), so this is not trying to
 exclude it on latency. It is trying to catch a node that is swapping, thermally
 throttled, or answering from a machine that is busy doing something else.
 """
+
+
+def endpoint_label(base_url: str) -> str:
+    """A useful endpoint identity without URL credentials or token-bearing parts."""
+    try:
+        parsed = urlsplit(base_url)
+        hostname = parsed.hostname
+        if not parsed.scheme or not hostname:
+            return "configured endpoint"
+        host = f"[{hostname}]" if ":" in hostname else hostname
+        port = f":{parsed.port}" if parsed.port is not None else ""
+        return f"{parsed.scheme}://{host}{port}"
+    except (TypeError, ValueError):
+        return "configured endpoint"
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +110,7 @@ def _resident_ollama(
         # Never fatal. A node that lists its models is up, whatever `/api/ps`
         # did - turning "I could not tell what is loaded" into "this node is
         # down" would be a health check inventing an outage.
-        log.debug("%s did not answer /api/ps; residency unknown", root)
+        log.debug("%s did not answer /api/ps; residency unknown", endpoint_label(root))
         return None
     # (VRAM held, context the runner was loaded with). The second is what a
     # caller must ask for to use the model without Ollama reloading it.
@@ -215,8 +230,10 @@ def probe(runtime: Runtime, base_url: str, timeout: float = TIMEOUT_SECONDS) -> 
     try:
         return checker(base_url, timeout)
     except Exception as exc:  # noqa: BLE001 - see the docstring
-        log.exception("probe of %s raised", base_url)
-        return Probe(ok=False, error=f"probe failed: {exc}")
+        log.warning(
+            "probe of %s failed (%s)", endpoint_label(base_url), type(exc).__name__
+        )
+        return Probe(ok=False, error=f"probe failed ({type(exc).__name__})")
 
 
 def _reason(exc: Exception) -> str:
@@ -226,5 +243,15 @@ def _reason(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code}"
     if isinstance(exc, urllib.error.URLError):
-        return f"unreachable: {exc.reason}"
-    return str(exc) or exc.__class__.__name__
+        return (
+            "timed out"
+            if isinstance(exc.reason, TimeoutError)
+            else "connection refused"
+            if isinstance(exc.reason, ConnectionRefusedError)
+            else "unreachable"
+        )
+    if isinstance(exc, OSError):
+        return "unreachable"
+    if isinstance(exc, ValueError):
+        return "invalid response"
+    return f"request failed ({type(exc).__name__})"
