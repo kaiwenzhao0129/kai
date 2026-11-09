@@ -2292,6 +2292,11 @@ function muteMemoryPrompt(id) {
   try { sessionStorage.setItem(`kai.memory-prompt-muted:${id}`, "1"); }
   catch (_) {}
 }
+function resolveMemoryPrompt(id) {
+  muteMemoryPrompt(id);
+  document.querySelectorAll(`.memory-checkin[data-memory-id="${id}"]`)
+    .forEach((prompt) => prompt.remove());
+}
 function showMemoryContext(answer, records) {
   if (!Array.isArray(records) || !records.length) return;
   const details = document.createElement("details");
@@ -2320,6 +2325,7 @@ function showMemoryContext(answer, records) {
   if (tentative && !memoryPromptMuted(tentative.id)) {
     const checkin = document.createElement("section");
     checkin.className = "memory-checkin";
+    checkin.setAttribute("data-memory-id", String(tentative.id));
     checkin.setAttribute("role", "status");
     const message = document.createElement("p");
     message.textContent =
@@ -2331,7 +2337,6 @@ function showMemoryContext(answer, records) {
     review.textContent = "Review note";
     review.setAttribute("aria-label", "Review tentative memory in Settings");
     review.addEventListener("click", (event) => {
-      muteMemoryPrompt(tentative.id);
       pendingMemoryReviewId = Number(tentative.id);
       selectSettingsTab(2);
       showSettings(event.currentTarget);
@@ -2344,8 +2349,7 @@ function showMemoryContext(answer, records) {
     later.type = "button";
     later.textContent = "Later";
     later.addEventListener("click", () => {
-      muteMemoryPrompt(tentative.id);
-      checkin.remove();
+      resolveMemoryPrompt(tentative.id);
     });
     actions.append(review, later);
     checkin.append(message, actions);
@@ -2450,6 +2454,7 @@ function renderMemoryReview(records) {
         agree.disabled = true;
         try {
           await memoryRequest(`/memory/${record.id}/confirm`, {method:"POST"});
+          resolveMemoryPrompt(record.id);
           await loadMemoryReview("Memory confirmed across devices.");
         } catch (error) { memoryStatus.textContent = error.message; }
         finally { agree.disabled = false; }
@@ -2556,6 +2561,7 @@ function renderMemoryReview(records) {
           method:"PUT", headers:{"Content-Type":"application/json"},
           body:JSON.stringify({content}),
         });
+        resolveMemoryPrompt(record.id);
         await loadMemoryReview("Correction saved across devices.");
       } catch (error) { memoryStatus.textContent = error.message; }
       finally { save.disabled = false; }
@@ -2565,6 +2571,7 @@ function renderMemoryReview(records) {
       forget.disabled = true;
       try {
         await memoryRequest(`/memory/${record.id}`, {method:"DELETE"});
+        resolveMemoryPrompt(record.id);
         await loadMemoryReview("Memory forgotten across devices.");
       } catch (error) { memoryStatus.textContent = error.message; }
       finally { forget.disabled = false; }

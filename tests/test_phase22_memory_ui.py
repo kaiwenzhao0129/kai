@@ -67,6 +67,9 @@ def test_review_correct_forget_and_clear_token_in_browser():
               window.calls = [];
               window.learning = true;
                   window.learningConfigured = true;
+              window.failConfirm = true;
+              window.selectSettingsTab = () => {};
+              window.showSettings = () => {};
               window.confirm = () => true;
               window.fetch = async (path, options = {}) => {
                 window.calls.push({path, options});
@@ -84,6 +87,8 @@ def test_review_correct_forget_and_clear_token_in_browser():
                     ({enabled:window.learning,
                       configured:window.learningConfigured})};
                 if (options.method === 'POST' && path.endsWith('/confirm')) {
+                  if (window.failConfirm)
+                    return {ok:false,status:503};
                   window.records[0] = {...window.records[0],
                     origin:'explicit',confirmed_at:'2026-10-21T10:00:00Z'};
                   return {ok:true,status:200};
@@ -102,6 +107,18 @@ def test_review_correct_forget_and_clear_token_in_browser():
               };
             }""")
             page.add_script_tag(content=script)
+            page.evaluate("""() => {
+              const answer = document.createElement('article');
+              answer.id = 'synthetic-answer';
+              document.body.appendChild(answer);
+              showMemoryContext(answer, [window.records[0]]);
+            }""")
+            page.get_by_role(
+                "button", name="Review tentative memory in Settings"
+            ).click()
+            assert page.evaluate("window.calls.length") == 0
+            assert not page.evaluate("mutedMemoryPrompts.has(7)")
+            assert page.locator("#synthetic-answer .memory-checkin").count() == 1
             page.evaluate("""() => {
               document.getElementById('settings-panel').hidden = false;
               document.getElementById('settings-voice').hidden = true;
@@ -127,7 +144,14 @@ def test_review_correct_forget_and_clear_token_in_browser():
             assert "green tea" in page.locator(".memory-item").inner_text()
             assert "green tea" in page.locator(".memory-item").inner_text()
             page.get_by_role("button", name="Confirm memory 7").click()
+            page.get_by_text("Memory service unavailable (503).").wait_for()
+            assert page.locator("#synthetic-answer .memory-checkin").count() == 1
+            assert not page.evaluate("mutedMemoryPrompts.has(7)")
+            page.evaluate("window.failConfirm = false")
+            page.get_by_role("button", name="Confirm memory 7").click()
             page.get_by_text("Memory confirmed across devices.").wait_for()
+            assert page.locator("#synthetic-answer .memory-checkin").count() == 0
+            assert page.evaluate("mutedMemoryPrompts.has(7)")
             assert page.get_by_role("button", name="Confirm memory 7").count() == 0
             page.get_by_role("button", name="Correct memory 7").click()
             page.locator(".memory-edit").fill("The user prefers oolong tea.")

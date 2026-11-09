@@ -113,7 +113,8 @@ class Element {
   click() { this.listeners.click({currentTarget:this}); }
   remove() { this.parent.children = this.parent.children.filter(x => x !== this); }
 }
-const document = {createElement: tag => new Element(tag)};
+const document = {createElement: tag => new Element(tag),
+  querySelectorAll: () => []};
 const muted = new Map();
 const sessionStorage = {getItem:key => muted.get(key) || null,
   setItem:(key,value) => muted.set(key,value)};
@@ -149,17 +150,26 @@ assert.equal(opened, true);
 assert.equal(memoryReview.open, true);
 assert.equal(focused, true);
 assert.match(memoryStatus.textContent, /Enter the admin token/);
-assert.equal(sessionStorage.getItem('kai.memory-prompt-muted:17'), '1');
+assert.equal(sessionStorage.getItem('kai.memory-prompt-muted:17'), null,
+  'opening review must not count as confirming or dismissing the note');
 const afterReview = new Element('answer');
 showMemoryContext(afterReview, [{id:17,kind:'preference',origin:'inferred',
   content:'Tentative'}]);
-assert.equal(afterReview.children.length, 1,
-  'reviewed notes should not nudge repeatedly in this browser tab');
+assert.equal(afterReview.children.length, 2,
+  'an unresolved note must remain reviewable in this browser tab');
+resolveMemoryPrompt(17);
+assert.equal(sessionStorage.getItem('kai.memory-prompt-muted:17'), '1');
+const resolvedAnswer = new Element('answer');
+showMemoryContext(resolvedAnswer, [{id:17,kind:'preference',origin:'inferred',
+  content:'Tentative'}]);
+assert.equal(resolvedAnswer.children.length, 1);
 const laterAnswer = new Element('answer');
 showMemoryContext(laterAnswer, [{id:19,kind:'fact',origin:'inferred',
   content:'Another tentative note'}]);
+document.querySelectorAll = () => [laterAnswer.children[0]];
 laterAnswer.children[0].children[1].children[1].click();
 assert.equal(sessionStorage.getItem('kai.memory-prompt-muted:19'), '1');
+assert.equal(laterAnswer.children.length, 1);
 const confirmedAnswer = new Element('answer');
 showMemoryContext(confirmedAnswer, [{id:20,kind:'preference',origin:'explicit',
   confirmed_at:'2026-10-20T10:00:00Z'}]);

@@ -929,3 +929,55 @@ data/config backups and rollback, and use only `~/kai/deploy.sh`. When rolling
 back schema-10 code, first set and verify
 `KAI_MEMORY_DISTIL_ENABLED=false` so older code cannot ignore a saved
 learning-pause choice; restoring pre-release data can discard later writes.
+
+### November 9 tentative-note review continuity
+
+This review began at `d9b3306` on `feat/kai-touch-usability-20261106`.
+All active worktrees were inventoried; the combined candidate was clean, and
+the separate `feat/kai-learning-pause` checkout still had 18 unstaged paths.
+None of those paths or the review worktree's untracked `outputs/` captures
+were reset, cleaned, or overwritten. The older learning checkout's core
+storage/API/follow-up edits match the combined candidate; this review's
+console, touch, and new tentative-note changes stay on the review branch.
+
+The existing in-chat **Review note** cue for an unconfirmed saved inference
+used to mark the note muted as soon as the user opened Settings. If the user
+closed Settings without a token or a mutation failed, later replies in that
+browser tab would no longer offer review for the unresolved note. The cue now
+remains available until the user taps **Later** or successfully confirms,
+corrects, or forgets the record. Successful actions also remove old prompts
+for that record from the current chat view. The existing bearer-token memory
+endpoints, private review panel, learning pause, and follow-up scheduler are
+unchanged. No inferred note is promoted by opening review, and unconfirmed
+notes still cannot schedule a follow-up.
+
+Changed: `src/kai/backend/home_page.py`, `tests/test_consumer_polish.py`,
+`tests/test_phase22_memory_ui.py`, and this handoff. Synthetic browser and
+Node regressions cover opening review without a request, a rejected
+confirmation retaining the cue, successful confirmation clearing it, and
+**Later** dismissing it. Existing correction/forget, bearer-only access,
+learning pause, quiet-hours, and follow-up tests remained in the focused run:
+**62 passed**, one existing Starlette/httpx deprecation warning. Repository-
+wide Ruff check/format and mypy passed; extracted home JavaScript syntax and
+`git diff --check` passed. A full Windows `pytest -q` run was started but
+interrupted while progressing slowly near the beginning of the large suite;
+it is **not** a passing full gate. WSL is not installed here, so the documented
+Linux gate remains open. The first browser regression attempt failed because
+`about:blank` disallows `sessionStorage` access; the test was corrected to
+inspect the UI's in-memory fallback and then passed, without changing app
+behavior to accommodate the fixture.
+
+PR #233 was draft at `d9b3306` at the start. Its previous green CI was on
+`c52456c`. A manually dispatched run on exact head `d9b3306`,
+[42710359038](https://github.com/kaiwenzhao0129/kai/actions/runs/42710359038),
+failed **before any job step ran**: GitHub reported failed recent account
+payments or a spending-limit restriction. No green CI currently covers the
+catalog/touch candidate or this later continuity change. Keep the PR draft
+and do not deploy until GitHub can run all checks on the eventual exact head.
+
+Read-only Venus `/health` on November 9 at 22:55:55 UTC returned HTTP 200,
+`status=ok`, `checks_state=skipped`, and one skipped check; the underlying
+check-batch timestamp was 22:31:06 UTC. This is partial, aging health evidence,
+not a full subsystem pass. No production data, services, models, camera,
+microphone, or network settings were changed. The owner touchscreen checks
+listed above remain open, especially two idle cycles and motion in person.
