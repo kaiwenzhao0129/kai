@@ -9,6 +9,7 @@ status, and status that fails to render is a nuisance rather than a hazard.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 import pytest
@@ -85,6 +86,33 @@ def test_it_renders_with_nothing_waiting(console):
     assert "Nothing is waiting for you" in page.text
     assert 'id="approval-credentials"' in page.text
     assert "only needed to approve or reject actions" in page.text
+
+
+def test_the_control_page_lists_versioned_upgrade_milestones(console):
+    with console() as client:
+        page = client.get("/console").text
+
+    assert 'href="#upgrades">Upgrades</a>' in page
+    assert 'id="upgrades"' in page
+    for version in ("v1.0", "v1.1", "v1.2", "v1.3", "v1.4", "v1.5", "v1.6", "v1.7"):
+        assert version in page
+    assert "Catalog versions group feature milestones" in page
+    assert "LOCAL CANDIDATE" in page
+    assert "HISTORICAL · DEPLOYMENT UNVERIFIED" in page
+    assert "MIXED · PR #231 Status-page controls deployed at df4e70d" in page
+    assert "LOCAL ONLY · Not deployed" in page
+    assert "Phases 13–16 release at 9ee812f" in page
+    assert "Venus physical acceptance remains open" in page
+
+
+def test_console_chapter_numbers_are_unique_and_in_order(console):
+    with console() as client:
+        page = client.get("/console").text
+
+    chapter_numbers = re.findall(
+        r'class="chapter-number" aria-hidden="true">(\d+)</span>', page
+    )
+    assert chapter_numbers == ["01", "02", "03", "04", "05"]
 
 
 # -- the case it exists for --------------------------------------------------

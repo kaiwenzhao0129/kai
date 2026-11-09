@@ -1118,6 +1118,83 @@ def _health(dash: Any) -> str:
     )
 
 
+_UPGRADE_HISTORY = (
+    (
+        "v1.0",
+        "Core assistant foundation · Phases 1–4",
+        "Core chat, model/tool routing, companion foundation, and safety boundaries.",
+        "HISTORICAL · DEPLOYMENT UNVERIFIED — Original phase-level runtime "
+        "references are incomplete.",
+    ),
+    (
+        "v1.1",
+        "Vision, memory, and live telemetry · Phases 5–8",
+        "Camera, async memory, fleet telemetry, streamed voice, and hybrid recall.",
+        "HISTORICAL · DEPLOYMENT UNVERIFIED — Phase completion is recorded, "
+        "but individual deployment revisions are not verified.",
+    ),
+    (
+        "v1.2",
+        "Interruptible dialogue and hardware bring-up · Phases 9–12",
+        "Voice interruption, briefings, lip sync, kiosk/audio, signed triggers.",
+        "HISTORICAL · DEPLOYMENT UNVERIFIED — Prior records describe staged "
+        "work; physical acceptance is also unverified.",
+    ),
+    (
+        "v1.3",
+        "Reliability and daily companion · Phases 13–16",
+        "Health evidence, voice/memory, same-day continuity, follow-ups.",
+        "DEPLOYED · Phases 13–16 release at 9ee812f (2026-10-11); later "
+        "runtime baseline recorded as df4e70d.",
+    ),
+    (
+        "v1.4",
+        "Ambient presence and operations console · Phases 17–18",
+        "Camera states, touch controls, voice speed, chat, console, Deep Think.",
+        "DEPLOYED · Phases 17–18 at 24f9180 → 294d311; later runtime baseline "
+        "recorded as df4e70d.",
+    ),
+    (
+        "v1.5",
+        "Room, presence, and chat experience · Phases 19–21",
+        "Room, companion presence, chat continuity, streaming, recovery.",
+        "MIXED · PR #231 Status-page controls deployed at df4e70d; broader "
+        "Phases 19–21 work remains local or mixed.",
+    ),
+    (
+        "v1.6",
+        "Trusted context and embodied motion · Phases 22–23",
+        "Memory controls, check-ins, avatar motion, props, touch sizing.",
+        "LOCAL CANDIDATE · Not deployed; Linux gate recorded passing "
+        "2026-11-05. Venus physical acceptance remains open.",
+    ),
+    (
+        "v1.7",
+        "Control-page upgrade history · 2026-11-08",
+        "Versioned project milestones with shipped/local status in the console.",
+        "LOCAL ONLY · Not deployed; Kai's installed package version is unchanged.",
+    ),
+)
+
+
+def _upgrade_history() -> str:
+    rows = "".join(
+        '<li><article class="card">'
+        f'<p class="goal">{escape(version)} · {escape(title)}</p>'
+        f'<p>{escape(summary)}</p><p class="meta">{escape(status)}</p>'
+        "</article></li>"
+        for version, title, summary, status in _UPGRADE_HISTORY
+    )
+    return (
+        '<details class="upgrade-history"><summary>View the versioned '
+        "upgrade history</summary>"
+        '<p class="section-note">Catalog versions group feature milestones; '
+        "they are not Kai’s installed software version. Status reflects the "
+        "latest recorded handoff, not a live deployment probe.</p>"
+        f"<ol>{rows}</ol></details>"
+    )
+
+
 def _overview(dash: Any) -> tuple[str, str, str]:
     """Summarise recorded checks without upgrading missing or old data."""
     if dash.stopped:
@@ -1218,7 +1295,8 @@ def render(
         "waiting →</a></div></header>"
         '<nav class="jump" aria-label="Console areas">'
         '<a href="#overview">Overview</a><a href="#systems">Systems</a>'
-        '<a href="#activity">Activity</a><a href="#approvals">Approvals</a></nav>'
+        '<a href="#activity">Activity</a><a href="#upgrades">Upgrades</a>'
+        '<a href="#approvals">Approvals</a></nav>'
         f"{stopped}"
         '<section class="section" id="overview"><h2><span '
         'class="chapter-number" aria-hidden="true">01</span>Overview</h2>'
@@ -1243,8 +1321,11 @@ def render(
         f"{_in_flight(running, plans, activity)}"
         "<h2>Model usage</h2>"
         f"{_usage(dashboard.models)}</section>"
+        '<section class="section" id="upgrades"><h2><span '
+        'class="chapter-number" aria-hidden="true">04</span>Upgrade history</h2>'
+        f"{_upgrade_history()}</section>"
         '<section class="section" id="approvals"><h2><span '
-        'class="chapter-number" aria-hidden="true">04</span>Approvals</h2>'
+        'class="chapter-number" aria-hidden="true">05</span>Approvals</h2>'
         "<h2>Waiting for you</h2>"
         f"{_waiting(awaiting, remaining)}"
         "<h2>What Kai has noticed</h2>"

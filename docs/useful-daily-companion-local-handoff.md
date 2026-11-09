@@ -817,3 +817,115 @@ Next: (1) review and pass CI on the Hug revision; (2) have the owner check Hug,
 idle, seated feet, prop handling, and touch response on Venus when available;
 (3) refresh read-only Venus status after normal Tailscale authentication;
 (4) only then prepare a fresh backup and documented deploy/rollback review.
+
+## Control-page upgrade catalog (2026-11-08)
+
+Added a read-only, versioned milestone catalog to `/console`, the existing Kai
+operations/control page. The new **Upgrades** jump link opens its history
+section, listing catalog versions `v1.0` through `v1.7` for Phases 1–23 in
+seven feature groups plus this catalog update. Each entry summarizes its
+features and says whether the handoff records it as deployed, mixed, or local.
+The page explicitly says these catalog identifiers are not the installed Kai
+package version and that status comes from handoffs rather than live probing.
+
+The catalog labels are explicit: `HISTORICAL · DEPLOYMENT UNVERIFIED` for
+Phases 1–12; `DEPLOYED` for the Phase 13–16 release at `9ee812f` and Phases
+17–18 at `24f9180` → `294d311`; `MIXED` for the later Phase 19–21 group, where
+PR #231's Status-page controls are deployed at `df4e70d` and broader phase work
+remains local or mixed; and `LOCAL CANDIDATE` for Phases 22–23. The latter has
+a passing combined Linux gate recorded on November 5, but physical Venus
+acceptance remains open. The catalog itself is `LOCAL ONLY` and uncommitted.
+“Historical” describes the handoff evidence; it does not imply an independently
+verified deployment for each milestone.
+
+Changed `src/kai/backend/console_page.py` and
+`tests/test_backend_console.py`. The initial console suite passed **18 tests**
+with one existing Starlette/httpx deprecation warning. The follow-up review
+below adds the final validation.
+
+This update is local and uncommitted on `feat/kai-touch-usability-20261106`;
+the existing touch usability edits and output captures were preserved. No
+deployment or package-version change occurred. The `/console` catalog is a
+local preview until this branch is reviewed, merged through the normal PR
+workflow, and deployed by the documented process.
+
+### Review follow-up (2026-11-08)
+
+The full local diff was reviewed. Version groups are feature-history labels,
+not semantic package releases. Every catalog entry now has an explicit state:
+historical/unverified (Phases 1–12), deployed (Phases 13–18), mixed (Phases
+19–21), local candidate (Phases 22–23), or local-only (this catalog). The
+Phase 19–21 entry names the specific PR #231 Status-page controls on `df4e70d`
+so it does not imply all room/chat work shipped. The page numbers now run
+uniquely from 01 through 05; a regression test covers their order.
+
+The saved Nov 6 PC-browser Manuka screenshots were inspected: portrait and
+landscape framing keep the full body visible, and Hug reach/hold/release have
+distinct poses. These are still images from a local browser fixture; they do
+not demonstrate continuous transition smoothness or physical Venus motion.
+The latest local `/console` HTML was rendered from this checkout with synthetic
+stores and opened in Edge at 1280×800 and 800×1280. All eight catalog entries
+appeared, section numbers were 01–05, and neither viewport had horizontal
+overflow. The local fixture shows unknown/unavailable telemetry; it does not
+probe production services.
+
+Current read-only Venus `/health` evidence on Nov 8 was HTTP 200, version
+`1.0.0`, `status=ok`, with `checks_state=skipped`. This is not complete-health
+evidence and does not test the physical display. PR #233 is still an open draft
+at `c52456c`; its four CI jobs passed on Nov 6, before this local diff. These
+changes have not been pushed, so no GitHub CI result covers them. The separate
+`kai-learning-increment` worktree remains dirty and untouched.
+
+Final focused validation on this worktree: `pytest
+tests/test_backend_console.py tests/test_phase22_memory_ui.py -q` — **26
+passed**, one existing Starlette/httpx deprecation warning. The first combined
+run had 25 passes and one stale-copy assertion failure; the assertion was
+updated and the final combined run passed. Targeted Ruff check/format,
+`git diff --check`, and Python AST parsing passed. An initial Ruff run found an
+import-order issue in the added test; it was fixed before the passing run.
+There is no new PR CI for this revision, no physical touchscreen acceptance,
+and no deployment. The Nov 5 backups are historical, not fresh release
+backups; no backup or rollback package was prepared for this candidate.
+
+### November 9 PR reconciliation and physical check plan
+
+The separate dirty `feat/kai-learning-pause` worktree remains untouched. Its
+15 other modified source/test files match the combined candidate's working
+contents (after normalizing line endings); the only source/test differences
+against this review worktree are the 10-line memory touch styling and its
+36-line browser regression test. The handoff differs because this review adds
+the catalog and touch evidence. No learning-pause work needs copying into the
+PR candidate, and the existing `outputs/` captures remain in the review
+worktree. PR #233 was a draft at `c52456c` with four passing checks on that
+older head when inspected on November 9. The catalog, touch sizing, tests,
+and this handoff are the intended PR addition; local screenshot outputs are
+review evidence, not application source.
+
+Read-only Venus `/health` on November 9 returned HTTP 200, `status=ok`, zero
+failing checks, and **one skipped check**. The check batch timestamp was
+2026-11-09 22:01:28 UTC, observed at 22:10:19 UTC. This is not a full health
+pass or physical display result. No remote setting or runtime data changed.
+
+For owner touchscreen acceptance, reload the signed-in Venus page first:
+
+1. Open `/console`. Tap **Upgrades**, expand the history, and verify the eight
+   `v1.0`–`v1.7` catalog rows, explicit historical/deployed/mixed/local labels,
+   and section numbering 01–05. Return using the visible navigation.
+2. In Kai Settings → Room → **Review saved memories**, check that both pause
+   rows and **Save learning setting** are comfortable touch targets. Do not
+   enter a token, change a setting, confirm/forget a real memory, or approve
+   an action just for this check.
+3. Watch at least two complete idle loops, then Hug, Sit → Stand, and Walk.
+   Record pose transitions, foot contact/sliding, body and head framing,
+   prop or hand conflicts, and whether touch actions respond promptly. A
+   short permitted video is stronger evidence than still frames; do not use
+   the blocked Wayland screenshot route.
+4. Record the actual display orientation and any issue separately from the
+   local PC previews. Physical motion acceptance remains open until reviewed.
+
+Before any later deployment: wait for green CI on the exact PR head, complete
+the physical review, rerun the documented Linux gate, verify fresh runtime
+data/config backups and rollback, and use only `~/kai/deploy.sh`. When rolling
+back schema-10 code, first set and verify
+`KAI_MEMORY_DISTIL_ENABLED=false` so older code cannot ignore a saved
+learning-pause choice; restoring pre-release data can discard later writes.

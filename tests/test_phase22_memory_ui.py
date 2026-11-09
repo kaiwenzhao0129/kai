@@ -8,6 +8,42 @@ import pytest
 from kai.backend.home_page import _JS, PAGE
 
 
+@pytest.mark.parametrize(
+    "width,height", [(800, 1280), (1280, 800), (1024, 600), (360, 640)]
+)
+def test_memory_learning_controls_have_touch_targets(width, height):
+    playwright = pytest.importorskip("playwright.sync_api")
+    html = re.sub(r"<script\b.*?</script>", "", PAGE, flags=re.I | re.S)
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = browser.new_page(
+                viewport={"width": width, "height": height}, has_touch=True
+            )
+            page.set_content(html)
+            page.locator("#settings-panel").evaluate("el => {el.hidden = false}")
+            page.locator("#settings-voice").evaluate("el => {el.hidden = true}")
+            page.locator("#settings-room").evaluate("el => {el.hidden = false}")
+            page.locator("#memory-review").evaluate("el => {el.open = true}")
+            for selector in (
+                "#memory-learning-save",
+                "#memory-pause",
+                "#memory-learning",
+            ):
+                target = (
+                    page.locator(selector)
+                    if selector == "#memory-learning-save"
+                    else page.locator(selector).locator("xpath=parent::label")
+                )
+                box = target.bounding_box()
+                assert box is not None and box["height"] >= 44, selector
+                if selector == "#memory-learning-save":
+                    assert box["width"] >= 44
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        finally:
+            browser.close()
+
+
 def test_review_correct_forget_and_clear_token_in_browser():
     playwright = pytest.importorskip("playwright.sync_api")
     html = re.sub(r"<script\b.*?</script>", "", PAGE, flags=re.I | re.S)

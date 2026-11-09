@@ -901,6 +901,16 @@ body { overflow:hidden; }
   color:var(--kai-forest); font-weight:700; cursor:pointer; }
 .memory-review p { font-size:.8rem; line-height:1.4; }
 .memory-review label { display:block; }
+.memory-review label.lets { display:flex; align-items:center;
+  justify-content:flex-start; min-height:48px; gap:.65rem;
+  cursor:pointer; touch-action:manipulation; }
+.memory-review label.lets input[type="checkbox"] { flex:none; width:24px;
+  height:24px; min-height:24px; accent-color:var(--kai-forest); }
+#memory-learning-save { min-height:48px; padding:.6rem .85rem;
+  color:var(--kai-ink); background:var(--kai-raised);
+  border:1px solid var(--kai-border); border-radius:11px;
+  font:700 .85rem var(--kai-ui); cursor:pointer; touch-action:manipulation; }
+#memory-learning-save:disabled { opacity:.55; cursor:default; }
 #memory-token, .memory-edit { box-sizing:border-box; width:100%; min-height:46px;
   color:var(--kai-ink); background:var(--kai-surface);
   border:1px solid var(--kai-border); border-radius:10px; padding:.5rem; }
