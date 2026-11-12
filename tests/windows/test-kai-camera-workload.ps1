@@ -91,11 +91,18 @@ $pressure = New-PolicySample 0; $pressure.ram_available_mib = 1000
 Assert-Kai ((Update-KaiAdmission $pressure $state $now 10 15 3).busy) 'RAM pressure blocks admission'
 $foregroundState = @{ below_since = $null; above_since = $null }
 $foreground = New-PolicySample 1; $foreground.busy = $true
-$firstBusy = Update-KaiAdmission $foreground $foregroundState $now 10 15 3
-Assert-Kai ($firstBusy.busy -and -not $firstBusy.yield_requested) 'foreground use blocks immediately'
-$foreground = New-PolicySample 1; $foreground.busy = $true
-$confirmedBusy = Update-KaiAdmission $foreground $foregroundState $now.AddSeconds(3) 10 15 3
-Assert-Kai ($confirmedBusy.yield_requested) 'confirmed foreground use requests yield'
+[void](Update-KaiAdmission $foreground $foregroundState $now 10 15 3)
+[void](Update-KaiAdmission $foreground $foregroundState $now.AddSeconds(5) 10 15 3)
+[void](Update-KaiAdmission $foreground $foregroundState $now.AddSeconds(10) 10 15 3)
+$foreground = Update-KaiAdmission $foreground $foregroundState $now.AddSeconds(15) 10 15 3
+Assert-Kai (-not $foreground.busy -and $foreground.gpu_eligible) 'generic foreground busy signal does not override low whole-card GPU use'
+$protectedState = @{ below_since = $null; above_since = $null }
+$protected = New-PolicySample 1; $protected.protect_ai = $true
+$firstProtected = Update-KaiAdmission $protected $protectedState $now 10 15 3
+Assert-Kai ($firstProtected.busy -and -not $firstProtected.yield_requested) 'known lock/editor activity blocks immediately'
+$protected = New-PolicySample 1; $protected.protect_ai = $true
+$confirmedProtected = Update-KaiAdmission $protected $protectedState $now.AddSeconds(3) 10 15 3
+Assert-Kai ($confirmedProtected.yield_requested) 'protected lock/editor activity requests yield after grace period'
 $cacheFile = Join-Path $env:TEMP ('kai-workload-test-' + [guid]::NewGuid().ToString('N') + '.json')
 $instance = 'test-instance'
 @{ busy = $false; instance_id = $instance; sampled_at = $now.ToString('o') } |
@@ -111,7 +118,7 @@ $mockSource = Join-Path $env:TEMP ('kai-workload-mock-' + [guid]::NewGuid().ToSt
 $mockCache = Join-Path $env:TEMP ('kai-workload-cache-' + [guid]::NewGuid().ToString('N') + '.json')
 @'
 param([switch]$DefinitionsOnly)
-function Get-Workload { return @{busy=$false; reason='mock idle'} }
+function Get-Workload { return @{busy=$false; app='private-app'; protect_ai=$true; reason='mock idle'} }
 function Add-GpuTelemetry($value) {
     $value.gpu_attribution='excludes_kai_model_processes'
     $value.external_gpu_utilization_percent=1.0
@@ -135,6 +142,8 @@ try {
         if ($cached.telemetry_state -eq 'fresh') { break }
     }
     Assert-Kai ($cached.telemetry_state -eq 'fresh' -and $cached.gpu_eligible) 'background sampler writes fresh synthetic cache'
+    Assert-Kai ($cached.PSObject.Properties.Name -notcontains 'app' -and
+        $cached.PSObject.Properties.Name -notcontains 'protect_ai') 'cached status excludes foreground identity and internal protection flag'
     Assert-Kai ($job.State -eq 'Running') 'background sampler remains running until stopped'
 } finally {
     if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }

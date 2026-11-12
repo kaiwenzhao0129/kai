@@ -171,10 +171,11 @@ configured and 503 when the camera or its capture utility is unavailable.
 
 Camera inference is pinned to the `gaming-pc` Ollama node. Camera requests fail
 closed if that node, its configured model, or the PC workload monitor is
-unavailable; they never fall back to the Venus GPU. The monitor reports the
-Gaming PC's foreground process and GPU use. Photo/video editors and fullscreen
-or GPU-heavy foreground apps pause camera inference. The web app and Venus chat
-remain available while the PC is busy or offline.
+unavailable; they never fall back to the Venus GPU. The monitor keeps
+foreground process names private. Known locked sessions and photo/video editors
+protect PC inference. Generic foreground/fullscreen signals are diagnostic;
+fresh whole-card external GPU telemetry decides admission. The web app and
+Venus chat remain available while the PC is busy or offline.
 The monitor rechecks the PC every five seconds and unloads only the vision model
 after a workload begins, freeing its VRAM without stopping the separate chat
 model. It pauses when the Windows session is locked or workload state is
@@ -270,8 +271,10 @@ runner are dedicated to Kai; the installer does not assert that ownership.
 If attribution, GPU counters, CPU, or RAM
 cannot be read, admission fails closed. Below 10% external GPU use must persist
 for 15 seconds before new work is eligible; at or above 10% blocks immediately
-and requests a safe model yield after 3 seconds. A confirmed busy foreground
-or CPU/RAM pressure also requests yield after that interval. These are task
+and requests a safe model yield after 3 seconds. A positively identified locked
+session or photo/video editing app, or CPU/RAM pressure, also requests yield
+after that interval. Generic foreground detection does not override fresh GPU
+telemetry. These are task
 parameters, not guesses about live GPU load. A sampling gap over 10 seconds
 resets the settling window; two isolated low samples do not prove continuous
 availability. The monitor's diagnostic

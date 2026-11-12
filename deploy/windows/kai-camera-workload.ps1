@@ -31,34 +31,34 @@ public static class KaiForegroundWindow {
 function Get-Workload {
     $window = [KaiForegroundWindow]::GetForegroundWindow()
     if ($window -eq [IntPtr]::Zero) {
-        return @{ busy = $true; app = $null; reason = "foreground workload is unknown" }
+        return @{ busy = $true; protect_ai = $false; app = $null; reason = "foreground workload is unknown" }
     }
     [uint32]$foregroundProcessId = 0
     [void][KaiForegroundWindow]::GetWindowThreadProcessId($window, [ref]$foregroundProcessId)
     $process = Get-Process -Id $foregroundProcessId -ErrorAction SilentlyContinue
     if (-not $process) {
-        return @{ busy = $true; app = $null; reason = "foreground workload is unknown" }
+        return @{ busy = $true; protect_ai = $false; app = $null; reason = "foreground workload is unknown" }
     }
 
     $name = $process.ProcessName
     if ($name -match '(?i)^(LockApp|LogonUI|ScreenSaver)$') {
-        return @{ busy = $true; app = $name; reason = "Windows session is locked" }
+        return @{ busy = $true; protect_ai = $true; app = $name; reason = "Windows session is locked" }
     }
     if ($name -match '(?i)^(Photoshop|Lightroom|LightroomClassic|AfterFX|PremierePro|CameraRaw|Resolve|CaptureOne|TopazPhotoAI)$') {
-        return @{ busy = $true; app = $name; reason = "foreground photo/video editor" }
+        return @{ busy = $true; protect_ai = $true; app = $name; reason = "foreground photo/video editor" }
     }
 
     $rect = New-Object KaiForegroundWindow+RECT
     $fullscreen = $false
     if (-not [KaiForegroundWindow]::GetWindowRect($window, [ref]$rect)) {
-        return @{ busy = $true; app = $name; reason = "foreground window geometry is unknown" }
+        return @{ busy = $true; protect_ai = $false; app = $name; reason = "foreground window geometry is unknown" }
     } else {
         $style = [KaiForegroundWindow]::GetWindowStyle($window, -16)
         $hasCaption = ($style -band 0x00C00000) -ne 0
         $screenWidth = [KaiForegroundWindow]::GetSystemMetrics(0)
         $screenHeight = [KaiForegroundWindow]::GetSystemMetrics(1)
         if ($screenWidth -le 0 -or $screenHeight -le 0) {
-            return @{ busy = $true; app = $name; reason = "foreground display is unknown" }
+            return @{ busy = $true; protect_ai = $false; app = $name; reason = "foreground display is unknown" }
         }
         $fullscreen = -not $hasCaption -and
             ($rect.Right - $rect.Left) -ge ($screenWidth * 0.95) -and
@@ -88,12 +88,12 @@ function Get-Workload {
     }
 
     if ($gpuCheckFailed) {
-        return @{ busy = $true; app = $name; reason = "GPU load could not be verified; pausing camera" }
+        return @{ busy = $true; protect_ai = $false; app = $name; reason = "foreground GPU load unavailable; use whole-card telemetry" }
     }
     if ($gpuBusy -or $fullscreen) {
-        return @{ busy = $true; app = $name; reason = "fullscreen or GPU-heavy foreground app" }
+        return @{ busy = $true; protect_ai = $false; app = $name; reason = "foreground activity detected; use whole-card telemetry" }
     }
-    return @{ busy = $false; app = $name; reason = "foreground app is below workload threshold" }
+    return @{ busy = $false; protect_ai = $false; app = $name; reason = "foreground app is below workload threshold" }
 }
 
 # DXGI's adapter LUID is the same identifier in Windows GPU Engine counter
@@ -206,7 +206,7 @@ function Get-KaiNvidiaSample {
 
 function Add-GpuTelemetry($value, [bool]$skipBusy = $false,
         [bool]$exclusiveModelServer = $false) {
-    # Telemetry never changes Get-Workload's conservative busy decision.
+    # Telemetry records whole-card utilization; admission is decided separately.
     $value.gpu_utilization_percent = $null
     $value.gpu_vendor = $null
     $value.gpu_name = $null
@@ -217,13 +217,9 @@ function Add-GpuTelemetry($value, [bool]$skipBusy = $false,
     $value.gpu_attribution = 'unavailable'
     $value.vram_capacity_mib = $null
     $value.vram_used_mib = $null
-    # A known busy foreground already closes Kai's AI/camera workload gate.
-    # Sampling the GPU counters here delays the single-threaded listener and
-    # can make concurrent Venus status requests time out. Never cache an idle
-    # decision: each request still runs Get-Workload afresh.
-    # The background sampler calls this even during a busy foreground so it
-    # can detect when external GPU work subsides. CheckOnly retains the old
-    # fast busy shortcut for installer preflight.
+    # CheckOnly retains a fast diagnostic path; it is not used for admission.
+    # The background sampler still samples whole-card GPU during generic
+    # foreground activity so external GPU utilization can decide admission.
     if ($skipBusy -and $value.busy -eq $true) {
         $value.gpu_unavailable_reason = 'GPU sample skipped while PC busy'
         return $value
@@ -384,12 +380,24 @@ function Update-KaiAdmission($sample, $state, [datetime]$now,
         $sample.reason = 'machine pressure unavailable'
         return $sample
     }
-    if ($sample.busy -eq $true -or $sample.cpu_utilization_percent -ge 80 -or
+    # The legacy foreground probe cannot measure the whole card and can fail
+    # even when the independent adapter counters are healthy. Treat only
+    # positively identified lock/editor sessions as protected. Let the
+    # external-GPU threshold decide generic/fullscreen/unknown foreground use.
+    if ($sample.protect_ai -eq $true) {
+        $state.below_since = $null
+        if ($null -eq $state.above_since) { $state.above_since = $now }
+        $sample.busy = $true
+        $sample.reason = 'protected lock or photo/video editing activity'
+        $sample.yield_requested = ($now - $state.above_since).TotalSeconds -ge $yieldSeconds
+        return $sample
+    }
+    if ($sample.cpu_utilization_percent -ge 80 -or
         $sample.ram_available_mib -lt 4096) {
         $state.below_since = $null
         if ($null -eq $state.above_since) { $state.above_since = $now }
         $sample.busy = $true
-        $sample.reason = 'foreground workload or CPU/RAM pressure'
+        $sample.reason = 'CPU or RAM pressure'
         $sample.yield_requested = ($now - $state.above_since).TotalSeconds -ge $yieldSeconds
         return $sample
     }
@@ -453,6 +461,7 @@ function Start-KaiSampler($source, $path, $instanceId, [double]$threshold,
             }
             $sample = Update-KaiAdmission $sample $state $now $threshold $settleSeconds $yieldSeconds
             $sample.Remove('app')
+            $sample.Remove('protect_ai')
             $sample.sampled_at = $now.ToString('o')
             $sample.instance_id = $instanceId
             $temporary = "$path.$instanceId.tmp"
@@ -518,7 +527,10 @@ function Start-KaiListenerWithRetry($address, $listenPort, [int]$attempts = 12,
 if ($DefinitionsOnly) { return }
 
 if ($CheckOnly) {
-    (Add-GpuTelemetry (Get-Workload) $true) | ConvertTo-Json -Compress
+    $check = Add-GpuTelemetry (Get-Workload) $true
+    $check.Remove('app')
+    $check.Remove('protect_ai')
+    $check | ConvertTo-Json -Compress
     exit 0
 }
 
