@@ -6,7 +6,7 @@ function Assert-Kai($condition, $message) {
     if (-not $condition) { throw "FAILED: $message" }
     $script:checks++
 }
-function New-Value { return @{ busy = $true; app = $null; reason = 'unknown' } }
+function New-Value { return @{ busy = $false; app = $null; reason = 'idle' } }
 function New-Adapter($vendor, $device, $low, $name) {
     return [pscustomobject]@{ VendorId=$vendor; DeviceId=$device;
         LuidHigh=0; LuidLow=$low; Name=$name }
@@ -23,11 +23,125 @@ function Get-KaiGpuCounterSamples($luid) {
         [pscustomobject]@{InstanceName='pid_4_luid_0x00000000_0x000173d6_phys_0_eng_0_engtype_3D';CookedValue=95.0}
     )
 }
-$value = Add-GpuTelemetry (New-Value)
+$originalModelProcessIds = ${function:Get-KaiModelProcessIds}
+function Get-KaiModelProcessIds { return @{ 1 = $true } }
+$value = Add-GpuTelemetry (New-Value) $false $true
 Assert-Kai ($value.gpu_vendor -eq 'amd' -and $value.gpu_device_id -eq '0x7550') 'RX selected by PCI identity'
 Assert-Kai ($value.gpu_adapter_luid -eq '0x00000000_0x000151aa') 'RX LUID exported'
 Assert-Kai ($value.gpu_utilization_percent -eq 40.0) 'process shares combine by engine; iGPU excluded'
-Assert-Kai ($value.busy -eq $true) 'telemetry does not change busy state'
+Assert-Kai ($value.external_gpu_utilization_percent -eq 19.0 -and
+    $value.gpu_attribution -eq 'excludes_kai_model_processes') 'Kai model PID excluded from external utilization'
+Assert-Kai ($value.busy -eq $false) 'telemetry does not change idle state'
+$shared = Add-GpuTelemetry (New-Value)
+Assert-Kai ($shared.gpu_attribution -eq 'unavailable' -and
+    $shared.gpu_unavailable_reason -eq 'model server ownership is unverified') 'shared Ollama GPU use fails closed by default'
+
+function Get-CimInstance {
+    return @(
+        [pscustomobject]@{ProcessId=10;ParentProcessId=1;Name='ollama.exe'},
+        [pscustomobject]@{ProcessId=11;ParentProcessId=10;Name='model-runner.exe'},
+        [pscustomobject]@{ProcessId=12;ParentProcessId=1;Name='game.exe'}
+    )
+}
+Set-Item function:Get-KaiModelProcessIds $originalModelProcessIds
+$ids = Get-KaiModelProcessIds
+Assert-Kai ($ids.ContainsKey(10) -and $ids.ContainsKey(11) -and
+    -not $ids.ContainsKey(12)) 'Ollama descendants excluded without reading command lines'
+function Get-KaiModelProcessIds { return @{ 1 = $true } }
+
+# A busy result must respond without expensive GPU probes. GPU utilization is
+# explicitly unavailable, not zero or a copied value from an older request.
+function Get-KaiDxgiAdapters { throw 'GPU provider should not be called' }
+$value = Add-GpuTelemetry @{ busy = $true; app = $null; reason = 'busy' } $true
+Assert-Kai ($value.busy -eq $true) 'busy workload remains busy'
+Assert-Kai ($null -eq $value.gpu_utilization_percent -and
+    $value.gpu_unavailable_reason -eq 'GPU sample skipped while PC busy') 'busy GPU sample is explicitly skipped'
+function Get-KaiDxgiAdapters { return @($script:amd, $script:integrated) }
+
+$now = [datetime]::UtcNow
+$state = @{ below_since = $null; above_since = $null }
+function New-PolicySample($gpu) {
+    return @{ busy = $false; gpu_attribution = 'excludes_kai_model_processes'
+        external_gpu_utilization_percent = $gpu; cpu_utilization_percent = 20
+        ram_available_mib = 10000 }
+}
+$first = Update-KaiAdmission (New-PolicySample 9.9) $state $now 10 15 3
+Assert-Kai ($first.busy -and -not $first.gpu_eligible) 'first subthreshold sample waits'
+$gapState = @{ below_since = $null; above_since = $null }
+[void](Update-KaiAdmission (New-PolicySample 1) $gapState $now 10 15 3)
+$gap = Update-KaiAdmission (New-PolicySample 1) $gapState $now.AddSeconds(15) 10 15 3
+Assert-Kai ($gap.busy -and -not $gap.gpu_eligible) 'missing samples reset settling window'
+[void](Update-KaiAdmission (New-PolicySample 9.9) $state $now.AddSeconds(5) 10 15 3)
+[void](Update-KaiAdmission (New-PolicySample 9.9) $state $now.AddSeconds(10) 10 15 3)
+$ready = Update-KaiAdmission (New-PolicySample 9.9) $state $now.AddSeconds(15) 10 15 3
+Assert-Kai (-not $ready.busy -and $ready.gpu_eligible) 'continuous subthreshold interval admits'
+$at = Update-KaiAdmission (New-PolicySample 10) $state $now.AddSeconds(16) 10 15 3
+Assert-Kai ($at.busy -and -not $at.yield_requested) 'at threshold immediately blocks admission'
+$above = Update-KaiAdmission (New-PolicySample 12) $state $now.AddSeconds(19) 10 15 3
+Assert-Kai ($above.busy -and $above.yield_requested) 'confirmed external use requests yield'
+$withoutCpu = New-PolicySample 12; $withoutCpu.cpu_utilization_percent = $null
+Assert-Kai ((Update-KaiAdmission $withoutCpu $state $now.AddSeconds(20) 10 15 3).yield_requested) 'known external GPU pressure yields even if CPU counter fails'
+$own = Update-KaiAdmission (New-PolicySample 2) $state $now.AddSeconds(20) 10 15 3
+Assert-Kai ($own.busy -and -not $own.yield_requested) 'Kai-only GPU work does not trigger yield'
+$unknown = New-PolicySample 0; $unknown.gpu_attribution = 'unavailable'
+Assert-Kai ((Update-KaiAdmission $unknown $state $now 10 15 3).busy) 'unknown attribution fails closed'
+$pressure = New-PolicySample 0; $pressure.cpu_utilization_percent = 90
+Assert-Kai ((Update-KaiAdmission $pressure $state $now 10 15 3).busy) 'CPU pressure blocks admission'
+$pressure = New-PolicySample 0; $pressure.ram_available_mib = 1000
+Assert-Kai ((Update-KaiAdmission $pressure $state $now 10 15 3).busy) 'RAM pressure blocks admission'
+$foregroundState = @{ below_since = $null; above_since = $null }
+$foreground = New-PolicySample 1; $foreground.busy = $true
+$firstBusy = Update-KaiAdmission $foreground $foregroundState $now 10 15 3
+Assert-Kai ($firstBusy.busy -and -not $firstBusy.yield_requested) 'foreground use blocks immediately'
+$foreground = New-PolicySample 1; $foreground.busy = $true
+$confirmedBusy = Update-KaiAdmission $foreground $foregroundState $now.AddSeconds(3) 10 15 3
+Assert-Kai ($confirmedBusy.yield_requested) 'confirmed foreground use requests yield'
+$cacheFile = Join-Path $env:TEMP ('kai-workload-test-' + [guid]::NewGuid().ToString('N') + '.json')
+$instance = 'test-instance'
+@{ busy = $false; instance_id = $instance; sampled_at = $now.ToString('o') } |
+    ConvertTo-Json | Set-Content -LiteralPath $cacheFile
+Assert-Kai ((Get-KaiCachedStatus $cacheFile $instance $now).telemetry_state -eq 'fresh') 'fresh cached sample accepted'
+Assert-Kai ((Get-KaiCachedStatus $cacheFile $instance $now.AddSeconds(13)).busy) 'stale cache fails closed'
+Assert-Kai ((Get-KaiCachedStatus $cacheFile 'other-instance' $now).busy) 'prior task cache fails closed'
+Remove-Item -LiteralPath $cacheFile
+
+# Exercise Start-Job/cache lifecycle with synthetic values only. This never
+# probes hardware, binds a listener, or starts the installed scheduled task.
+$mockSource = Join-Path $env:TEMP ('kai-workload-mock-' + [guid]::NewGuid().ToString('N') + '.ps1')
+$mockCache = Join-Path $env:TEMP ('kai-workload-cache-' + [guid]::NewGuid().ToString('N') + '.json')
+@'
+param([switch]$DefinitionsOnly)
+function Get-Workload { return @{busy=$false; reason='mock idle'} }
+function Add-GpuTelemetry($value) {
+    $value.gpu_attribution='excludes_kai_model_processes'
+    $value.external_gpu_utilization_percent=1.0
+    return $value
+}
+function Get-KaiMachinePressure {
+    return @{cpu_utilization_percent=10.0;ram_used_mib=1000;ram_available_mib=10000}
+}
+function Update-KaiAdmission($sample,$state,[datetime]$now,$threshold,$settle,$yield) {
+    $sample.gpu_eligible=$true
+    return $sample
+}
+'@ | Set-Content -LiteralPath $mockSource
+$job = $null
+try {
+    $job = Start-KaiSampler $mockSource $mockCache 'mock-instance' 10 15 3
+    $cached = $null
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        Start-Sleep -Milliseconds 200
+        $cached = Get-KaiCachedStatus $mockCache 'mock-instance' ([datetime]::UtcNow)
+        if ($cached.telemetry_state -eq 'fresh') { break }
+    }
+    Assert-Kai ($cached.telemetry_state -eq 'fresh' -and $cached.gpu_eligible) 'background sampler writes fresh synthetic cache'
+    Assert-Kai ($job.State -eq 'Running') 'background sampler remains running until stopped'
+} finally {
+    if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $mockSource -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $mockCache -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath "$mockCache.mock-instance.tmp" -ErrorAction SilentlyContinue
+}
 
 function Get-KaiGpuCounterSamples($luid) { return @() }
 $value = Add-GpuTelemetry (New-Value)

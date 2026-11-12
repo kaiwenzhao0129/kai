@@ -2,6 +2,10 @@ param(
     [string]$BindAddress = "100.114.70.81",
     [string]$AllowedClient = "100.68.170.10",
     [int]$Port = 11435,
+    [double]$GpuThresholdPercent = 10,
+    [int]$SettleSeconds = 15,
+    [int]$YieldSeconds = 3,
+    [switch]$ModelServerExclusiveToKai,
     [switch]$CheckOnly,
     [switch]$DefinitionsOnly
 )
@@ -105,6 +109,7 @@ public sealed class KaiDxgiAdapterInfo {
     public string Name;
     public uint VendorId, DeviceId, LuidLow;
     public int LuidHigh;
+    public ulong DedicatedVideoMemoryBytes;
 }
 public static class KaiDxgiTelemetry {
     [StructLayout(LayoutKind.Sequential)] private struct Luid { public uint Low; public int High; }
@@ -142,7 +147,8 @@ public static class KaiDxgiTelemetry {
                     Marshal.ThrowExceptionForHR(Method<GetDesc1Fn>(adapter, 10)(adapter, out desc));
                     found.Add(new KaiDxgiAdapterInfo { Name = desc.Name,
                         VendorId = desc.VendorId, DeviceId = desc.DeviceId,
-                        LuidLow = desc.AdapterLuid.Low, LuidHigh = desc.AdapterLuid.High });
+                        LuidLow = desc.AdapterLuid.Low, LuidHigh = desc.AdapterLuid.High,
+                        DedicatedVideoMemoryBytes = desc.DedicatedVideoMemory.ToUInt64() });
                 } finally { Marshal.Release(adapter); }
             }
         } finally { Marshal.Release(factory); }
@@ -160,6 +166,35 @@ function Get-KaiGpuCounterSamples($luid) {
         Select-Object -Last 1).CounterSamples
 }
 
+function Get-KaiModelProcessIds {
+    # Names and parent IDs only. Never read or publish command lines or titles.
+    $processes = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name -ErrorAction Stop)
+    $known = @{}
+    foreach ($process in $processes) {
+        $known[[int]$process.ProcessId] = $process
+    }
+    $model = @{}
+    foreach ($process in $processes) {
+        if ($process.Name -match '(?i)^(ollama|ollama_llama_server|llama-server)\.exe$') {
+            $model[[int]$process.ProcessId] = $true
+        }
+    }
+    # Ollama can spawn a model runner under a different executable name.
+    $changed = $true
+    while ($changed) {
+        $changed = $false
+        foreach ($process in $processes) {
+            $processId = [int]$process.ProcessId
+            if (-not $model.ContainsKey($processId) -and
+                $model.ContainsKey([int]$process.ParentProcessId)) {
+                $model[$processId] = $true
+                $changed = $true
+            }
+        }
+    }
+    return $model
+}
+
 function Get-KaiNvidiaSample {
     $command = Get-Command 'nvidia-smi.exe' -ErrorAction SilentlyContinue
     if (-not $command) { $command = Get-Command 'nvidia-smi' -ErrorAction SilentlyContinue }
@@ -169,7 +204,8 @@ function Get-KaiNvidiaSample {
     return $rows
 }
 
-function Add-GpuTelemetry($value) {
+function Add-GpuTelemetry($value, [bool]$skipBusy = $false,
+        [bool]$exclusiveModelServer = $false) {
     # Telemetry never changes Get-Workload's conservative busy decision.
     $value.gpu_utilization_percent = $null
     $value.gpu_vendor = $null
@@ -177,6 +213,21 @@ function Add-GpuTelemetry($value) {
     $value.gpu_device_id = $null
     $value.gpu_adapter_luid = $null
     $value.gpu_unavailable_reason = $null
+    $value.external_gpu_utilization_percent = $null
+    $value.gpu_attribution = 'unavailable'
+    $value.vram_capacity_mib = $null
+    $value.vram_used_mib = $null
+    # A known busy foreground already closes Kai's AI/camera workload gate.
+    # Sampling the GPU counters here delays the single-threaded listener and
+    # can make concurrent Venus status requests time out. Never cache an idle
+    # decision: each request still runs Get-Workload afresh.
+    # The background sampler calls this even during a busy foreground so it
+    # can detect when external GPU work subsides. CheckOnly retains the old
+    # fast busy shortcut for installer preflight.
+    if ($skipBusy -and $value.busy -eq $true) {
+        $value.gpu_unavailable_reason = 'GPU sample skipped while PC busy'
+        return $value
+    }
     try { $adapters = @(Get-KaiDxgiAdapters) } catch {
         $value.gpu_unavailable_reason = 'GPU adapter enumeration unavailable'
         return $value
@@ -187,6 +238,10 @@ function Add-GpuTelemetry($value) {
         $value.gpu_vendor = 'amd'
         $value.gpu_name = $adapter.Name
         $value.gpu_device_id = '0x7550'
+        if ($adapter.DedicatedVideoMemoryBytes) {
+            $value.vram_capacity_mib = [math]::Round(
+                [double]$adapter.DedicatedVideoMemoryBytes / 1048576, 0)
+        }
         $luid = ('0x{0:x8}_0x{1:x8}' -f [uint32]$adapter.LuidHigh, [uint32]$adapter.LuidLow)
         $value.gpu_adapter_luid = $luid
         try { $samples = @(Get-KaiGpuCounterSamples $luid) } catch {
@@ -213,6 +268,36 @@ function Add-GpuTelemetry($value) {
         }
         $peak = ($engineTotals.Values | Measure-Object -Maximum).Maximum
         $value.gpu_utilization_percent = [math]::Round([math]::Min(100, [double]$peak), 1)
+        try { $modelPids = Get-KaiModelProcessIds } catch {
+            $value.gpu_unavailable_reason = 'GPU process attribution unavailable'
+            return $value
+        }
+        $external = @{}
+        $modelServerActivity = $false
+        foreach ($sample in $matched) {
+            if ($sample.InstanceName -notmatch '(?i)pid_(\d+)_') {
+                $value.gpu_unavailable_reason = 'GPU process attribution unavailable'
+                return $value
+            }
+            if ($modelPids.ContainsKey([int]$Matches[1])) {
+                if ($sample.CookedValue -gt 0) { $modelServerActivity = $true }
+                continue
+            }
+            [void]($sample.InstanceName -match '(?i)phys_(\d+)_eng_(\d+)_engtype_')
+            $engine = "$($Matches[1]):$($Matches[2])"
+            if (-not $external.ContainsKey($engine)) { $external[$engine] = 0.0 }
+            $external[$engine] += [double]$sample.CookedValue
+        }
+        $externalPeak = if ($external.Count) {
+            ($external.Values | Measure-Object -Maximum).Maximum
+        } else { 0.0 }
+        $value.external_gpu_utilization_percent = [math]::Round(
+            [math]::Min(100, [double]$externalPeak), 1)
+        if ($modelServerActivity -and -not $exclusiveModelServer) {
+            $value.gpu_unavailable_reason = 'model server ownership is unverified'
+            return $value
+        }
+        $value.gpu_attribution = 'excludes_kai_model_processes'
         return $value
     }
     if ($amd.Count -gt 1) {
@@ -245,6 +330,139 @@ function Add-GpuTelemetry($value) {
         'NVIDIA adapter is ambiguous'
     } else { 'target GPU adapter unavailable' }
     return $value
+}
+
+function Get-KaiMachinePressure {
+    $cpu = (Get-Counter '\Processor(_Total)\% Processor Time' -ErrorAction Stop).CounterSamples[0].CookedValue
+    $os = Get-CimInstance Win32_OperatingSystem -Property TotalVisibleMemorySize,FreePhysicalMemory -ErrorAction Stop
+    if ($null -eq $cpu -or [double]::IsNaN([double]$cpu) -or $cpu -lt 0 -or $cpu -gt 100 -or
+        $null -eq $os.FreePhysicalMemory -or $null -eq $os.TotalVisibleMemorySize -or
+        $os.FreePhysicalMemory -gt $os.TotalVisibleMemorySize) {
+        throw 'machine pressure counters invalid'
+    }
+    return @{ cpu_utilization_percent = [math]::Round([double]$cpu, 1)
+        ram_available_mib = [math]::Round([double]$os.FreePhysicalMemory / 1024, 0)
+        ram_used_mib = [math]::Round(
+            ([double]$os.TotalVisibleMemorySize - [double]$os.FreePhysicalMemory) / 1024, 0) }
+}
+
+function Update-KaiAdmission($sample, $state, [datetime]$now,
+        [double]$threshold, [int]$settleSeconds, [int]$yieldSeconds) {
+    if ($threshold -le 0 -or $threshold -gt 100 -or $settleSeconds -lt 1 -or
+        $yieldSeconds -lt 0) { throw 'invalid GPU sharing policy' }
+    if ($null -ne $state.last_sample_at) {
+        $gap = ($now - $state.last_sample_at).TotalSeconds
+        if ($gap -le 0 -or $gap -gt 10) {
+            $state.below_since = $null
+            $state.above_since = $null
+        }
+    }
+    $state.last_sample_at = $now
+    $sample.gpu_eligible = $false
+    $sample.yield_requested = $false
+    $gpu = $sample.external_gpu_utilization_percent
+    $gpuUnknown = $sample.gpu_attribution -ne 'excludes_kai_model_processes' -or
+        $null -eq $gpu
+    if ($gpuUnknown) {
+        $state.below_since = $null; $state.above_since = $null
+        $sample.busy = $true
+        $sample.reason = 'GPU attribution unavailable'
+        return $sample
+    }
+    if ($gpu -ge $threshold) {
+        $state.below_since = $null
+        if ($null -eq $state.above_since) { $state.above_since = $now }
+        $sample.busy = $true
+        $sample.reason = 'non-Kai GPU use is at or above the sharing threshold'
+        $sample.yield_requested = ($now - $state.above_since).TotalSeconds -ge $yieldSeconds
+        return $sample
+    }
+    if ($null -eq $sample.cpu_utilization_percent -or
+        $null -eq $sample.ram_available_mib) {
+        $state.below_since = $null; $state.above_since = $null
+        $sample.busy = $true
+        $sample.reason = 'machine pressure unavailable'
+        return $sample
+    }
+    if ($sample.busy -eq $true -or $sample.cpu_utilization_percent -ge 80 -or
+        $sample.ram_available_mib -lt 4096) {
+        $state.below_since = $null
+        if ($null -eq $state.above_since) { $state.above_since = $now }
+        $sample.busy = $true
+        $sample.reason = 'foreground workload or CPU/RAM pressure'
+        $sample.yield_requested = ($now - $state.above_since).TotalSeconds -ge $yieldSeconds
+        return $sample
+    }
+    $state.above_since = $null
+    if ($null -eq $state.below_since) { $state.below_since = $now }
+    $sample.gpu_eligible = ($now - $state.below_since).TotalSeconds -ge $settleSeconds
+    $sample.busy = -not $sample.gpu_eligible
+    $sample.reason = if ($sample.gpu_eligible) {
+        'non-Kai GPU use remained below threshold through settling interval'
+    } else { 'waiting for continuous low non-Kai GPU use' }
+    return $sample
+}
+
+function Get-KaiCachedStatus($path, $instanceId, [datetime]$now,
+        [int]$maxAgeSeconds = 12) {
+    try {
+        $sample = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $time = [datetime]::Parse($sample.sampled_at,
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AdjustToUniversal)
+        $age = ($now.ToUniversalTime() - $time).TotalSeconds
+        if ($sample.instance_id -ne $instanceId -or $age -lt 0 -or
+            $age -gt $maxAgeSeconds -or $sample.busy -isnot [bool]) {
+            throw 'sample is stale or invalid'
+        }
+        $sample.PSObject.Properties.Remove('instance_id')
+        $sample | Add-Member -NotePropertyName age_seconds -NotePropertyValue ([math]::Round($age, 1))
+        $sample | Add-Member -NotePropertyName telemetry_state -NotePropertyValue 'fresh'
+        return $sample
+    } catch {
+        return @{ busy = $true; gpu_eligible = $false; state = 'unavailable'
+            telemetry_state = 'unavailable'; sampled_at = $null; age_seconds = $null
+            reason = 'workload sample missing, stale, or invalid' }
+    }
+}
+
+function Start-KaiSampler($source, $path, $instanceId, [double]$threshold,
+        [int]$settleSeconds, [int]$yieldSeconds,
+        [bool]$exclusiveModelServer = $false) {
+    return Start-Job -ArgumentList $source,$path,$instanceId,$threshold,$settleSeconds,$yieldSeconds,$exclusiveModelServer -ScriptBlock {
+        param($source,$path,$instanceId,$threshold,$settleSeconds,$yieldSeconds,$exclusiveModelServer)
+        . $source -DefinitionsOnly
+        $state = @{ below_since = $null; above_since = $null }
+        while ($true) {
+            $now = [datetime]::UtcNow
+            try {
+                $sample = Add-GpuTelemetry (Get-Workload) $false $exclusiveModelServer
+            } catch {
+                $sample = @{ busy = $true; gpu_attribution = 'unavailable'
+                    external_gpu_utilization_percent = $null }
+            }
+            try {
+                $pressure = Get-KaiMachinePressure
+                $sample.cpu_utilization_percent = $pressure.cpu_utilization_percent
+                $sample.ram_used_mib = $pressure.ram_used_mib
+                $sample.ram_available_mib = $pressure.ram_available_mib
+            } catch {
+                $sample.cpu_utilization_percent = $null
+                $sample.ram_used_mib = $null
+                $sample.ram_available_mib = $null
+            }
+            $sample = Update-KaiAdmission $sample $state $now $threshold $settleSeconds $yieldSeconds
+            $sample.Remove('app')
+            $sample.sampled_at = $now.ToString('o')
+            $sample.instance_id = $instanceId
+            $temporary = "$path.$instanceId.tmp"
+            try {
+                [IO.File]::WriteAllText($temporary, ($sample | ConvertTo-Json -Compress))
+                Move-Item -LiteralPath $temporary -Destination $path -Force
+            } catch { }
+            Start-Sleep -Seconds 1
+        }
+    }
 }
 
 function Write-KaiStartupLog($message) {
@@ -300,15 +518,24 @@ function Start-KaiListenerWithRetry($address, $listenPort, [int]$attempts = 12,
 if ($DefinitionsOnly) { return }
 
 if ($CheckOnly) {
-    (Add-GpuTelemetry (Get-Workload)) | ConvertTo-Json -Compress
+    (Add-GpuTelemetry (Get-Workload) $true) | ConvertTo-Json -Compress
     exit 0
 }
 
 $listener = Start-KaiListenerWithRetry $BindAddress $Port
+$cachePath = Join-Path $env:ProgramData 'Kai\workload-status.json'
+$instanceId = [guid]::NewGuid().ToString('N')
+$sampler = $null
 try {
+    $sampler = Start-KaiSampler $PSCommandPath $cachePath $instanceId `
+        $GpuThresholdPercent $SettleSeconds $YieldSeconds $ModelServerExclusiveToKai.IsPresent
     while ($true) {
         $client = $listener.AcceptTcpClient()
         try {
+            if ($sampler.State -ne 'Running') {
+                Write-KaiStartupLog 'background sampler stopped'
+                throw 'background sampler stopped'
+            }
             $remote = $client.Client.RemoteEndPoint.Address.ToString()
             $reader = [System.IO.StreamReader]::new($client.GetStream())
             $requestLine = $reader.ReadLine()
@@ -318,7 +545,7 @@ try {
                 $status = 403
                 $body = @{ busy = $true; app = $null; reason = "request refused" }
             } else {
-                $body = Add-GpuTelemetry (Get-Workload)
+                $body = Get-KaiCachedStatus $cachePath $instanceId ([datetime]::UtcNow)
             }
             $json = $body | ConvertTo-Json -Compress
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
@@ -333,5 +560,9 @@ try {
         }
     }
 } finally {
+    if ($sampler) {
+        Stop-Job $sampler -ErrorAction SilentlyContinue
+        Remove-Job $sampler -Force -ErrorAction SilentlyContinue
+    }
     $listener.Stop()
 }

@@ -745,10 +745,11 @@ function systemCard(name, node, workload, sampledAt, fresh, workloadAt) {
   let status = !fresh && sampledAt ? 'stale' : !node || !node.known ? 'unavailable' :
     'healthy';
   if (name === 'Gaming PC' && status === 'healthy') {
-    status = workload?.state === 'idle' ? 'healthy' :
+    status = workload?.state === 'idle' ? 'available' :
       workload?.state === 'busy' ? 'busy' : workload?.state || 'unknown';
   }
-  card.append(heading, el('span', 'pill ' + (status === 'healthy' ? 'ok' :
+  card.append(heading, el('span', 'pill ' +
+    (['healthy', 'available'].includes(status) ? 'ok' :
     status === 'busy' || status === 'stale' || status === 'unknown' ? 'warn' :
       'bad'), status));
   const rows = el('dl');
@@ -763,9 +764,29 @@ function systemCard(name, node, workload, sampledAt, fresh, workloadAt) {
   if (name === 'Gaming PC') {
     const state = workload?.state || 'unavailable';
     row('Workload', state + (workload?.reason ? ` · ${workload.reason}` : ''));
-    row('Signal checked', observedTime(workloadAt) +
+    row('Signal sample', observedTime(workload?.sampled_at) +
       (state === 'stale' ? ' · cached' : ''));
-    row('GPU use', 'not reported by this endpoint');
+    const gpu = workload?.gpu_utilization_percent;
+    const external = workload?.external_gpu_utilization_percent;
+    row('GPU', workload?.gpu_name || 'unavailable');
+    row('GPU use', state === 'idle' || state === 'busy' ?
+      (gpu == null ? 'unavailable' : `${gpu}% total, including Kai`) :
+      workload?.gpu_state || 'unavailable');
+    row('Other GPU use', state === 'idle' || state === 'busy' ?
+      (external == null ||
+        workload?.gpu_attribution !== 'excludes_kai_model_processes' ?
+        (workload?.gpu_unavailable_reason || 'attribution unavailable') :
+        `${external}% excluding Kai's model processes`) :
+      workload?.external_gpu_state || 'unavailable');
+    row('Kai GPU access', workload?.gpu_eligible === true && state === 'idle' ?
+      'available' : `paused · ${workload?.reason || 'no fresh eligibility signal'}`);
+    row('CPU / RAM', workload?.cpu_utilization_percent == null ?
+      (workload?.cpu_state || 'unavailable') :
+      `${workload.cpu_utilization_percent}% CPU · ` +
+      `${workload.ram_available_mib ?? '?'} MiB RAM available`);
+    row('VRAM', workload?.vram_capacity_mib == null ? 'unavailable' :
+      `${workload.vram_capacity_mib} MiB capacity · usage unavailable`);
+    row('FPS', 'unavailable · no supported source');
   } else {
     const gpu = lastCompute?.gpus?.[0];
     row('GPU', gpu ? `${gib(gpu.memory_used_mib)} / ` +
@@ -773,6 +794,32 @@ function systemCard(name, node, workload, sampledAt, fresh, workloadAt) {
       'unavailable');
   }
   card.append(rows);
+  if (name === 'Gaming PC') {
+    const stopped = workload?.state === 'paused' &&
+      workload?.reason === 'AI use paused manually';
+    const button = el('button', 'touch-action',
+      stopped ? 'Resume PC AI' : 'Stop AI on Gaming PC');
+    button.type = 'button';
+    button.ariaLabel = stopped ? 'Resume Kai AI on Gaming PC after fresh checks' :
+      'Stop new Kai AI on Gaming PC; active responses finish safely';
+    button.onclick = async () => {
+      const credential = token();
+      if (!credential) {
+        alert('Enter the API token in this tab to control PC AI.');
+        return;
+      }
+      button.disabled = true;
+      try {
+        const action = stopped ? 'resume-ai' : 'stop-ai';
+        const response = await fetch('/vision/workload/' + action, {
+          method: 'POST', headers: {'authorization': 'Bearer ' + credential},
+        });
+        if (!response.ok) throw Error('Control failed (' + response.status + ')');
+        await pollCompute();
+      } catch (error) { alert(error.message); button.disabled = false; }
+    };
+    card.append(button);
+  }
   return card;
 }
 function showTelemetry(data, workload, camera, sampledAt, fresh) {

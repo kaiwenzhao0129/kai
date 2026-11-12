@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
@@ -279,7 +280,127 @@ class NodeStatus:
         )
 
 
+class GamingPcStatus:
+    """Fresh, read-only GPU sharing evidence from the existing workload path."""
+
+    name = "gaming_pc_status"
+    description = (
+        "Report the Gaming PC GPU usage right now, including external usage "
+        "excluding Kai, CPU/RAM pressure, sample age, and AI eligibility. "
+        "Use for questions about Gaming PC GPU or whether Kai can use it."
+    )
+    permission = Permission.READ
+    parameters: tuple[Parameter, ...] = ()
+
+    def __init__(
+        self,
+        snapshot: Callable[[], dict[str, Any]],
+        compute: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
+        self._snapshot = snapshot
+        self._compute = compute
+
+    def run(self, arguments: Mapping[str, Any]) -> Result:
+        del arguments
+        started = time.monotonic()
+        data = self._snapshot()
+        if data.get("state") not in {"idle", "busy"} or data.get("age_seconds") is None:
+            return Result(
+                tool=self.name,
+                ok=True,
+                output=(
+                    "Gaming PC GPU reading is unavailable or stale; I cannot "
+                    "give a current percentage or admit model work."
+                ),
+                data={"state": data.get("state", "unavailable"), "gpu_eligible": False},
+            )
+        total = data.get("gpu_utilization_percent")
+        external = data.get("external_gpu_utilization_percent")
+        if (
+            data.get("gpu_attribution") != "excludes_kai_model_processes"
+            or external is None
+        ):
+            usage = (
+                "Per-process GPU attribution is unavailable; no reliable "
+                "external-use percentage."
+            )
+        else:
+            usage = f"External GPU use excluding Kai's model processes: {external}%."
+        total_text = (
+            f" Total GPU use including Kai: {total}%." if total is not None else ""
+        )
+        eligibility = (
+            "permitted" if data.get("gpu_eligible") is True else "not permitted"
+        )
+        cpu = data.get("cpu_utilization_percent")
+        ram = data.get("ram_available_mib")
+        pressure = (
+            f" CPU {cpu}%; RAM available {ram} MiB."
+            if cpu is not None and ram is not None
+            else " CPU/RAM reading unavailable."
+        )
+        capacity = data.get("vram_capacity_mib")
+        vram = (
+            f" VRAM capacity {capacity} MiB; usage unavailable."
+            if capacity is not None
+            else " VRAM usage and capacity unavailable."
+        )
+        model_state = ""
+        if self._compute is not None:
+            try:
+                pc = next(
+                    item
+                    for item in self._compute().get("nodes", [])
+                    if item.get("name") == "gaming-pc"
+                )
+                resident = [model["name"] for model in pc.get("models", [])]
+                model_state = (
+                    f" Model endpoint route: {pc.get('link') or 'unknown'}; "
+                    "model server "
+                    f"{'reachable' if pc.get('known') else 'unavailable'}; "
+                    f"resident models: {', '.join(resident) if resident else 'none'}."
+                )
+            except (KeyError, StopIteration, TypeError, OSError, ValueError):
+                model_state = " Model server and link readings unavailable."
+        age = round(data["age_seconds"] + time.monotonic() - started, 1)
+        if age > 12:
+            return Result(
+                tool=self.name,
+                ok=True,
+                output=(
+                    "Gaming PC GPU reading became stale; no current usage "
+                    "percentage is available."
+                ),
+                data={"state": "stale", "gpu_eligible": False},
+            )
+        return Result(
+            tool=self.name,
+            ok=True,
+            output=(
+                f"Gaming PC {data.get('gpu_name') or 'GPU'}: "
+                f"{usage}{total_text}{pressure}{vram} FPS unavailable. "
+                f"Measured {age} seconds ago. New Kai model work is {eligibility}. "
+                f"Reason: {data.get('reason') or 'unavailable'}." + model_state
+            ),
+            data=data,
+        )
+
+
 def infra_tools(
-    ollama_url: str, nodes: Callable[[], Any], chat_model: str | None = None
+    ollama_url: str,
+    nodes: Callable[[], Any],
+    chat_model: str | None = None,
+    gaming_pc_status: Callable[[], dict[str, Any]] | None = None,
+    gaming_pc_compute: Callable[[], dict[str, Any]] | None = None,
 ) -> tuple[Any, ...]:
-    return (GpuStatus(ollama_url, chat_model), ContainerStatus(), NodeStatus(nodes))
+    extra = (
+        (GamingPcStatus(gaming_pc_status, gaming_pc_compute),)
+        if gaming_pc_status
+        else ()
+    )
+    return (
+        GpuStatus(ollama_url, chat_model),
+        ContainerStatus(),
+        NodeStatus(nodes),
+        *extra,
+    )

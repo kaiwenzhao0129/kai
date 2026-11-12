@@ -477,6 +477,8 @@ def create_app(
                         resolved_config.brain.base_url,
                         lambda: getattr(app.state, "nodes", None),
                         resolved_config.brain.model,
+                        lambda: app.state.camera_monitor.workload_snapshot(),
+                        lambda: node_routes.compute(app.state.nodes, resolved_config),
                     ),
                     # The owner's own sites, GET only, named in KAI_SITES.
                     *site_tools(resolved_config.tools),

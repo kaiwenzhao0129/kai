@@ -2,6 +2,10 @@ param(
     [string]$VenusTailnetAddress = "100.68.170.10",
     [string]$GamingPcTailnetAddress = "100.114.70.81",
     [int]$Port = 11435,
+    [double]$GpuThresholdPercent = 10,
+    [int]$SettleSeconds = 15,
+    [int]$YieldSeconds = 3,
+    [switch]$ModelServerExclusiveToKai,
     [switch]$PreflightOnly
 )
 
@@ -22,6 +26,12 @@ foreach ($address in @($VenusTailnetAddress, $GamingPcTailnetAddress)) {
 }
 if ($Port -lt 1024 -or $Port -gt 65535) {
     throw "Port must be between 1024 and 65535"
+}
+if ([double]::IsNaN($GpuThresholdPercent) -or
+    [double]::IsInfinity($GpuThresholdPercent) -or
+    $GpuThresholdPercent -le 0 -or $GpuThresholdPercent -gt 100 -or
+    $SettleSeconds -lt 1 -or $YieldSeconds -lt 0) {
+    throw "Invalid GPU sharing threshold or timing"
 }
 
 if (-not (Test-Path -LiteralPath $source)) {
@@ -100,7 +110,9 @@ if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne
 Move-Item -LiteralPath $tempScript -Destination $destination -Force
 
 $powershell = Join-Path $PSHOME "powershell.exe"
-$arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$destination`" -BindAddress $GamingPcTailnetAddress -AllowedClient $VenusTailnetAddress -Port $Port"
+$threshold = $GpuThresholdPercent.ToString([Globalization.CultureInfo]::InvariantCulture)
+$arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$destination`" -BindAddress $GamingPcTailnetAddress -AllowedClient $VenusTailnetAddress -Port $Port -GpuThresholdPercent $threshold -SettleSeconds $SettleSeconds -YieldSeconds $YieldSeconds"
+if ($ModelServerExclusiveToKai) { $arguments += ' -ModelServerExclusiveToKai' }
 $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
 $trigger = if ($existingTask) { $existingTask.Triggers } else {
     New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
