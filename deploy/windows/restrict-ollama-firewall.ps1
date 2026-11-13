@@ -58,12 +58,21 @@ if ($RollbackFile) {
     if (-not (Test-Path -LiteralPath $RollbackFile -PathType Leaf)) {
         throw 'Rollback file was not found.'
     }
-    $saved = @(Get-Content -LiteralPath $RollbackFile -Raw | ConvertFrom-Json)
-    if ($saved.Count -ne 2 -or @($saved | Where-Object {
-            $_.DisplayName -ne $broadDisplayName -or $_.Direction -ne 'Inbound' -or
-            $_.Action -ne 'Allow' -or $_.Enabled -ne 'True' -or
-            $_.Program -notmatch '(?i)\\ollama\.exe$'
-        }).Count -ne 0) {
+    $savedJson = Get-Content -LiteralPath $RollbackFile -Raw
+    $saved = ConvertFrom-Json -InputObject $savedJson
+    $validRecord = $saved -is [array] -and $saved.Count -eq 2
+    if ($validRecord) {
+        foreach ($entry in $saved) {
+            if ($entry.DisplayName -ne $broadDisplayName -or
+                $entry.Direction -ne 'Inbound' -or $entry.Action -ne 'Allow' -or
+                $entry.Enabled.ToString() -ine 'True' -or
+                $entry.Program -notmatch '(?i)\\ollama\.exe$') {
+                $validRecord = $false
+                break
+            }
+        }
+    }
+    if (-not $validRecord) {
         throw 'Rollback record failed validation; no firewall change made.'
     }
     if (-not (Get-VenusOllamaRules)) {
@@ -100,9 +109,22 @@ if ($PreflightOnly) {
 $backupDir = Join-Path $env:ProgramData 'Kai\firewall-backups'
 New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
 $backupFile = Join-Path $backupDir ('ollama-rules-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
-$broad | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $backupFile -Encoding UTF8
-$verified = @(Get-Content -LiteralPath $backupFile -Raw | ConvertFrom-Json)
-if ($verified.Count -ne 2 -or @($verified | Where-Object { $_.Enabled -ne 'True' }).Count -ne 0) {
+$backupJson = ConvertTo-Json -InputObject $broad -Depth 4
+Set-Content -LiteralPath $backupFile -Value $backupJson -Encoding UTF8
+$verifiedJson = Get-Content -LiteralPath $backupFile -Raw
+$verified = ConvertFrom-Json -InputObject $verifiedJson
+$validRecord = $verified -is [array] -and $verified.Count -eq 2
+if ($validRecord) {
+    foreach ($entry in $verified) {
+        if ($entry.Enabled.ToString() -ine 'True' -or
+            $entry.DisplayName -ne $broadDisplayName -or
+            $entry.Direction -ne 'Inbound' -or $entry.Action -ne 'Allow') {
+            $validRecord = $false
+            break
+        }
+    }
+}
+if (-not $validRecord) {
     throw 'Rollback record failed verification; no firewall change made.'
 }
 

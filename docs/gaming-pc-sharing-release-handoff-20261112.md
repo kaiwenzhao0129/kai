@@ -3,7 +3,7 @@
 ## Current release state
 
 - Candidate branch: `feat/kai-gpu-sharing-local-gate-20261112`
-- Candidate head: `3ac82f8609624164b70e5b63726847fc4637f3c7`
+- Candidate head before the local PowerShell fix: `65c8fabd62866fca06009b2ea098ada695eb36ef`
 - Base: `origin/main` at `df4e70d`
 - Release status: **local candidate only; not merged or deployed**.
 - The older dirty worktree and its captures remain untouched. PR #233 is unrelated
@@ -13,27 +13,39 @@
   was not confirmed. This candidate uses Venus-hosted Linux checks; the normal
   GitHub workflow remains enabled for future use.
 
-## Live evidence at handoff
+## Live evidence after PC installation
 
-- Venus runtime remains at `df4e70d`; its checkout is clean and the backend is
-  active. `/health` returned `status=ok` at `2026-11-13T00:31:33Z`.
-- `/srv/ai` is mounted. The latest existing data archive is
-  `kai-data-20261112-033435.tar.gz`; it is **not** a pre-deployment backup.
-- The Gaming PC workload task is Running, but its installed monitor is still the
-  old version (SHA-256
-  `92338ACE798FF029AF0A61377BF46387AD14EF58B6DA0251AB82BDD16EBDCA8D`). The
-  candidate monitor SHA-256 is
+- Candidate backend is **not deployed**. Venus runtime remains at `df4e70d`; its
+  authenticated `/health` returned HTTP 200 with `status=ok`. The app
+  checkout is clean. Its `/vision/workload` still returns the old, limited
+  schema without the new GPU/CPU/RAM telemetry fields, so the Console/chat
+  upgrade remains pending Venus deployment.
+- The installed Windows monitor hash matches the candidate source:
   `52C0120846F0B9357A45452D571617EF91544188DAD02AE1C11D29B3EA907DA0`.
-- A fresh Venus request to the old PC `/status` endpoint timed out. Earlier
-  responses reported GPU attribution unavailable. Ollama `/api/ps` reported zero
-  resident models. No model was loaded or unloaded.
-- The persisted live-camera control remains disabled. No camera frame was read.
-- Two broad inbound `ollama.exe` rules are still enabled. The two specific
-  Venus-scoped TCP/11434 rules are present. No firewall setting was changed.
-- The PC installer elevation did not run: its preflight is clean, but the
-  installed hash and task action remain unchanged. Codex’s automatic review
-  blocked an embedded elevated PowerShell command; a normal elevation attempt
-  made no change and no UAC prompt appeared in the desktop inventory.
+  The scheduled task is Running and includes
+  `-ModelServerExclusiveToKai`. The status listener is bound to the PC's
+  Tailscale address on port 11435, and the dedicated inbound rule is enabled
+  and scoped to Venus.
+- The two broad inbound `ollama.exe` allow rules are now disabled; the two
+  Venus-scoped TCP/11434 rules remain. The verified firewall rollback record is
+  `C:\ProgramData\Kai\firewall-backups\ollama-rules-20261112-194620.json`
+  (SHA-256 `17ACDC31DD990E7CA4308BC12B3208957B01FB20DB7C38112150A766631821C5`).
+  The installer's verified backup is
+  `C:\ProgramData\Kai\backups\workload-20261112-194627`.
+- A fresh read-only request **from Venus** to the new PC `/status` endpoint at
+  `2026-11-13T03:57:21Z` returned fresh telemetry (10 seconds old): GPU and
+  external GPU 8.5%, CPU 22%, RAM 30,041 MiB used / 33,051 MiB available,
+  `busy=false`, and `gpu_eligible=true`. GPU attribution explicitly excludes
+  Kai's own model processes. A separate run of Venus's current validator passed
+  the workload endpoint, Ollama model availability, and the direct 2.5 GbE
+  path (2,500 Mbps, TCP/11434 open). This is a point-in-time idle sample, not a
+  guarantee about later gaming load.
+- An authenticated read of `/vision/camera/live` reports `enabled=false`,
+  `camera_active=false`, and `state=disabled`. No frame was read. The validator's
+  `KAI_CAMERA_LIVE_ENABLED` configuration check is true, but the persisted
+  runtime control is still disabled; keep the latter as the effective state.
+- A direct PC self-request to port 11435 was blocked, as expected: the firewall
+  only allows Venus. The corresponding request from Venus succeeded.
 
 ## Changes in the candidate
 
@@ -55,10 +67,10 @@
 5. A bearer-token-only stop/resume control blocks new PC work and waits for
    active work before releasing Kai’s vision model.
 6. Workload probe errors no longer echo raw exception text or endpoint URLs.
-7. `restrict-ollama-firewall.ps1` is a reviewed, reversible helper. Its
-   non-mutating preflight passed on the PC. It backs up the two broad app rules,
-   keeps the Venus-scoped port rules, disables only the reviewed broad rules,
-   and supports restoring their prior state. **It has not been applied.**
+7. `restrict-ollama-firewall.ps1` is a reviewed, reversible helper. It has been
+   applied on the PC: only the two broad Ollama app rules were disabled; the
+   Venus-scoped port rules remain. The verified backup and rollback path are
+   recorded above.
 
 ## Validation record
 
@@ -85,49 +97,72 @@
   Windows firewall helper passed its PowerShell parse and live preflight, with
   no firewall changes. Venus `deploy.sh`’s full Python 3.14 deployment gate has
   **not** run.
+- Owner-run Windows PowerShell 5.1 attempt: the preflight passed, then rollback
+  record verification rejected the JSON backup before any firewall rule was
+  changed. Root cause was PowerShell 5.1 array unrolling from wrapping
+  `ConvertFrom-Json` in `@(...)`. The saved record itself is valid. The helper
+  now parses the top-level array directly and validates each entry explicitly.
+  The existing backup was validated with Windows PowerShell 5.1; the corrected
+  helper's Windows PowerShell 5.1 preflight passed, the helper parser passed,
+  all **43** workload/startup assertions passed, and `git diff --check` passed.
+  The owner reran the corrected helper successfully. Windows PowerShell 5.1
+  preflight passed, the rollback JSON was verified, and the broad Ollama rules
+  were disabled. The monitor install created a verified rollback backup and
+  started the task with `-ModelServerExclusiveToKai`.
+- Post-install Windows checks: source and installed monitor SHA-256 both match
+  `52C0120846F0B9357A45452D571617EF91544188DAD02AE1C11D29B3EA907DA0`; task
+  state is Running; listener is active on `100.114.70.81:11435`; the scoped
+  firewall rule is enabled and there are zero enabled broad inbound Ollama
+  allow rules.
+- Read-only Venus-side checks at `2026-11-13T03:57:21Z`: health returned HTTP
+  200/`ok`; authenticated camera status is disabled with no active capture;
+  the new PC status endpoint returned a fresh 10-second sample, idle and
+  GPU-eligible at 8.5% GPU, with CPU/RAM telemetry. Venus's deployed
+  `/vision/workload` still omits those new metrics because the candidate backend
+  has not been deployed. The current Venus validator confirms the PC workload
+  endpoint, vision model availability, and the direct 2.5 GbE link at 2,500
+  Mbps; its readiness result describes configuration/model reachability, not
+  camera capture being active.
+- This host's direct unauthenticated request to Venus `/vision/workload` returned
+  HTTP 401 as expected. A read-only SSH request from Venus to the PC succeeded;
+  the monitor firewall intentionally permits Venus only.
 
 ## Required next release actions
 
-Run from an **Administrator PowerShell** opened by the owner, from the candidate
-worktree:
+PC-side installation and firewall restriction are complete. Do not rerun the
+mutating installer or firewall step unless a rollback/reinstall is intentional.
+Their verified backups are:
+
+- Firewall rules:
+  `C:\ProgramData\Kai\firewall-backups\ollama-rules-20261112-194620.json`
+  (SHA-256 `17ACDC31DD990E7CA4308BC12B3208957B01FB20DB7C38112150A766631821C5`).
+- Monitor and task: `C:\ProgramData\Kai\backups\workload-20261112-194627`.
+
+To roll back only the firewall restriction, run from an **Administrator
+PowerShell** in the candidate worktree:
 
 ```powershell
 Set-Location 'C:\Users\kaiwe\Documents\Codex\2026-10-05\cla\work\kai-gpu-sharing-local-gate-20261112'
-.\deploy\windows\restrict-ollama-firewall.ps1 -PreflightOnly
-.\deploy\windows\restrict-ollama-firewall.ps1
-.\deploy\windows\install-kai-camera-workload.ps1 -ModelServerExclusiveToKai
+.\deploy\windows\restrict-ollama-firewall.ps1 -RollbackFile 'C:\ProgramData\Kai\firewall-backups\ollama-rules-20261112-194620.json'
 ```
 
-The first command must pass before continuing. The firewall helper prints a
-verified rollback file under `C:\ProgramData\Kai\firewall-backups`. Restore it
-with:
-
-```powershell
-.\deploy\windows\restrict-ollama-firewall.ps1 -RollbackFile 'C:\ProgramData\Kai\firewall-backups\<printed-file>.json'
-```
-
-The installer separately backs up the installed monitor and Task Scheduler XML.
-Use the rollback procedure in `docs/vision.md` if its post-install checks fail.
-Afterward, verify several Venus requests are fresh and under the application’s
-4.5-second limit; check that GPU, CPU, and RAM values are fresh; confirm the
-Console does not mark unknown evidence as idle; keep camera observation off.
-
-Then fast-forward the reviewed candidate to `main` only if the current main head
-still matches the verified base and the local release gate is green. Run a fresh
-verified `kai-backup.sh` data snapshot and a protected `.env` configuration
-copy, confirm rollback to the previous main revision, and deploy only through
+If the monitor/task needs rollback, use the procedure in `docs/vision.md` and
+the backup directory above. The remaining release work is on Venus: finalize
+the reviewed candidate, run the exact-revision Python 3.14 deployment gate,
+verify a fresh `kai-backup.sh` data snapshot and a protected `.env` configuration
+copy, confirm rollback to the previous main revision, then deploy only through
 `~/kai/deploy.sh` with `KAI_SKIP_WARMUP=1` so deployment does not warm or load a
-production model. The deploy script runs the complete suite on Venus’s installed
+production model. The deploy script runs the complete suite on Venus's installed
 Python before restarting the backend. Verify health and the deployed SHA after
-restart. The deployment and fresh backups remain pending.
+restart. These backups and Venus deployment remain pending.
 
 ## Prioritized next upgrades
 
 | Priority | Work | State / acceptance |
 |---|---|---|
-| P0 | Finish this PC + Venus GPU-sharing release | Candidate is tested; Windows admin install and Venus `deploy.sh` gate/deploy are pending. |
-| P1 | Validate actual GPU admission and Kai’s status answer | With camera still off and no model loaded, observe multiple fresh samples; verify below-threshold eligibility, threshold blocking in synthetic tests, freshness, and chat wording. |
-| P1 | Keep Ollama network access scoped to Venus | The helper is prepared and preflighted; broad rules remain enabled until owner-run elevation. |
+| P0 | Finish this PC + Venus GPU-sharing release | PC monitor and firewall are installed; telemetry is fresh from Venus. Exact-revision Venus release gate, backup, branch integration, and backend deploy remain pending. |
+| P1 | Validate sustained GPU admission and Kai’s status answer | One fresh below-threshold sample passed; after backend deploy, observe several samples and verify Console/chat wording, threshold blocking, and stale/unknown behavior. |
+| P1 | Keep Ollama network access scoped to Venus | Complete on PC; two broad rules are disabled, two Venus-scoped port rules remain. |
 | P2 | Add reliable AMD VRAM-used telemetry | Current UI reports capacity when available and says usage is unsupported. Add a real supported source with measured validation; never estimate. |
 | P2 | Add FPS only from a trustworthy, consented source | System-wide FPS has no safe generic source. Keep unavailable until a game/source is selected. |
 | P2 | Repair Venus NVIDIA driver/library mismatch | Previously observed `nvidia-smi` mismatch; requires a separate maintenance window, backup, exact driver plan, and rollback. No driver changes made. |
@@ -138,6 +173,6 @@ restart. The deployment and fresh backups remain pending.
 
 ## Release boundary
 
-No merge, PC installation, firewall mutation, Venus backup, or Venus deployment
-has occurred. The Gaming PC remains on its original monitor and the camera
+PC installation and firewall restriction are complete and verified. No merge,
+fresh Venus backup, or Venus backend deployment has occurred. Camera observation
 remains disabled. The local candidate and all prior dirty work remain intact.
