@@ -53,6 +53,7 @@ class CameraMonitor:
         self._capturing = False
         self._reasoning_active = False
         self._manual_vision_count = 0
+        self._manual_pc_stop = False
         self._enabled = bool(config.live_enabled)
         self._paused = False
         if control_path is not None and control_path.exists():
@@ -62,13 +63,16 @@ class CameraMonitor:
                     not isinstance(control, dict)
                     or not isinstance(control.get("enabled"), bool)
                     or not isinstance(control.get("paused"), bool)
+                    or not isinstance(control.get("pc_ai_stopped", False), bool)
                 ):
                     raise ValueError("invalid camera control state")
                 self._enabled = control["enabled"]
                 self._paused = control["paused"]
+                self._manual_pc_stop = control.get("pc_ai_stopped", False)
             except (OSError, ValueError):
                 self._enabled = False  # corrupt privacy setting fails closed
                 self._paused = True
+                self._manual_pc_stop = True
         self._snapshot: dict[str, Any] = {
             "state": "disabled",
             "reason": "live camera monitoring is disabled",
@@ -89,6 +93,8 @@ class CameraMonitor:
     def availability(self) -> tuple[bool, str]:
         """Unknown workload or unreachable Ollama always means do not capture."""
         with self._lock:
+            if self._manual_pc_stop:
+                return False, "camera paused for manually stopped PC AI"
             if self._reasoning_active:
                 return False, "camera waiting for Deep Think to release the GPU"
         if not self.config.workload_url:
@@ -113,12 +119,11 @@ class CameraMonitor:
             return False, "camera vision is restricted to the gaming-pc node"
         try:
             workload = self._request_json(self.config.workload_url, timeout=4.5)
-        except (OSError, ValueError, urllib.error.URLError) as exc:
-            return False, f"Gaming PC workload status is unavailable: {exc}"
-        if workload.get("busy") is not False:
-            app = str(workload.get("app") or "unknown workload")
-            reason = str(workload.get("reason") or "workload status is not idle")
-            return False, f"camera paused for {app}: {reason}"
+        except (OSError, ValueError, urllib.error.URLError):
+            return False, "Gaming PC workload status is unavailable"
+        evidence = self._workload_evidence(workload)
+        if evidence["gpu_eligible"] is not True:
+            return False, f"camera paused for PC workload: {evidence['reason']}"
         failures = []
         for base in vision_urls:
             try:
@@ -139,28 +144,143 @@ class CameraMonitor:
 
     def workload_snapshot(self) -> dict[str, Any]:
         """Read workload telemetry alone, even while the camera is disabled."""
-        if not self.config.workload_url:
-            return {
-                "state": "unavailable",
-                "busy": None,
-                "reason": "Gaming PC workload monitor is not configured",
+        if self._pc_ai_stopped():
+            return self._missing_workload("AI use paused manually") | {
+                "state": "paused",
+                "busy": True,
             }
+        if not self.config.workload_url:
+            return self._missing_workload(
+                "Gaming PC workload monitor is not configured"
+            )
         try:
             data = self._request_json(self.config.workload_url, timeout=4.5)
-        except (OSError, ValueError, urllib.error.URLError) as exc:
-            return {"state": "unavailable", "busy": None, "reason": str(exc)}
+        except (OSError, ValueError, urllib.error.URLError):
+            return self._missing_workload("Gaming PC workload endpoint is unavailable")
+        evidence = self._workload_evidence(data)
+        if self._pc_ai_stopped():
+            evidence.update(
+                state="paused",
+                busy=True,
+                gpu_eligible=False,
+                reason="AI use paused manually",
+            )
+        return evidence
+
+    def _pc_ai_stopped(self) -> bool:
+        with self._lock:
+            return self._manual_pc_stop
+
+    @staticmethod
+    def _missing_workload(reason: str) -> dict[str, Any]:
+        return {
+            "state": "unavailable",
+            "busy": None,
+            "gpu_eligible": False,
+            "reason": reason,
+            "sampled_at": None,
+            "age_seconds": None,
+            "gpu_state": "unavailable",
+            "external_gpu_state": "unavailable",
+            "cpu_state": "unavailable",
+            "ram_state": "unavailable",
+            "vram_state": "unsupported",
+            "vram_capacity_state": "unavailable",
+            "fps_state": "unsupported",
+        }
+
+    @staticmethod
+    def _workload_evidence(data: dict[str, Any]) -> dict[str, Any]:
+        """Whitelist status fields; old sharing signals cannot admit work."""
         busy = data.get("busy")
         if not isinstance(busy, bool):
             return {
                 "state": "unknown",
                 "busy": None,
                 "reason": "workload response has no definite busy state",
+                "gpu_eligible": False,
+                "gpu_state": "unavailable",
+                "external_gpu_state": "unavailable",
+                "cpu_state": "unavailable",
+                "ram_state": "unavailable",
+                "vram_state": "unsupported",
+                "vram_capacity_state": "unavailable",
+                "fps_state": "unsupported",
             }
+        sampled_at = data.get("sampled_at")
+        try:
+            measured = datetime.fromisoformat(str(sampled_at).replace("Z", "+00:00"))
+            if measured.tzinfo is None:
+                raise ValueError("sample has no timezone")
+            age = (datetime.now(UTC) - measured.astimezone(UTC)).total_seconds()
+        except (TypeError, ValueError):
+            age = None
+        fresh = age is not None and 0 <= age <= 12
+        external = data.get("external_gpu_utilization_percent")
+        attributed = (
+            data.get("gpu_attribution") == "excludes_kai_model_processes"
+            and isinstance(external, (int, float))
+            and not isinstance(external, bool)
+            and 0 <= external <= 100
+        )
+        eligible = (
+            fresh and busy is False and data.get("gpu_eligible") is True and attributed
+        )
+        state = (
+            "unknown"
+            if age is None
+            else "stale"
+            if not fresh
+            else "busy"
+            if busy
+            else "idle"
+            if eligible
+            else "unknown"
+        )
+        reason = str(data.get("reason") or "workload telemetry")
+        if not fresh:
+            reason = "workload sample is stale or has no valid timestamp"
+        elif not busy and not eligible:
+            reason = "GPU sharing eligibility is unverified: " + reason
+
+        def metric_state(value: Any) -> str:
+            if age is None:
+                return "unavailable"
+            if not fresh:
+                return "stale"
+            return "fresh" if value is not None else "unavailable"
+
+        external_value = external if fresh and attributed else None
         return {
-            "state": "busy" if busy else "idle",
-            "busy": busy,
-            "app": str(data.get("app") or "unknown"),
-            "reason": str(data.get("reason") or "workload telemetry"),
+            "state": state,
+            "busy": busy if fresh else None,
+            "gpu_eligible": eligible,
+            "reason": reason,
+            "sampled_at": sampled_at if age is not None else None,
+            "age_seconds": round(age, 1) if age is not None and age >= 0 else None,
+            "gpu_name": data.get("gpu_name"),
+            "gpu_utilization_percent": data.get("gpu_utilization_percent")
+            if fresh
+            else None,
+            "gpu_state": metric_state(data.get("gpu_utilization_percent")),
+            "external_gpu_utilization_percent": external_value,
+            "external_gpu_state": metric_state(external_value),
+            "gpu_attribution": data.get("gpu_attribution") if fresh else "unavailable",
+            "gpu_unavailable_reason": data.get("gpu_unavailable_reason"),
+            "yield_requested": fresh and data.get("yield_requested") is True,
+            "cpu_utilization_percent": data.get("cpu_utilization_percent")
+            if fresh
+            else None,
+            "cpu_state": metric_state(data.get("cpu_utilization_percent")),
+            "ram_used_mib": data.get("ram_used_mib") if fresh else None,
+            "ram_available_mib": data.get("ram_available_mib") if fresh else None,
+            "ram_state": metric_state(data.get("ram_available_mib")),
+            "vram_used_mib": None,
+            "vram_capacity_mib": data.get("vram_capacity_mib") if fresh else None,
+            "vram_capacity_state": metric_state(data.get("vram_capacity_mib")),
+            "vram_state": "unsupported",
+            "fps": None,
+            "fps_state": "unsupported",
         }
 
     def _unload_vision_model(self) -> None:
@@ -274,12 +394,18 @@ class CameraMonitor:
 
     def _observation_enabled(self) -> bool:
         with self._lock:
-            return self._enabled and not self._paused and not self._reasoning_active
+            return (
+                self._enabled
+                and not self._paused
+                and not self._reasoning_active
+                and not self._manual_pc_stop
+            )
 
     def reasoning_available(self) -> bool:
         with self._lock:
             return not (
-                self._reasoning_active
+                self._manual_pc_stop
+                or self._reasoning_active
                 or self._capturing
                 or self._manual_vision_count
                 or (
@@ -291,7 +417,8 @@ class CameraMonitor:
         """Reserve the PC GPU against this process's vision work."""
         with self._lock:
             if (
-                self._reasoning_active
+                self._manual_pc_stop
+                or self._reasoning_active
                 or self._capturing
                 or self._manual_vision_count
                 or (
@@ -307,10 +434,29 @@ class CameraMonitor:
         with self._lock:
             self._reasoning_active = False
 
+    def stop_pc_ai(self) -> dict[str, Any]:
+        """Stop new admissions; let in-flight work finish before model release."""
+        with self._lock:
+            self._manual_pc_stop = True
+        self._idle.clear()
+        self._persist_control()
+        return {"state": "paused", "reason": "AI use paused manually"}
+
+    def resume_pc_ai(self) -> dict[str, Any]:
+        with self._lock:
+            self._manual_pc_stop = False
+        self._persist_control()
+        return {
+            "state": "checking",
+            "reason": "fresh GPU evidence required before admission",
+        }
+
     @contextmanager
     def vision_lease(self):
         """Keep an explicit vision request and Deep Think from overlapping."""
         with self._lock:
+            if self._manual_pc_stop:
+                raise VisionUnavailableError("Gaming PC AI was stopped manually")
             if self._reasoning_active:
                 raise VisionUnavailableError("Gaming PC GPU is reserved for Deep Think")
             self._manual_vision_count += 1
@@ -325,7 +471,11 @@ class CameraMonitor:
             return
         with self._control_lock:
             with self._lock:
-                control = {"enabled": self._enabled, "paused": self._paused}
+                control = {
+                    "enabled": self._enabled,
+                    "paused": self._paused,
+                    "pc_ai_stopped": self._manual_pc_stop,
+                }
             try:
                 self.control_path.parent.mkdir(parents=True, exist_ok=True)
                 temporary = self.control_path.with_suffix(
@@ -376,7 +526,12 @@ class CameraMonitor:
 
     def _observe_once(self) -> None:
         with self._lock:
-            if not self._enabled or self._paused or self._reasoning_active:
+            if (
+                not self._enabled
+                or self._paused
+                or self._reasoning_active
+                or self._manual_pc_stop
+            ):
                 return
             if self._pending_vision is not None and not self._pending_vision.done():
                 return
@@ -385,7 +540,12 @@ class CameraMonitor:
             self._publish(state="paused", reason=reason)
             return
         with self._lock:
-            if not self._enabled or self._paused or self._reasoning_active:
+            if (
+                not self._enabled
+                or self._paused
+                or self._reasoning_active
+                or self._manual_pc_stop
+            ):
                 return  # type: ignore[unreachable]  # state may change while availability probes
             self._capturing = True
         try:
@@ -404,7 +564,7 @@ class CameraMonitor:
                     frame, detail=Detail.BRIEF, source="camera-live", prompt=prompt
                 )
                 with self._lock:
-                    if not self._enabled or self._paused:
+                    if not self._enabled or self._paused or self._manual_pc_stop:
                         future.cancel()  # type: ignore[unreachable]  # user may stop during submit
                         return
                     self._pending_vision = future
@@ -427,7 +587,7 @@ class CameraMonitor:
         with self._lock:
             if self._pending_vision is future:
                 self._pending_vision = None
-            enabled = self._enabled and not self._paused
+            enabled = self._enabled and not self._paused and not self._manual_pc_stop
         if not enabled or future.cancelled():
             return
         try:
@@ -440,7 +600,12 @@ class CameraMonitor:
 
     def _record_description(self, description: Any) -> None:
         with self._lock:
-            if not self._enabled or self._paused or self._reasoning_active:
+            if (
+                not self._enabled
+                or self._paused
+                or self._reasoning_active
+                or self._manual_pc_stop
+            ):
                 return
             previous = self._snapshot["last_description"]
             repeated = (
@@ -482,9 +647,32 @@ class CameraMonitor:
 
     def _guard(self) -> None:
         was_busy = False
+        was_yield = False
+        was_manual_stop = False
         while not self._stop.is_set():
+            workload = self.workload_snapshot()
+            yielding = workload.get("yield_requested") is True
             with self._lock:
-                enabled = self._enabled and not self._paused
+                active = (
+                    self._reasoning_active
+                    or self._capturing
+                    or self._manual_vision_count > 0
+                    or (
+                        self._pending_vision is not None
+                        and not self._pending_vision.done()
+                    )
+                )
+                manual_stop = self._manual_pc_stop
+            if manual_stop and not active and not was_manual_stop:
+                self._unload_vision_model()
+            was_manual_stop = manual_stop and not active
+            if yielding and not was_yield and not active:
+                self._unload_vision_model()
+            was_yield = yielding and not active
+            with self._lock:
+                enabled = (
+                    self._enabled and not self._paused and not self._manual_pc_stop
+                )
             if not enabled:
                 self._idle.clear()
                 self._stop.wait(1.0)

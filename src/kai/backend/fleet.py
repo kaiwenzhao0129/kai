@@ -14,6 +14,8 @@ import urllib.request
 from typing import Any
 from urllib.parse import urlsplit
 
+from kai.backend.camera_monitor import CameraMonitor
+
 
 def _http_json(url: str, timeout: float = 1.5) -> dict[str, Any] | None:
     try:
@@ -79,6 +81,11 @@ class FleetMonitor:
         # Keep the other fleet probes fast, but allow this safety endpoint to
         # finish rather than reporting an idle PC as unreachable.
         pc = _http_json(workload_url, timeout=4.5) if workload_url else None
+        workload = (
+            CameraMonitor._workload_evidence(pc)
+            if pc
+            else {"state": "unavailable", "gpu_eligible": False}
+        )
         vision = _http_json(f"{vision_url}/api/tags") if vision_url else None
         active_url = vision_url if vision is not None else ""
         if vision is None and fallback_url and fallback_url != vision_url:
@@ -92,10 +99,22 @@ class FleetMonitor:
             "venus": {"gpu_utilization_percent": _gpu_utilization()},
             "gaming_pc": {
                 "online": vision_ok or pc is not None,
-                "gpu_utilization_percent": (pc or {}).get("gpu_utilization_percent"),
+                "gpu_utilization_percent": workload.get("gpu_utilization_percent"),
+                "external_gpu_utilization_percent": workload.get(
+                    "external_gpu_utilization_percent"
+                ),
+                "gpu_name": workload.get("gpu_name"),
+                "gpu_attribution": workload.get("gpu_attribution"),
+                "gpu_eligible": workload.get("gpu_eligible") is True,
+                "workload_state": workload.get("state"),
+                "sampled_at": workload.get("sampled_at"),
+                "age_seconds": workload.get("age_seconds"),
+                "cpu_utilization_percent": workload.get("cpu_utilization_percent"),
+                "ram_used_mib": workload.get("ram_used_mib"),
+                "ram_available_mib": workload.get("ram_available_mib"),
                 "vision_queue_latency_ms": camera_state.get("vision_queue_latency_ms"),
                 "vision_inference_latency_ms": description.get("duration_ms"),
-                "workload_busy": (pc or {}).get("busy"),
+                "workload_busy": workload.get("busy"),
             },
             "link_mode": _link_mode(active_url, vision_ok, self._config)
             if active_url

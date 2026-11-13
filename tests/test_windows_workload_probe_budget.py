@@ -28,5 +28,9 @@ def test_fleet_windows_workload_budget_is_scoped(monkeypatch):
     result = fleet.FleetMonitor(config, camera).snapshot()
     assert calls == [("http://pc/status", 4.5), ("http://pc:11434/api/tags", 1.5)]
     assert result["gaming_pc"]["online"] is True
-    assert result["gaming_pc"]["workload_busy"] is True
+    # A legacy response with no sample timestamp is reachable but cannot be
+    # trusted as a fresh workload or GPU-sharing signal.
+    assert result["gaming_pc"]["workload_busy"] is None
+    assert result["gaming_pc"]["workload_state"] == "unknown"
+    assert result["gaming_pc"]["gpu_eligible"] is False
     assert result["gaming_pc"]["gpu_utilization_percent"] is None

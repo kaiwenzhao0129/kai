@@ -163,3 +163,14 @@ def control_camera_live(
 @router.get("/workload", summary="Gaming PC workload signal")
 def gaming_workload(camera_monitor: CameraMonitorDep) -> dict:
     return camera_monitor.workload_snapshot()
+
+
+@router.post("/workload/stop-ai", summary="Pause new Gaming PC AI work")
+def stop_gaming_pc_ai(camera_monitor: CameraMonitorDep) -> dict:
+    # POST remains bearer-token-only under the existing auth middleware.
+    return camera_monitor.stop_pc_ai()
+
+
+@router.post("/workload/resume-ai", summary="Allow new work after fresh checks")
+def resume_gaming_pc_ai(camera_monitor: CameraMonitorDep) -> dict:
+    return camera_monitor.resume_pc_ai()

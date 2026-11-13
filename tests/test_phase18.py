@@ -45,7 +45,7 @@ class Monitor:
         self.reserved = False
 
     def workload_snapshot(self):
-        return {"busy": self.busy}
+        return {"busy": self.busy, "gpu_eligible": self.busy is False}
 
     def reasoning_available(self):
         return self.vision_idle
@@ -132,7 +132,7 @@ def test_remote_failure_and_workload_change_fall_back(monkeypatch):
 
         def workload_snapshot(self):
             self.reads += 1
-            return {"busy": self.reads > 1}
+            return {"busy": self.reads > 1, "gpu_eligible": self.reads == 1}
 
     monkeypatch.setattr(deep_think, "_remote_answer", remote_failure)
     monkeypatch.setattr(
@@ -322,4 +322,9 @@ def test_console_pc_card_does_not_turn_missing_or_old_workload_green():
         ["node", "-e", script], text=True, capture_output=True, timeout=10
     )
     assert checked.returncode == 0, checked.stderr
-    assert json.loads(checked.stdout) == ["unavailable", "stale", "unknown", "healthy"]
+    assert json.loads(checked.stdout) == [
+        "unavailable",
+        "stale",
+        "unknown",
+        "available",
+    ]

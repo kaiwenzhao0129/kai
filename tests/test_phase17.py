@@ -296,7 +296,12 @@ def test_gaming_workload_requires_definite_signal():
 
     def response(url, timeout=3.0):
         timeouts.append(timeout)
-        return {"busy": True, "app": "game", "reason": "GPU"}
+        return {
+            "busy": True,
+            "app": "game",
+            "reason": "GPU",
+            "sampled_at": datetime.now(UTC).isoformat(),
+        }
 
     monitor._request_json = response
     assert monitor.workload_snapshot()["busy"] is True

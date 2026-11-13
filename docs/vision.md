@@ -171,10 +171,13 @@ configured and 503 when the camera or its capture utility is unavailable.
 
 Camera inference is pinned to the `gaming-pc` Ollama node. Camera requests fail
 closed if that node, its configured model, or the PC workload monitor is
-unavailable; they never fall back to the Venus GPU. The monitor reports the
-Gaming PC's foreground process and GPU use. Photo/video editors and fullscreen
-or GPU-heavy foreground apps pause camera inference. The web app and Venus chat
-remain available while the PC is busy or offline.
+unavailable; they never fall back to the Venus GPU. The monitor keeps
+foreground process names private. The active Windows input desktop is checked
+separately: locked or unverified session state protects PC inference. Known
+photo/video editors also protect inference. Generic foreground/fullscreen
+signals are diagnostic; fresh whole-card external GPU telemetry decides
+admission. The web app and Venus chat remain available while the PC is busy or
+offline.
 The monitor rechecks the PC every five seconds and unloads only the vision model
 after a workload begins, freeing its VRAM without stopping the separate chat
 model. It pauses when the Windows session is locked or workload state is
@@ -237,6 +240,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\install
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\install-kai-camera-workload.ps1
 ```
 
+The installer accepts `-GpuThresholdPercent` (default `10`),
+`-SettleSeconds` (default `15`), and `-YieldSeconds` (default `3`) and writes
+them into the existing scheduled task action. Its default does **not** assert
+model-server exclusivity. `-ModelServerExclusiveToKai` must be used only after
+the Ollama service and model runner are confirmed dedicated to Kai; a shared
+instance cannot be distinguished by Windows process counters alone. Inspect
+the resulting action before starting the task. Keep the port, bind address,
+allowed client, and firewall scope unchanged.
+
 The task binds only its configured Gaming PC Tailscale address and accepts only
 Venus's Tailscale address. A temporarily absent bind address is retried for at
 most 12 attempts at five-second intervals; a port conflict fails immediately.
@@ -246,6 +258,39 @@ three one-minute restarts remain a separate bounded recovery path. Check that
 the task is Running and that port 11435 listens on the expected address, then
 verify `/status` **from Venus**. Report only `busy`, the GPU fields, and the
 unavailable reason; do not log `app` or other private activity details.
+
+The proposed GPU-sharing monitor samples in a background job and atomically
+writes a timestamped, privacy-filtered cache. `/status` reads only that cache.
+It rejects samples older than 12 seconds or from another task instance. It
+does not report foreground application names. For the RX 9070 XT, Windows GPU
+Engine process counters are matched by adapter LUID; known Ollama processes and
+their descendants are excluded from **external** utilization. The total and
+external percentages are separate. Because a shared Ollama instance could
+also serve non-Kai requests, active model-server GPU use remains unattributable
+and blocks admission by default. The optional `-ModelServerExclusiveToKai`
+task argument may be used only after verifying that the endpoint and model
+runner are dedicated to Kai; the installer does not assert that ownership.
+If attribution, GPU counters, CPU, or RAM
+cannot be read, admission fails closed. Below 10% external GPU use must persist
+for 15 seconds before new work is eligible; at or above 10% blocks immediately
+and requests a safe model yield after 3 seconds. A positively identified locked
+session or photo/video editing app, or CPU/RAM pressure, also requests yield
+after that interval. Generic foreground detection does not override fresh GPU
+telemetry. These are task
+parameters, not guesses about live GPU load. A sampling gap over 10 seconds
+resets the settling window; two isolated low samples do not prove continuous
+availability. The monitor's diagnostic
+`-CheckOnly` path keeps its fast busy shortcut and is not an admission signal.
+
+The backend requires a fresh sample with explicit `gpu_eligible=true` and
+process attribution before vision or optional Deep Think admission. A monitor
+upgrade must precede a backend upgrade, or the PC deliberately stays gated.
+The authenticated Console and read-only chat tool show sample age and reason;
+the bearer-token-only Stop AI control blocks new PC work and unloads only Kai's
+configured vision model after active work finishes. Deep Think already requests
+`keep_alive=0` for its explicit remote turn. Camera observation stays under its
+separate persisted user control. VRAM capacity is reported when DXGI provides
+it; VRAM usage and FPS remain unsupported until a reliable source is verified.
 
 If the upgrade regresses, stop the task and restore the exact backup directory
 printed by the installer from an elevated PowerShell session:

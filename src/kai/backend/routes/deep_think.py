@@ -41,8 +41,11 @@ def _readiness(config: Config, monitor) -> tuple[bool, str]:
     if not config.deep_think.enabled:
         return False, "Deep Think is not enabled; answering on Venus."
     workload = monitor.workload_snapshot()
-    if workload.get("busy") is not False:
-        return False, "Gaming PC workload is not definitely idle; answering on Venus."
+    if workload.get("gpu_eligible") is not True:
+        return (
+            False,
+            "Gaming PC GPU sharing is not verified as available; answering on Venus.",
+        )
     if not monitor.reasoning_available():
         return False, "Vision is using the Gaming PC GPU; answering on Venus."
     try:
@@ -107,7 +110,7 @@ def _run(
         try:
             # Recheck after taking the local GPU lease. A workload can start
             # between the first status read and the user's request.
-            if monitor.workload_snapshot().get("busy") is not False:
+            if monitor.workload_snapshot().get("gpu_eligible") is not True:
                 notice = "Gaming PC workload changed; answering on Venus."
             else:
                 try:
