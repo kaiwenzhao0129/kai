@@ -90,6 +90,23 @@ def test_stale_missing_attribution_and_old_monitor_fail_closed():
     assert "55.0" not in answer
 
 
+def test_workload_probe_error_does_not_echo_url_or_exception_text():
+    subject = monitor()
+
+    def fail_probe(*args, **kwargs):
+        raise OSError("https://user:secret@example.invalid/status")
+
+    subject._request_json = fail_probe
+    snapshot = subject.workload_snapshot()
+    assert snapshot["state"] == "unavailable"
+    assert "secret" not in snapshot["reason"]
+    assert "example.invalid" not in snapshot["reason"]
+    available, reason = subject.availability()
+    assert available is False
+    assert "secret" not in reason
+    assert "example.invalid" not in reason
+
+
 def test_manual_stop_blocks_new_work_without_process_termination():
     subject = monitor()
     subject._request_json = lambda *a, **k: sample()
