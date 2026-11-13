@@ -120,10 +120,7 @@ class CameraMonitor:
         try:
             workload = self._request_json(self.config.workload_url, timeout=4.5)
         except (OSError, ValueError, urllib.error.URLError) as exc:
-            return False, (
-                "Gaming PC workload status is unavailable "
-                f"({type(exc).__name__})"
-            )
+            return False, f"Gaming PC workload status is unavailable ({type(exc).__name__})"
         evidence = self._workload_evidence(workload)
         if evidence["gpu_eligible"] is not True:
             return False, f"camera paused for PC workload: {evidence['reason']}"
