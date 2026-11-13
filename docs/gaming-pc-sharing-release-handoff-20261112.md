@@ -4,7 +4,7 @@
 
 - Candidate branch: `feat/kai-gpu-sharing-local-gate-20261112`
 - Candidate base before the local PowerShell fix: `65c8fabd62866fca06009b2ea098ada695eb36ef`
-- Candidate revision used for the full Python 3.14 run: `18ecc91`.
+- First full-gate candidate revision (before the stale test bound fix): `18ecc91`.
 - Base: `origin/main` at `df4e70d`
 - Release status: **local candidate only; not merged or deployed**.
 - The older dirty worktree and its captures remain untouched. PR #233 is unrelated
@@ -122,8 +122,12 @@
   candidate regression. The assertion is being corrected to keep the five
   tools explicit and the conservative estimate bounded. On revision `86a9ceb`,
   the focused budget suite passed (**32 passed**), with Ruff check and format
-  passing for the touched files. The deployment script's full gate on the final
-  merged revision remains required.
+  passing for the touched files.
+- Corrected full Venus gate on code/test revision `f67b4e5`: Ruff check passed,
+  all **442 files were already formatted**, mypy passed for **176 source files**,
+  and pytest passed with **2,352 passed, 43 skipped, 1 warning** in 2,587.28
+  seconds. The warning is the existing Starlette/httpx deprecation. The final
+  merged revision must still pass `~/kai/deploy.sh`'s pre-restart gate.
 - Post-install Windows checks: source and installed monitor SHA-256 both match
   `52C0120846F0B9357A45452D571617EF91544188DAD02AE1C11D29B3EA907DA0`; task
   state is Running; listener is active on `100.114.70.81:11435`; the scoped
@@ -163,7 +167,7 @@ Set-Location 'C:\Users\kaiwe\Documents\Codex\2026-10-05\cla\work\kai-gpu-sharing
 
 If the monitor/task needs rollback, use the procedure in `docs/vision.md` and
 the backup directory above. The remaining release work is on Venus: finish
-review and the focused rerun of the corrected baseline test, prepare a fresh
+PR integration, prepare a fresh
 `kai-backup.sh` data snapshot and protected `.env` configuration copy, confirm
 rollback to the previous main revision, then deploy only through
 `~/kai/deploy.sh` with `KAI_SKIP_WARMUP=1`. That script runs the full suite on
