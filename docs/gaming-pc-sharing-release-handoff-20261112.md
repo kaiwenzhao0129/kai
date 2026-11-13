@@ -4,7 +4,7 @@
 
 - Candidate branch: `feat/kai-gpu-sharing-local-gate-20261112`
 - Candidate base before the local PowerShell fix: `65c8fabd62866fca06009b2ea098ada695eb36ef`
-- Current candidate head: `e3a7c1a` (PowerShell 5.1 fix and PC rollout evidence).
+- Candidate revision used for the full Python 3.14 run: `18ecc91`.
 - Base: `origin/main` at `df4e70d`
 - Release status: **local candidate only; not merged or deployed**.
 - The older dirty worktree and its captures remain untouched. PR #233 is unrelated
@@ -112,6 +112,16 @@
   preflight passed, the rollback JSON was verified, and the broad Ollama rules
   were disabled. The monitor install created a verified rollback backup and
   started the task with `-ModelServerExclusiveToKai`.
+- Full Venus Python 3.14.4 candidate gate at revision `18ecc91`: Ruff check,
+  formatting, and mypy passed. Pytest completed with **2,351 passed, 43
+  skipped, 1 failed** in 2,588 seconds. The sole failure was
+  `test_the_real_builtin_toolset_is_charged_realistically`: the unchanged test
+  capped a five-tool estimate at 700, while the current estimate is 723. The
+  same test fails on the unchanged `origin/main` base (`703b4fb`) with the same
+  value and five tool names, so this is a pre-existing stale bound, not a
+  candidate regression. The assertion is being corrected to keep the five
+  tools explicit and the conservative estimate bounded; a focused rerun is
+  required.
 - Post-install Windows checks: source and installed monitor SHA-256 both match
   `52C0120846F0B9357A45452D571617EF91544188DAD02AE1C11D29B3EA907DA0`; task
   state is Running; listener is active on `100.114.70.81:11435`; the scoped
@@ -150,14 +160,14 @@ Set-Location 'C:\Users\kaiwe\Documents\Codex\2026-10-05\cla\work\kai-gpu-sharing
 ```
 
 If the monitor/task needs rollback, use the procedure in `docs/vision.md` and
-the backup directory above. The remaining release work is on Venus: finalize
-the reviewed candidate, run the exact-revision Python 3.14 deployment gate,
-verify a fresh `kai-backup.sh` data snapshot and a protected `.env` configuration
-copy, confirm rollback to the previous main revision, then deploy only through
-`~/kai/deploy.sh` with `KAI_SKIP_WARMUP=1` so deployment does not warm or load a
-production model. The deploy script runs the complete suite on Venus's installed
-Python before restarting the backend. Verify health and the deployed SHA after
-restart. These backups and Venus deployment remain pending.
+the backup directory above. The remaining release work is on Venus: finish
+review and the focused rerun of the corrected baseline test, prepare a fresh
+`kai-backup.sh` data snapshot and protected `.env` configuration copy, confirm
+rollback to the previous main revision, then deploy only through
+`~/kai/deploy.sh` with `KAI_SKIP_WARMUP=1`. That script runs the full suite on
+Venus Python 3.14 before restarting the backend; the full gate must pass before
+the restart. Verify health and deployed SHA afterward. These backups and Venus
+deployment remain pending.
 
 ## Prioritized next upgrades
 
