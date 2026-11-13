@@ -120,8 +120,10 @@
   same test fails on the unchanged `origin/main` base (`703b4fb`) with the same
   value and five tool names, so this is a pre-existing stale bound, not a
   candidate regression. The assertion is being corrected to keep the five
-  tools explicit and the conservative estimate bounded; a focused rerun is
-  required.
+  tools explicit and the conservative estimate bounded. On revision `86a9ceb`,
+  the focused budget suite passed (**32 passed**), with Ruff check and format
+  passing for the touched files. The deployment script's full gate on the final
+  merged revision remains required.
 - Post-install Windows checks: source and installed monitor SHA-256 both match
   `52C0120846F0B9357A45452D571617EF91544188DAD02AE1C11D29B3EA907DA0`; task
   state is Running; listener is active on `100.114.70.81:11435`; the scoped
