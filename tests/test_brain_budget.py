@@ -235,7 +235,14 @@ def test_the_real_builtin_toolset_is_charged_realistically() -> None:
     config = load_config(environ={"KAI_BRAIN_PROVIDER": "echo"})
     schemas = tool_schemas(build_manager(replace(config.tools, enabled=True)))
     names = {schema["function"]["name"] for schema in schemas}
-    assert names == {"disk_usage", "list_directory", "read_file", "system_status", "write_file"}
+    expected_names = {
+        "disk_usage",
+        "list_directory",
+        "read_file",
+        "system_status",
+        "write_file",
+    }
+    assert names == expected_names
     assert 600 < estimate_tools(schemas) < 800
 
 
