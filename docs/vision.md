@@ -172,10 +172,12 @@ configured and 503 when the camera or its capture utility is unavailable.
 Camera inference is pinned to the `gaming-pc` Ollama node. Camera requests fail
 closed if that node, its configured model, or the PC workload monitor is
 unavailable; they never fall back to the Venus GPU. The monitor keeps
-foreground process names private. Known locked sessions and photo/video editors
-protect PC inference. Generic foreground/fullscreen signals are diagnostic;
-fresh whole-card external GPU telemetry decides admission. The web app and
-Venus chat remain available while the PC is busy or offline.
+foreground process names private. The active Windows input desktop is checked
+separately: locked or unverified session state protects PC inference. Known
+photo/video editors also protect inference. Generic foreground/fullscreen
+signals are diagnostic; fresh whole-card external GPU telemetry decides
+admission. The web app and Venus chat remain available while the PC is busy or
+offline.
 The monitor rechecks the PC every five seconds and unloads only the vision model
 after a workload begins, freeing its VRAM without stopping the separate chat
 model. It pauses when the Windows session is locked or workload state is

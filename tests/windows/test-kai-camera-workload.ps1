@@ -182,6 +182,15 @@ function Get-KaiDxgiAdapters { throw 'no DXGI' }
 $value = Add-GpuTelemetry (New-Value)
 Assert-Kai ($value.gpu_unavailable_reason -eq 'GPU adapter enumeration unavailable') 'DXGI failure is explained'
 
+# Locked or unverified Windows input desktops always protect PC inference.
+function Get-KaiInputDesktopState { return 'locked' }
+$lockedSession = Get-Workload
+Assert-Kai ($lockedSession.busy -and $lockedSession.protect_ai -and
+    $lockedSession.reason -eq 'Windows session is locked') 'locked Windows desktop always protects PC inference'
+function Get-KaiInputDesktopState { return 'unknown' }
+$unknownSession = Get-Workload
+Assert-Kai ($unknownSession.busy -and $unknownSession.protect_ai) 'unknown Windows desktop state fails closed'
+function Get-KaiInputDesktopState { return 'unlocked' }
 # A foreground PID with no resolvable process is unknown, never idle.
 function Get-Process { param($Id, $ErrorAction) return $null }
 $workload = Get-Workload

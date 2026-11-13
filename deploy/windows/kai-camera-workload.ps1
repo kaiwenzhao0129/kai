@@ -28,7 +28,49 @@ public static class KaiForegroundWindow {
 '@
 }
 
+function Get-KaiInputDesktopState {
+    if (-not ('KaiSessionDesktop' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class KaiSessionDesktop {
+    [DllImport("user32.dll", SetLastError=true)]
+    public static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll", EntryPoint="GetUserObjectInformationW", CharSet=CharSet.Unicode, SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetUserObjectInformation(IntPtr handle, int index,
+        StringBuilder info, uint length, out uint needed);
+    [DllImport("user32.dll", SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CloseDesktop(IntPtr handle);
+}
+'@
+    }
+    $desktop = [KaiSessionDesktop]::OpenInputDesktop(0, $false, 0x0001)
+    if ($desktop -eq [IntPtr]::Zero) { return 'unknown' }
+    try {
+        $name = New-Object System.Text.StringBuilder 256
+        [uint32]$needed = 0
+        if (-not [KaiSessionDesktop]::GetUserObjectInformation(
+                $desktop, 2, $name, 512, [ref]$needed)) { return 'unknown' }
+        if ($name.ToString() -eq 'Default') { return 'unlocked' }
+        return 'locked'
+    } catch {
+        return 'unknown'
+    } finally {
+        [void][KaiSessionDesktop]::CloseDesktop($desktop)
+    }
+}
+
 function Get-Workload {
+    $session = Get-KaiInputDesktopState
+    if ($session -ne 'unlocked') {
+        $reason = if ($session -eq 'locked') {
+            'Windows session is locked'
+        } else { 'Windows session state is unavailable' }
+        return @{ busy = $true; protect_ai = $true; app = $null; reason = $reason }
+    }
     $window = [KaiForegroundWindow]::GetForegroundWindow()
     if ($window -eq [IntPtr]::Zero) {
         return @{ busy = $true; protect_ai = $false; app = $null; reason = "foreground workload is unknown" }
