@@ -3,15 +3,18 @@
 ## Current release state
 
 - Candidate branch: `feat/kai-gpu-sharing-local-gate-20261112`
-- Candidate head before the local PowerShell fix: `65c8fabd62866fca06009b2ea098ada695eb36ef`
+- Candidate base before the local PowerShell fix: `65c8fabd62866fca06009b2ea098ada695eb36ef`
+- Current candidate head: `e3a7c1a` (PowerShell 5.1 fix and PC rollout evidence).
 - Base: `origin/main` at `df4e70d`
 - Release status: **local candidate only; not merged or deployed**.
 - The older dirty worktree and its captures remain untouched. PR #233 is unrelated
   and was not changed.
 - GitHub-hosted checks failed before starting runner steps in the prior attempt.
   The account’s Actions usage was near its allowance, but the exact billing cause
-  was not confirmed. This candidate uses Venus-hosted Linux checks; the normal
-  GitHub workflow remains enabled for future use.
+  was not confirmed. Per the owner's choice to use the existing Venus-hosted
+  release gate, the latest candidate commit carries `[skip ci]`; the full local
+  gate on Venus is still mandatory before merge or deployment. The normal
+  GitHub workflow remains enabled for future changes.
 
 ## Live evidence after PC installation
 
