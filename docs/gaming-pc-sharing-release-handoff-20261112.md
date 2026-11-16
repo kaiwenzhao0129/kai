@@ -1,6 +1,36 @@
 # Gaming PC GPU-sharing release handoff — 2026-11-12
 
-## Current release state
+## Live camera-gate diagnosis — 2026-11-16
+
+- PR #234 is merged at `3b733ee`; Venus `kai-backend.service` is active and
+  `/health` returns HTTP 200. The deployed camera monitor and PC telemetry
+  endpoint are reachable over Tailscale. Venus binds backend HTTP to its
+  Tailscale address, so `127.0.0.1:8765` is not a valid health-check target.
+- The camera remains off: authenticated `/vision/camera/live` reports
+  `enabled=false`, `camera_active=false`, `state=disabled`. Venus has two V4L2
+  nodes (`/dev/video0` and `/dev/video1`); the backend account has read/write
+  ACLs on them, and `ffmpeg` is installed. No frames were retained.
+- Root cause of the failed one-shot check: the Gaming PC status endpoint
+  reported `age_seconds=7.6` and `gpu_eligible=true`, but its `sampled_at`
+  timestamp appeared 15.2 seconds old when compared with Venus time. Venus
+  therefore classified the same sample as stale and rejected the authorized
+  one-shot `/vision/camera` request with HTTP 503 before capture. The direct
+  `10.10.10.2:11435` status route timed out, but the configured status and
+  Ollama URLs use the reachable Gaming PC Tailscale address; the direct route
+  is not the current configured path. At the time of the check the GPU reading
+  was 9.8% (below the 10% policy), with the PC monitor marking it eligible.
+- Local fix: `CameraMonitor` now uses the PC monitor's own `age_seconds` field
+  for freshness when present, while requiring a valid timestamp and failing
+  closed on invalid age data. Old monitors still use the timestamp fallback.
+  Added regression coverage for clock skew, stale age, and malformed age.
+- Validation on the local Windows checkout: `tests/test_gaming_pc_sharing.py`
+  passed (**9 passed**); scoped Ruff check, format check, and `git diff --check`
+  passed. One existing Starlette/httpx deprecation warning remains. This fix
+  is not yet merged or deployed; the full Venus release gate and backup have
+  not been run. The one-shot request returned 503, so no image was captured;
+  monitoring stayed disabled.
+
+## Candidate release state — historical snapshot (2026-11-13)
 
 - Candidate branch: `feat/kai-gpu-sharing-local-gate-20261112`
 - Candidate base before the local PowerShell fix: `65c8fabd62866fca06009b2ea098ada695eb36ef`
@@ -146,7 +176,7 @@
   HTTP 401 as expected. A read-only SSH request from Venus to the PC succeeded;
   the monitor firewall intentionally permits Venus only.
 
-## Required next release actions
+## Candidate release actions — historical snapshot (2026-11-13)
 
 PC-side installation and firewall restriction are complete. Do not rerun the
 mutating installer or firewall step unless a rollback/reinstall is intentional.
@@ -179,8 +209,9 @@ deployment remain pending.
 
 | Priority | Work | State / acceptance |
 |---|---|---|
-| P0 | Finish this PC + Venus GPU-sharing release | PC monitor and firewall are installed; telemetry is fresh from Venus. Exact-revision Venus release gate, backup, branch integration, and backend deploy remain pending. |
-| P1 | Validate sustained GPU admission and Kai’s status answer | One fresh below-threshold sample passed; after backend deploy, observe several samples and verify Console/chat wording, threshold blocking, and stale/unknown behavior. |
+| P0 | Release the PC sample-age clock-skew fix | Local parser and regression tests are ready; Venus release gate, fresh backup, merge, and deploy remain pending. |
+| P1 | Complete the one-shot camera acceptance | After the parser fix is deployed, verify a fresh PC age below 12 seconds and GPU below 10%, then make one authorized one-shot request. Keep persistent monitoring disabled. |
+| P1 | Validate sustained GPU admission and Kai’s status answer | Observe several fresh samples and verify Console/chat wording, threshold blocking, and stale/unknown behavior. |
 | P1 | Keep Ollama network access scoped to Venus | Complete on PC; two broad rules are disabled, two Venus-scoped port rules remain. |
 | P2 | Add reliable AMD VRAM-used telemetry | Current UI reports capacity when available and says usage is unsupported. Add a real supported source with measured validation; never estimate. |
 | P2 | Add FPS only from a trustworthy, consented source | System-wide FPS has no safe generic source. Keep unavailable until a game/source is selected. |
@@ -190,7 +221,7 @@ deployment remain pending.
 | P3 | Improve full-body character motion | Inspect the deployed rig and motion transitions after this release; measure limb/contact/idle improvements in local preview, then require touchscreen acceptance. |
 | P3 | Grow confirmed context and proactive check-ins | Extend existing memory/follow-up systems with confirmation, correction, forget, pause, quiet-hours, snooze, and dismiss controls. |
 
-## Release boundary
+## Release boundary — historical snapshot (2026-11-13)
 
 PC installation and firewall restriction are complete and verified. No merge,
 fresh Venus backup, or Venus backend deployment has occurred. Camera observation

@@ -32,6 +32,7 @@ def sample(*, age=0, eligible=True, external=4.0):
         "external_gpu_utilization_percent": external,
         "gpu_attribution": "excludes_kai_model_processes",
         "sampled_at": (datetime.now(UTC) - timedelta(seconds=age)).isoformat(),
+        "age_seconds": age,
         "reason": "settled" if eligible else "busy",
     }
 
@@ -88,6 +89,32 @@ def test_stale_missing_attribution_and_old_monitor_fail_closed():
     answer = GamingPcStatus(subject.workload_snapshot).run({}).output
     assert "cannot give a current percentage" in answer
     assert "55.0" not in answer
+
+
+def test_workload_freshness_uses_remote_age_across_host_clock_skew():
+    subject = monitor()
+    # The Gaming PC's own clock says the sample is fresh, while the Venus
+    # clock puts its wall timestamp outside the 12-second window.
+    subject._request_json = lambda *a, **k: sample(age=15) | {"age_seconds": 7.6}
+    status = subject.workload_snapshot()
+    assert status["state"] == "idle"
+    assert status["gpu_eligible"] is True
+    assert status["age_seconds"] == 7.6
+
+    # A stale monitor sample must still fail closed even if its timestamp
+    # appears recent to Venus.
+    subject._request_json = lambda *a, **k: sample(age=0) | {"age_seconds": 15}
+    status = subject.workload_snapshot()
+    assert status["state"] == "stale"
+    assert status["gpu_eligible"] is False
+    assert status["external_gpu_utilization_percent"] is None
+
+    # A malformed remote age is not allowed to fall back to a permissive
+    # wall-clock comparison.
+    subject._request_json = lambda *a, **k: sample(age=0) | {"age_seconds": None}
+    status = subject.workload_snapshot()
+    assert status["state"] == "unknown"
+    assert status["gpu_eligible"] is False
 
 
 def test_workload_probe_error_does_not_echo_url_or_exception_text():
