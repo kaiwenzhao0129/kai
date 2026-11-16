@@ -212,9 +212,29 @@ class CameraMonitor:
             measured = datetime.fromisoformat(str(sampled_at).replace("Z", "+00:00"))
             if measured.tzinfo is None:
                 raise ValueError("sample has no timezone")
-            age = (datetime.now(UTC) - measured.astimezone(UTC)).total_seconds()
         except (TypeError, ValueError):
-            age = None
+            measured = None
+        reported_age = data.get("age_seconds")
+        if "age_seconds" in data:
+            # The PC monitor calculates age on the same clock that stamps its
+            # sample. Comparing sampled_at to Venus' wall clock can reject a
+            # genuinely fresh sample when the two hosts' clocks differ.
+            age = (
+                float(reported_age)
+                if measured is not None
+                and isinstance(reported_age, (int, float))
+                and not isinstance(reported_age, bool)
+                and reported_age == reported_age
+                and 0 <= reported_age < float("inf")
+                else None
+            )
+        else:
+            # Compatibility for older monitors without a PC-calculated age.
+            age = (
+                (datetime.now(UTC) - measured.astimezone(UTC)).total_seconds()
+                if measured is not None
+                else None
+            )
         fresh = age is not None and 0 <= age <= 12
         external = data.get("external_gpu_utilization_percent")
         attributed = (
