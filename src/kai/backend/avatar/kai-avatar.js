@@ -1304,6 +1304,13 @@ export async function boot({ container, feed = true, onStatus, onError, hudConta
   window.KaiBody = avatar.body;
   avatar.body.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
 
+  // Animation review mode: available only when ?review=1 or ?anim-review=1
+  if (params.has("review") || params.has("anim-review")) {
+    import("./anim-review.js")
+      .then(({ initAnimationReview }) => initAnimationReview(avatar))
+      .catch((e) => console.warn("[kai-avatar] anim-review unavailable", e));
+  }
+
   // The canvas (Track B): notes, timers and shapes beside her, and a scene
   // behind. Imported lazily so a failure there costs the board, not the face;
   // `?canvas=off` leaves it out entirely.

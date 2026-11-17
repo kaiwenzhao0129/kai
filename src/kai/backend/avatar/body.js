@@ -22,7 +22,7 @@
 
 import * as THREE from "three";
 import { createGestures, GESTURES, LABELS } from "./gestures.js";
-import { CLIP_ACTIONS, createClipMotion, handClipWeight, validClipFile } from "./clip-motion.js";
+import { CLIP_ACTIONS, ACTION_ALIASES, createClipMotion, handClipWeight, validClipFile } from "./clip-motion.js";
 
 const SPEED = 0.42; // metres a second, a stroll
 const STRIDES = 1.85; // strides a second while walking
@@ -31,20 +31,44 @@ const SIT_BEND = 1.45; // thigh forward and shin back when seated, radians
 const PAT_SECONDS = 1.3;
 const HEAD_RADIUS = 0.13;
 const CLIPS_URL = "/avatar/clips/";
-const ACTIONS = ["walk", "sit", "stand", "closer", "back"];
+const ACTIONS = [
+  "walk",
+  "sit",
+  "stand",
+  "start_walk",
+  "stop_walk",
+  "sit_down",
+  "stand_up",
+  "closer",
+  "back",
+];
+
+const BODY_ALL_BONES = new Set([
+  "spine", "chest", "upperChest",
+  "leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes",
+  "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes",
+  "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
+  "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
+]);
+
 const CLIP_BONES = {
-  idle: new Set(["spine", "chest", "upperChest",
+  idle: new Set([
+    "spine", "chest", "upperChest",
     "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
-    "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]),
-  walk: new Set(["spine", "chest", "upperChest", "leftUpperLeg", "leftLowerLeg",
-    "leftFoot", "leftToes", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"]),
-  sit: new Set(["spine", "chest", "upperChest", "leftUpperLeg", "leftLowerLeg",
-    "leftFoot", "leftToes", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes",
-    "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
-    "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]),
+    "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
+  ]),
+  start_walk: BODY_ALL_BONES,
+  walk: BODY_ALL_BONES,
+  stop_walk: BODY_ALL_BONES,
+  sit_down: BODY_ALL_BONES,
+  sit: BODY_ALL_BONES,
+  stand_up: BODY_ALL_BONES,
 };
-const SIT_ARMS = new Set(["leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
-  "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]);
+
+const ARM_BONES = new Set([
+  "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
+  "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
+]);
 
 const STYLES = `
 .kai-hud .moves{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
@@ -53,8 +77,9 @@ const STYLES = `
 .kai-hud .moves button:hover{background:rgba(255,255,255,.1)}
 `;
 
-// Mixamo's skeleton, bone for bone, in VRM's names.
-const MIXAMO = {
+// Universal bone name mapping supporting Mixamo, VRM humanoid canonical, and Blender conventions
+const BONE_ALIASES = {
+  // Mixamo
   mixamorigHips: "hips", mixamorigSpine: "spine", mixamorigSpine1: "chest", mixamorigSpine2: "upperChest",
   mixamorigNeck: "neck", mixamorigHead: "head",
   mixamorigLeftShoulder: "leftShoulder", mixamorigLeftArm: "leftUpperArm", mixamorigLeftForeArm: "leftLowerArm",
@@ -63,7 +88,73 @@ const MIXAMO = {
   mixamorigLeftUpLeg: "leftUpperLeg", mixamorigLeftLeg: "leftLowerLeg", mixamorigLeftFoot: "leftFoot",
   mixamorigLeftToeBase: "leftToes", mixamorigRightUpLeg: "rightUpperLeg", mixamorigRightLeg: "rightLowerLeg",
   mixamorigRightFoot: "rightFoot", mixamorigRightToeBase: "rightToes",
+  // Blender / VRM canonical / Humanoid variations
+  hips: "hips", root: "hips",
+  spine: "spine", spine1: "chest", spine2: "upperChest", chest: "chest", upperchest: "upperChest",
+  neck: "neck", head: "head",
+  leftshoulder: "leftShoulder", leftarm: "leftUpperArm", leftforearm: "leftLowerArm", lefthand: "leftHand",
+  rightshoulder: "rightShoulder", rightarm: "rightUpperArm", rightforearm: "rightLowerArm", righthand: "rightHand",
+  leftupperarm: "leftUpperArm", leftlowerarm: "leftLowerArm", rightupperarm: "rightUpperArm", rightlowerarm: "rightLowerArm",
+  leftupleg: "leftUpperLeg", leftupperleg: "leftUpperLeg", leftleg: "leftLowerLeg", leftlowerleg: "leftLowerLeg",
+  leftfoot: "leftFoot", lefttoebase: "leftToes", lefttoes: "leftToes",
+  rightupleg: "rightUpperLeg", rightupperleg: "rightUpperLeg", rightleg: "rightLowerLeg", rightlowerleg: "rightLowerLeg",
+  rightfoot: "rightFoot", righttoebase: "rightToes", righttoes: "rightToes",
+  // Common Blender _L / _R and .L / .R naming
+  shoulder_l: "leftShoulder", "shoulder.l": "leftShoulder",
+  upperarm_l: "leftUpperArm", "upperarm.l": "leftUpperArm", "upper_arm.l": "leftUpperArm",
+  lowerarm_l: "leftLowerArm", "lowerarm.l": "leftLowerArm", "lower_arm.l": "leftLowerArm",
+  hand_l: "leftHand", "hand.l": "leftHand",
+  upperleg_l: "leftUpperLeg", "upperleg.l": "leftUpperLeg", "upper_leg.l": "leftUpperLeg",
+  lowerleg_l: "leftLowerLeg", "lowerleg.l": "leftLowerLeg", "lower_leg.l": "leftLowerLeg",
+  foot_l: "leftFoot", "foot.l": "leftFoot",
+  toes_l: "leftToes", "toes.l": "leftToes",
+  shoulder_r: "rightShoulder", "shoulder.r": "rightShoulder",
+  upperarm_r: "rightUpperArm", "upperarm.r": "rightUpperArm", "upper_arm.r": "rightUpperArm",
+  lowerarm_r: "rightLowerArm", "lowerarm.r": "rightLowerArm", "lower_arm.r": "rightLowerArm",
+  hand_r: "rightHand", "hand.r": "rightHand",
+  upperleg_r: "rightUpperLeg", "upperleg.r": "rightUpperLeg", "upper_leg.r": "rightUpperLeg",
+  lowerleg_r: "rightLowerLeg", "lowerleg.r": "rightLowerLeg", "lower_leg.r": "rightLowerLeg",
+  foot_r: "rightFoot", "foot.r": "rightFoot",
+  toes_r: "rightToes", "toes.r": "rightToes",
 };
+
+function resolveVrmBone(rigName, vrm, avatar) {
+  const normKey = rigName.replace(/[: -]/g, "").toLowerCase();
+  const mapped = BONE_ALIASES[rigName] || BONE_ALIASES[normKey];
+  if (mapped) {
+    const node = vrm.humanoid?.getNormalizedBoneNode(mapped) || avatar._bone(mapped);
+    if (node) return { vrmName: mapped, node };
+  }
+  const direct = avatar._bone(rigName);
+  if (direct) return { vrmName: rigName, node: direct };
+  return null;
+}
+
+function extractPelvisYTrack(track) {
+  if (!track.values || track.values.length < 3) return null;
+  const initialY = track.values[1];
+  const times = track.times;
+  const yDeltas = new Float32Array(times.length);
+  for (let i = 0; i < times.length; i++) {
+    yDeltas[i] = track.values[i * 3 + 1] - initialY;
+  }
+  return {
+    times,
+    values: yDeltas,
+    initialY,
+    sample(time) {
+      if (times.length <= 1) return yDeltas[0] || 0;
+      const maxT = times[times.length - 1];
+      const t = maxT > 0 ? time % maxT : 0;
+      let idx = 0;
+      while (idx < times.length - 1 && times[idx + 1] <= t) idx++;
+      if (idx >= times.length - 1) return yDeltas[times.length - 1];
+      const t0 = times[idx], t1 = times[idx + 1];
+      const frac = (t - t0) / Math.max(1e-5, t1 - t0);
+      return yDeltas[idx] * (1 - frac) + yDeltas[idx + 1] * frac;
+    },
+  };
+}
 
 const lerpTo = (current, target, response, dt) => current + (target - current) * (1 - Math.exp(-response * dt));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -83,10 +174,9 @@ function heartTexture() {
   return t;
 }
 
-// A Mixamo clip, rewritten onto this VRM's normalized bones. After the
-// three-vrm example (loadMixamoAnimation); the hips' travel is dropped, because
-// where she goes is decided here, not by the clip.
-async function loadMixamo(url, vrm) {
+// A Mixamo clip, rewritten onto this VRM's normalized bones.
+// Hips vertical translation (Y) is preserved for vertical dynamics; horizontal travel is discarded.
+async function loadMixamo(url, vrm, avatar) {
   const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
   const asset = await new FBXLoader().loadAsync(url);
   const clip = THREE.AnimationClip.findByName(asset.animations, "mixamo.com") || asset.animations[0];
@@ -96,9 +186,16 @@ async function loadMixamo(url, vrm) {
   const q = new THREE.Quaternion();
   const old = vrm.meta?.metaVersion === "0";
   const tracks = [];
+  let pelvisTrack = null;
   for (const track of clip.tracks) {
     const [rigName, property] = track.name.split(".");
-    const node = vrm.humanoid?.getNormalizedBoneNode(MIXAMO[rigName]);
+    const resolved = resolveVrmBone(rigName, vrm, avatar);
+    if (!resolved) continue;
+    const { vrmName, node } = resolved;
+    if (property === "position" && (vrmName === "hips" || rigName.toLowerCase().includes("hips"))) {
+      pelvisTrack = extractPelvisYTrack(track);
+      continue;
+    }
     const rigNode = asset.getObjectByName(rigName);
     if (!node || !rigNode || !(track instanceof THREE.QuaternionKeyframeTrack)) continue;
     rigNode.getWorldQuaternion(restInverse).invert();
@@ -113,7 +210,9 @@ async function loadMixamo(url, vrm) {
       old ? values.map((v, i) => (i % 2 === 0 ? -v : v)) : values,
     ));
   }
-  return new THREE.AnimationClip(url, clip.duration, tracks);
+  const animClip = new THREE.AnimationClip(url, clip.duration, tracks);
+  if (pelvisTrack) animClip.pelvisTrack = pelvisTrack;
+  return animClip;
 }
 
 async function loadVrma(url, vrm) {
@@ -125,8 +224,53 @@ async function loadVrma(url, vrm) {
   const animation = gltf.userData.vrmAnimations?.[0];
   if (!animation) throw new Error("no VRM animation in " + url);
   const clip = createVRMAnimationClip(animation, vrm);
-  // Keep the pose, drop the travel: see loadMixamo.
+  let pelvisTrack = null;
+  const posTrack = clip.tracks.find((t) => t.name.includes("hips") && t.name.endsWith(".position"));
+  if (posTrack) {
+    pelvisTrack = extractPelvisYTrack(posTrack);
+  }
+  // Drop position tracks from bone playback; pelvisTrack preserves vertical Y motion
   clip.tracks = clip.tracks.filter((track) => !track.name.endsWith(".position"));
+  if (pelvisTrack) clip.pelvisTrack = pelvisTrack;
+  return clip;
+}
+
+async function loadGltfClip(url, vrm, avatar) {
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const loader = new GLTFLoader();
+  const gltf = await loader.loadAsync(url);
+  if (gltf.userData?.vrmAnimations?.length) {
+    const { createVRMAnimationClip } = await import("@pixiv/three-vrm-animation");
+    const clip = createVRMAnimationClip(gltf.userData.vrmAnimations[0], vrm);
+    let pelvisTrack = null;
+    const posTrack = clip.tracks.find((t) => t.name.includes("hips") && t.name.endsWith(".position"));
+    if (posTrack) pelvisTrack = extractPelvisYTrack(posTrack);
+    clip.tracks = clip.tracks.filter((t) => !t.name.endsWith(".position"));
+    if (pelvisTrack) clip.pelvisTrack = pelvisTrack;
+    return clip;
+  }
+  const rawClip = gltf.animations?.[0];
+  if (!rawClip) throw new Error("no animation in GLTF: " + url);
+  const tracks = [];
+  let pelvisTrack = null;
+  for (const track of rawClip.tracks) {
+    const [nodeName, property] = track.name.split(".");
+    const resolved = resolveVrmBone(nodeName, vrm, avatar);
+    if (!resolved) continue;
+    const { vrmName, node } = resolved;
+    if (property === "position" && (vrmName === "hips" || nodeName.toLowerCase().includes("hips"))) {
+      pelvisTrack = extractPelvisYTrack(track);
+      continue;
+    }
+    if (property !== "quaternion" || !(track instanceof THREE.QuaternionKeyframeTrack)) continue;
+    tracks.push(new THREE.QuaternionKeyframeTrack(
+      `${node.name}.${property}`,
+      track.times,
+      track.values.slice(),
+    ));
+  }
+  const clip = new THREE.AnimationClip(url, rawClip.duration, tracks);
+  if (pelvisTrack) clip.pelvisTrack = pelvisTrack;
   return clip;
 }
 
@@ -193,7 +337,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       if (bone) legRest.set(name, bone.rotation.clone());
     }
     armRest.clear();
-    for (const name of SIT_ARMS) {
+    for (const name of ARM_BONES) {
       const bone = avatar._bone(name);
       if (bone) armRest.set(name, bone.rotation.clone());
     }
@@ -218,22 +362,31 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       if (!CLIP_ACTIONS.includes(action) || !validClipFile(file)) continue;
       try {
         const url = CLIPS_URL + encodeURIComponent(file);
-        const clip = file.toLowerCase().endsWith(".vrma") ? await loadVrma(url, vrm) : await loadMixamo(url, vrm);
+        let clip = null;
+        const lower = file.toLowerCase();
+        if (lower.endsWith(".vrma")) {
+          clip = await loadVrma(url, vrm);
+        } else if (lower.endsWith(".glb") || lower.endsWith(".gltf")) {
+          clip = await loadGltfClip(url, vrm, avatar);
+        } else {
+          clip = await loadMixamo(url, vrm, avatar);
+        }
         if (!clip.tracks.length || !Number.isFinite(clip.duration) || clip.duration <= 0) {
           throw new Error("clip contains no usable motion");
         }
         if (avatar.vrm !== vrm) return; // the model changed while this loaded
+        const allowedBones = CLIP_BONES[action] || CLIP_BONES.walk;
         const tracks = clip.tracks.flatMap((track) => {
           const [name, property] = track.name.split(".");
           const bone = vrm.scene.getObjectByName(name);
-          const owned = [...CLIP_BONES[action]].some((key) => avatar._bone(key) === bone);
+          const owned = [...allowedBones].some((key) => avatar._bone(key) === bone);
           return owned && property === "quaternion" &&
             track instanceof THREE.QuaternionKeyframeTrack ?
-            [{ bone, interpolant:track.createInterpolant(),
-              arm:action !== "walk" && [...SIT_ARMS].some((key) => avatar._bone(key) === bone) }] : [];
+            [{ bone, interpolant: track.createInterpolant(),
+              arm: [...ARM_BONES].some((key) => avatar._bone(key) === bone) }] : [];
         });
         if (!tracks.length) throw new Error("clip has no safe body tracks");
-        clips[action] = { duration:clip.duration, tracks };
+        clips[action] = { duration: clip.duration, tracks, pelvisTrack: clip.pelvisTrack || null };
         console.info("[kai-body] clip for", action, "from", file);
       } catch (e) {
         console.warn("[kai-body] could not load the clip for", action, e);
@@ -250,10 +403,25 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     return clamp(halfWidth - 0.42, 0.04, 0.28);
   }
 
+  let playbackPaused = false;
+  let playbackSpeed = 1.0;
+  let lastBlend = null;
+  let lastAuthoredPelvisDelta = 0;
+
   function act(action) {
     if (GESTURES.includes(action)) return hands.play(action);
     if (!ACTIONS.includes(action)) return false;
-    if (action === "sit") {
+    if (action === "start_walk") {
+      const r = range();
+      s.tx = Math.abs(s.x) < r * 0.5 ? (Math.random() < 0.5 ? -r : r) : s.x > 0 ? -r * 0.6 : r * 0.6;
+      return true;
+    }
+    if (action === "stop_walk") {
+      s.tx = s.x;
+      s.tz = s.z;
+      return true;
+    }
+    if (action === "sit_down" || action === "sit") {
       const anchor = globalThis.KaiCanvas?.scene === "indoor"
         ? avatar.scene.getObjectByName("Chair_Seat") : null;
       if (anchor) {
@@ -351,8 +519,10 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       }
     }
 
+    const effectiveDt = playbackPaused ? 0 : Math.max(0, dt) * playbackSpeed;
+
     // Sitting down and standing up; she only walks once she is up.
-    s.sit = lerpTo(s.sit, s.sitTarget, 4.5, dt);
+    s.sit = lerpTo(s.sit, s.sitTarget, 4.5, effectiveDt);
     if (Math.abs(s.sit - s.sitTarget) < 0.002) s.sit = s.sitTarget;
 
     // If the view got narrower (full body -> head and shoulders), where she
@@ -364,16 +534,65 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     const dz = s.tz - s.z;
     const far = Math.hypot(dx, dz);
     const moving = far > 0.004 && s.sit < 0.06;
-    s.walk = lerpTo(s.walk, moving ? Math.min(1, far / 0.14) : 0, 6, dt);
+    s.walk = lerpTo(s.walk, moving ? Math.min(1, far / 0.14) : 0, 6, effectiveDt);
+    let step = 0;
     if (moving) {
-      const step = Math.min(far, SPEED * dt * s.walk);
+      step = Math.min(far, SPEED * effectiveDt * s.walk);
       s.x += (dx / far) * step;
       s.z += (dz / far) * step;
-      s.phase += (step / SPEED) * STRIDES * Math.PI * 2;
     }
     // Turn toward where she is going - most of the way, never her back to you.
     const heading = moving ? clamp(Math.atan2(dx, Math.abs(dz) + 0.15), -1.1, 1.1) : 0;
-    s.yaw = lerpTo(s.yaw, heading, 6, dt);
+    s.yaw = lerpTo(s.yaw, heading, 6, effectiveDt);
+
+    // Stride-to-clip phase synchronization (foot slip elimination):
+    const walkDuration = clips.walk?.duration || 1.1;
+    const strideCycleDistance = SPEED * (1.0 / (STRIDES * 0.5)); // ~0.454m
+    const walkTimeDelta = moving && strideCycleDistance > 0
+      ? (step / strideCycleDistance) * (walkDuration * 0.5)
+      : 0;
+
+    const clipDurations = {};
+    for (const [k, c] of Object.entries(clips)) {
+      clipDurations[k] = c.duration;
+    }
+
+    const blend = clipMotion.update(effectiveDt, {
+      available: Object.keys(clips),
+      durations: clipDurations,
+      walk: s.walk,
+      sit: s.sit,
+      activity: avatar.currentActivity,
+      quiet: avatar.quietMode,
+      reduced: !!avatar.motionPreference?.matches,
+      resting: avatar.restingTogether,
+      handsBusy: !!(hands.playing || hands.holding),
+      walkTimeDelta: moving ? walkTimeDelta : 0,
+      speed: playbackSpeed,
+      paused: playbackPaused,
+    });
+    lastBlend = blend;
+
+    // Synchronize procedural leg phase to walk clip when walking with clip
+    if (clips.walk && (s.walk > 0.05 || (blend.weights.walk || 0) > 0.05)) {
+      s.phase = (blend.times.walk / walkDuration) * Math.PI * 2;
+    } else if (moving) {
+      s.phase += (step / SPEED) * STRIDES * Math.PI * 2;
+    }
+
+    // Authored pelvis vertical Y dynamics (bounce & sit drop)
+    let authoredPelvisDelta = 0;
+    let totalPelvisWeight = 0;
+    for (const action of CLIP_ACTIONS) {
+      const clip = clips[action];
+      const w = blend.weights[action] || 0;
+      if (clip?.pelvisTrack && w > 0.001) {
+        authoredPelvisDelta += clip.pelvisTrack.sample(blend.times[action] || 0) * w;
+        totalPelvisWeight += w;
+      }
+    }
+    totalPelvisWeight = Math.min(1, totalPelvisWeight);
+    lastAuthoredPelvisDelta = authoredPelvisDelta;
 
     const seatHeight = roomSeat?.getWorldPosition(new THREE.Vector3()).y;
     const drop = (roomSeat ? Math.max(0, s.baseY + s.hipY - seatHeight - 0.1)
@@ -381,7 +600,13 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     s.drop = drop;
     root.position.x = s.x;
     root.position.z = s.z;
-    root.position.y = s.baseY - drop + Math.abs(Math.sin(s.phase)) * 0.012 * s.walk;
+
+    const proceduralBounce = Math.abs(Math.sin(s.phase)) * 0.012 * s.walk;
+    const verticalBounce = totalPelvisWeight > 0.01
+      ? proceduralBounce * (1 - totalPelvisWeight) + authoredPelvisDelta
+      : proceduralBounce;
+
+    root.position.y = s.baseY - drop + verticalBounce;
 
     // Legs and arms: a clip if there is one for what she is doing, else this.
     const swing = Math.sin(s.phase) * SWING * s.walk;
@@ -393,8 +618,15 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     // The knee bends as that leg swings back, and both bend to sit.
     setX("leftLowerLeg", f * (Math.max(0, Math.sin(s.phase)) * knee + bend));
     setX("rightLowerLeg", f * (Math.max(0, -Math.sin(s.phase)) * knee + bend));
-    setX("leftUpperArm", swing * 0.55);
-    setX("rightUpperArm", -swing * 0.55);
+
+    const walkClipWeight = Math.min(1,
+      (blend.weights.walk || 0) +
+      (blend.weights.start_walk || 0) +
+      (blend.weights.stop_walk || 0)
+    );
+    const proceduralArmFactor = Math.max(0, 1 - walkClipWeight);
+    setX("leftUpperArm", swing * 0.55 * proceduralArmFactor);
+    setX("rightUpperArm", -swing * 0.55 * proceduralArmFactor);
     for (const [name, rest] of armRest) {
       const bone = avatar._bone(name);
       if (!bone) continue;
@@ -414,15 +646,16 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       const bone = avatar._bone(name), rest = legRest.get(name);
       if (bone && rest) bone.rotation.copy(rest);
     }
-    const blend = clipMotion.update(dt, { available:Object.keys(clips), walk:s.walk,
-      sit:s.sit, activity:avatar.currentActivity, quiet:avatar.quietMode,
-      reduced:!!avatar.motionPreference?.matches, resting:avatar.restingTogether,
-      handsBusy:!!(hands.playing || hands.holding) });
-    for (const action of CLIP_ACTIONS)
-      applyClip(action, blend.weights[action], blend.armWeights[action] || 0,
-        blend.times[action]);
+    for (const action of CLIP_ACTIONS) {
+      applyClip(
+        action,
+        blend.weights[action] || 0,
+        blend.armWeights[action] || 0,
+        blend.times[action] || 0,
+      );
+    }
     // Hands over all of that: a gesture, or holding something.
-    hands.update(dt, s.walk > 0.05);
+    hands.update(effectiveDt, s.walk > 0.05);
 
     // Something to sit on, and the camera goes down with her so her face
     // stays where it was (a full-body view already shows all of it).
@@ -627,6 +860,56 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
         x: s.x, z: s.z, sit: s.sit, walking: s.walk > 0.05, clips: Object.keys(clips),
         gesture: hands.playing, holding: hands.holding,
       };
+    },
+    review: {
+      get state() {
+        const leftFoot = avatar._bone("leftFoot");
+        const rightFoot = avatar._bone("rightFoot");
+        const lfPos = leftFoot ? leftFoot.getWorldPosition(new THREE.Vector3()) : null;
+        const rfPos = rightFoot ? rightFoot.getWorldPosition(new THREE.Vector3()) : null;
+        return {
+          weights: lastBlend ? { ...lastBlend.weights } : {},
+          armWeights: lastBlend ? { ...lastBlend.armWeights } : {},
+          times: lastBlend ? { ...lastBlend.times } : {},
+          activeTransition: lastBlend?.activeTransition || null,
+          x: s.x,
+          y: s.root?.position?.y ?? s.baseY,
+          z: s.z,
+          sit: s.sit,
+          walk: s.walk,
+          pelvisDelta: lastAuthoredPelvisDelta,
+          leftFootHeight: lfPos ? lfPos.y : 0,
+          rightFootHeight: rfPos ? rfPos.y : 0,
+          footContacts: {
+            left: lfPos ? lfPos.y <= 0.045 : false,
+            right: rfPos ? rfPos.y <= 0.045 : false,
+          },
+          availableClips: Object.keys(clips),
+          paused: playbackPaused,
+          speed: playbackSpeed,
+        };
+      },
+      playAction(name) {
+        return act(name);
+      },
+      setPaused(p) {
+        playbackPaused = !!p;
+      },
+      isPaused() {
+        return playbackPaused;
+      },
+      setSpeed(sp) {
+        playbackSpeed = Math.max(0.05, Math.min(3.0, Number(sp) || 1.0));
+      },
+      getSpeed() {
+        return playbackSpeed;
+      },
+      scrub(action, time) {
+        clipMotion.scrub(action, Number(time) || 0);
+      },
+      getClips() {
+        return { ...clips };
+      },
     },
     // A "Move" row in the wardrobe panel, under the persona cards.
     mount(hud) {

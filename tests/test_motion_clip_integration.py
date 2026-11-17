@@ -81,3 +81,101 @@ assert.deepEqual(blend.update(0,{available:[]}).times,{idle:0,walk:0,sit:0});
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_transition_clips_interruptions_and_scrubbing():
+    script = r"""
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const source = readFileSync('src/kai/backend/avatar/clip-motion.js', 'utf8');
+const {CLIP_ACTIONS, ACTION_ALIASES, createClipMotion} = await import(
+  'data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+
+const allActions = [
+  'idle', 'start_walk', 'walk', 'stop_walk', 'sit_down', 'sit', 'stand_up'
+];
+assert.deepEqual(CLIP_ACTIONS, allActions);
+assert.equal(ACTION_ALIASES.walk_start, 'start_walk');
+assert.equal(ACTION_ALIASES.walk_stop, 'stop_walk');
+assert.equal(ACTION_ALIASES.sit_start, 'sit_down');
+assert.equal(ACTION_ALIASES.stand_start, 'stand_up');
+
+const blend = createClipMotion();
+
+// 1. Walk start transition
+let frame = blend.update(0.1, {
+  available: allActions,
+  walk: 1,
+  durations: {start_walk: 0.4},
+});
+assert.equal(frame.activeTransition, 'start_walk');
+assert(frame.weights.start_walk > 0, 'start_walk eases in');
+
+// Advance until start_walk completes
+for (let i = 0; i < 5; i++) {
+  frame = blend.update(0.1, {
+    available: allActions,
+    walk: 1,
+    durations: {start_walk: 0.4},
+  });
+}
+assert.equal(frame.activeTransition, null, 'transition completed');
+assert(frame.weights.walk > 0.5, 'walk loop took over');
+
+// 2. Walk stop transition
+frame = blend.update(0.05, {
+  available: allActions,
+  walk: 0,
+  durations: {stop_walk: 0.3},
+});
+assert.equal(frame.activeTransition, 'stop_walk');
+
+// 3. Interruption: walk resumes during stop_walk
+frame = blend.update(0.05, {
+  available: allActions,
+  walk: 1,
+  durations: {start_walk: 0.4},
+});
+assert.equal(frame.activeTransition, 'start_walk', 'walk stop interrupted');
+
+// 4. Scrubbing
+blend.scrub('walk', 1.85);
+frame = blend.update(0, {available: allActions, walk: 1});
+assert.equal(frame.times.walk, 1.85, 'scrub correctly sets action time');
+
+// 5. Phase synchronization
+frame = blend.update(0.05, {
+  available: allActions,
+  walk: 1,
+  walkTimeDelta: 0.12,
+});
+assert.equal(frame.times.walk, 1.85 + 0.12, 'walkTimeDelta increments walk');
+
+// 6. Sit down transition
+blend.reset();
+frame = blend.update(0.1, {
+  available: allActions,
+  sit: 1,
+  durations: {sit_down: 1.0},
+});
+assert.equal(frame.activeTransition, 'sit_down');
+assert(frame.weights.sit_down > 0);
+
+// Interruption: stand up requested during sit_down
+frame = blend.update(0.1, {
+  available: allActions,
+  sit: 0,
+  durations: {stand_up: 1.0},
+});
+assert.equal(frame.activeTransition, 'stand_up', 'sit down interrupted');
+"""
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
