@@ -151,6 +151,9 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   const v = new THREE.Vector3();
   let heartMap = null;
   let stool = null;
+  let roomSeat = null;
+  let seatPhase = null;
+  let seatCameraX = 0;
   const clips = {}; // action -> sampled, filtered tracks for the current model
   const clipMotion = createClipMotion();
   const legRest = new Map();
@@ -160,6 +163,11 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
 
   // -- measuring a newly loaded body ----------------------------------------
   function adopt(root) {
+    if (roomSeat) {
+      roomSeat = null;
+      seatPhase = null;
+      s.sitTarget = 0;
+    }
     s.root = root;
     s.baseY = root.position.y;
     s.x = s.tx = 0;
@@ -246,11 +254,30 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     if (GESTURES.includes(action)) return hands.play(action);
     if (!ACTIONS.includes(action)) return false;
     if (action === "sit") {
+      const anchor = globalThis.KaiCanvas?.scene === "indoor"
+        ? avatar.scene.getObjectByName("Chair_Seat") : null;
+      if (anchor) {
+        roomSeat = anchor;
+        seatPhase = "approach";
+        const point = anchor.getWorldPosition(new THREE.Vector3());
+        s.sitTarget = 0;
+        s.tx = point.x;
+        s.tz = point.z + 0.55;
+        return true;
+      }
       s.sitTarget = 1;
       s.tx = s.x;
       s.tz = s.z;
     } else {
       s.sitTarget = 0;
+      if (roomSeat) {
+        // Stand up before returning through the clear approach lane.
+        seatPhase = "leave";
+        const point = roomSeat.getWorldPosition(new THREE.Vector3());
+        s.tx = point.x;
+        s.tz = point.z + 0.55;
+        return true;
+      }
       if (action === "walk") {
         const r = range();
         s.tx = Math.abs(s.x) < r * 0.5 ? (Math.random() < 0.5 ? -r : r) : s.x > 0 ? -r * 0.6 : r * 0.6;
@@ -301,6 +328,28 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     if (!vrm) return;
     if (vrm.scene !== s.root) adopt(vrm.scene);
     const root = s.root;
+    if (roomSeat && (globalThis.KaiCanvas?.scene !== "indoor" ||
+        avatar.scene.getObjectByName("Chair_Seat") !== roomSeat)) {
+      roomSeat = null;
+      seatPhase = null;
+      s.sitTarget = 0;
+      s.tx = s.tz = 0;
+    }
+    if (roomSeat && Math.hypot(s.tx - s.x, s.tz - s.z) < 0.015) {
+      if (seatPhase === "approach") {
+        const point = roomSeat.getWorldPosition(new THREE.Vector3());
+        s.tx = point.x;
+        // The seated thigh contact lies about 10 cm ahead of the model root.
+        s.tz = point.z - 0.10;
+        seatPhase = "sit";
+      } else if (seatPhase === "sit") {
+        s.sitTarget = 1;
+      } else if (seatPhase === "leave" && s.sit < 0.01) {
+        roomSeat = null;
+        seatPhase = null;
+        s.tx = s.tz = 0;
+      }
+    }
 
     // Sitting down and standing up; she only walks once she is up.
     s.sit = lerpTo(s.sit, s.sitTarget, 4.5, dt);
@@ -309,7 +358,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     // If the view got narrower (full body -> head and shoulders), where she
     // was standing may now be out of frame: she walks back into it.
     const reach = range();
-    if (Math.abs(s.tx) > reach) s.tx = clamp(s.tx, -reach, reach);
+    if (!roomSeat && Math.abs(s.tx) > reach) s.tx = clamp(s.tx, -reach, reach);
 
     const dx = s.tx - s.x;
     const dz = s.tz - s.z;
@@ -326,7 +375,9 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     const heading = moving ? clamp(Math.atan2(dx, Math.abs(dz) + 0.15), -1.1, 1.1) : 0;
     s.yaw = lerpTo(s.yaw, heading, 6, dt);
 
-    const drop = s.thigh * 0.95 * s.sit;
+    const seatHeight = roomSeat?.getWorldPosition(new THREE.Vector3()).y;
+    const drop = (roomSeat ? Math.max(0, s.baseY + s.hipY - seatHeight - 0.1)
+      : s.thigh * 0.95) * s.sit;
     s.drop = drop;
     root.position.x = s.x;
     root.position.z = s.z;
@@ -375,7 +426,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
 
     // Something to sit on, and the camera goes down with her so her face
     // stays where it was (a full-body view already shows all of it).
-    if (s.sit > 0.01 || stool?.visible) {
+    if (roomSeat && stool) stool.visible = false;
+    if (!roomSeat && (s.sit > 0.01 || stool?.visible)) {
       const seat = ensureStool();
       const top = s.baseY + s.hipY - s.thigh * 0.95 - 0.1;
       // Under her hips wherever they really are: the hip bone is not over the
@@ -413,6 +465,12 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     s.camLift = lerpTo(s.camLift, -s.drop, 5, dt);
     s.camZ = lerpTo(s.camZ, s.z * 0.6, 5, dt);
     const aim = avatar._frameAim;
+    seatCameraX = lerpTo(seatCameraX, roomSeat ? s.x : 0, 5, dt);
+    if (aim) {
+      avatar.camera.position.x = seatCameraX;
+      avatar.cameraTarget.x = seatCameraX;
+      avatar.camera.lookAt(avatar.cameraTarget);
+    }
     if (aim && config.framing !== "full") {
       avatar.camera.position.y = aim.y + s.camLift;
       avatar.cameraTarget.y = aim.y + s.camLift;

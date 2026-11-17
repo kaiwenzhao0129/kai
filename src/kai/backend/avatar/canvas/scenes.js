@@ -396,9 +396,12 @@ function library() {
 }
 
 const cozy = () => loadRoomAsset(room());
-const BUILDERS = { room, cozy, night, sunset, sakura, seaside, library };
+const indoor = () => loadRoomAsset(room(), undefined, {
+  url: "/avatar/environments/kai-main-room-v2.glb", scene: "indoor",
+});
+const BUILDERS = { room, cozy, indoor, night, sunset, sakura, seaside, library };
 
-export const SCENES = ["plain", "room", "cozy", "night", "sunset", "sakura", "seaside", "library", "auto"];
+export const SCENES = ["plain", "room", "cozy", "indoor", "night", "sunset", "sakura", "seaside", "library", "auto"];
 
 // `auto`: the scene for the hour where the page is open. Morning in her room,
 // the afternoon outside, the sun going down in the evening, the night sky after.
@@ -428,6 +431,10 @@ export class Backdrop {
     if (name === this.name && actual === this.actual) return;
     this.name = name;
     this.actual = actual;
+    const key = this.scene.getObjectByName("Kai key");
+    const fill = this.scene.getObjectByName("Kai fill");
+    if (key) key.color.set(actual === "indoor" ? 0xffecd6 : 0xffffff);
+    if (fill) fill.color.set(actual === "indoor" ? 0xe3efff : 0xdfe8ff);
     if (this.current) this.leaving.push({ ...this.current, t: 0 });
     this.current = null;
     const build = BUILDERS[actual];
@@ -437,10 +444,10 @@ export class Backdrop {
       // Drawn before anything else transparent (hair edges, the board), so
       // the fade never paints scenery over the avatar.
       o.renderOrder = -10;
-      if (o.material) {
-        o.material.transparent = true;
-        o.material.userData.full = o.material.opacity;
-        o.material.opacity = 0;
+      for (const m of [].concat(o.material || [])) {
+        m.transparent = true;
+        m.userData.full = m.opacity;
+        m.opacity = 0;
       }
     });
     this.scene.add(built.group);
@@ -460,7 +467,7 @@ export class Backdrop {
       this.current.t = Math.min(FADE, this.current.t + dt);
       const k = this.current.t / FADE;
       this.current.group.traverse((o) => {
-        if (o.material) o.material.opacity = (o.material.userData.full ?? 1) * k;
+        for (const m of [].concat(o.material || [])) m.opacity = (m.userData.full ?? 1) * k;
       });
       if (k >= 1) this.current.tick(reduced ? 0 : time);
     }
@@ -468,7 +475,7 @@ export class Backdrop {
       old.t += dt;
       const k = Math.max(0, 1 - old.t / FADE);
       old.group.traverse((o) => {
-        if (o.material) o.material.opacity = (o.material.userData.full ?? 1) * k;
+        for (const m of [].concat(o.material || [])) m.opacity = (m.userData.full ?? 1) * k;
       });
       if (k > 0) return true;
       this.scene.remove(old.group);
@@ -483,9 +490,9 @@ export function dispose(group) {
   if (group.userData?.releaseRoom) { group.userData.releaseRoom(); return; }
   group.traverse((o) => {
     o.geometry?.dispose();
-    if (o.material) {
-      o.material.map?.dispose();
-      o.material.dispose();
+    for (const m of [].concat(o.material || [])) {
+      m.map?.dispose();
+      m.dispose();
     }
   });
 }
