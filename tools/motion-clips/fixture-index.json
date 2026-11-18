@@ -1,0 +1,10 @@
+{
+  "_note": "Temporary fixture index for local review mode until authored Blender clips are dropped",
+  "idle": "01_Breathing_Idle.fbx",
+  "start_walk": "02_Unarmed_Walk_In_Place.fbx",
+  "walk": "02_Unarmed_Walk_In_Place.fbx",
+  "stop_walk": "01_Breathing_Idle.fbx",
+  "sit_down": "03_Sitting_Idle_Hands_On_Thighs.fbx",
+  "sit": "03_Sitting_Idle_Hands_On_Thighs.fbx",
+  "stand_up": "01_Breathing_Idle.fbx"
+}

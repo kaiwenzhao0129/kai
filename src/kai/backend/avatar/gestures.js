@@ -406,7 +406,26 @@ export function createGestures({ avatar, flip }) {
     return t;
   }
 
+  function getDeskMugAnchor() {
+    if (globalThis.KaiCanvas?.scene !== "indoor") return null;
+    if ((avatar.body?.state?.sit ?? 0) < 0.4) return null;
+    return avatar.scene.getObjectByName("Mug_Contact") || avatar.scene.getObjectByName("Desk_Surface");
+  }
+
   function setTable(kind) {
+    const deskMug = getDeskMugAnchor();
+    if (deskMug) {
+      g.tableWanted = 0;
+      if (g.table) g.table.visible = false;
+      if (kind) {
+        if (g.prop) g.prop.removeFromParent();
+        g.prop = makeProp(kind);
+        deskMug.getWorldPosition(v);
+        g.prop.position.set(v.x, v.y + ON_TABLE_Y[kind], v.z);
+        avatar.scene.add(g.prop);
+      }
+      return;
+    }
     const t = ensureTable();
     g.tableWanted = 1;
     if (kind) {
@@ -489,6 +508,17 @@ export function createGestures({ avatar, flip }) {
     const prop = g.holding;
     g.holding = null;
     if (!prop) return;
+    const deskMug = getDeskMugAnchor();
+    if (deskMug) {
+      prop.removeFromParent();
+      prop.rotation.set(0, 0, 0);
+      deskMug.getWorldPosition(v);
+      prop.position.set(v.x, v.y + ON_TABLE_Y[prop.userData.kind], v.z);
+      avatar.scene.add(prop);
+      g.prop = prop;
+      g.tableWanted = 0;
+      return;
+    }
     ensureTable();
     placeTable();
     prop.removeFromParent();
@@ -514,11 +544,13 @@ export function createGestures({ avatar, flip }) {
 
   function dropProp(now) {
     if (g.holding) { g.holding.removeFromParent(); g.holding = null; }
-    if (now && g.table) {
+    if (now) {
       if (g.prop) { g.prop.removeFromParent(); g.prop = null; }
-      g.tableWanted = 0;
-      g.tableFade = 0;
-      g.table.visible = false;
+      if (g.table) {
+        g.tableWanted = 0;
+        g.tableFade = 0;
+        g.table.visible = false;
+      }
     }
   }
 
@@ -630,13 +662,22 @@ export function createGestures({ avatar, flip }) {
 
     // The table fades in for a pickup and out once it is empty.
     if (g.table) {
-      g.tableFade = mix(g.tableFade, g.tableWanted, 1 - Math.exp(-6 * dt));
-      const op = g.tableFade < 0.01 && !g.tableWanted ? 0 : g.tableFade;
-      g.table.visible = op > 0.01;
-      const wood = g.table.userData.wood;
-      wood.opacity = op;
-      wood.transparent = op < 0.99;
-      if (!g.table.visible && g.prop && !g.def) { g.prop.removeFromParent(); g.prop = null; }
+      if (getDeskMugAnchor()) {
+        g.tableWanted = 0;
+        g.tableFade = 0;
+        g.table.visible = false;
+      } else {
+        g.tableFade = mix(g.tableFade, g.tableWanted, 1 - Math.exp(-6 * dt));
+        const op = g.tableFade < 0.01 && !g.tableWanted ? 0 : g.tableFade;
+        g.table.visible = op > 0.01;
+        const wood = g.table.userData.wood;
+        wood.opacity = op;
+        wood.transparent = op < 0.99;
+      }
+      if (!g.table.visible && g.prop && !g.def && !getDeskMugAnchor()) {
+        g.prop.removeFromParent();
+        g.prop = null;
+      }
     }
   }
 
