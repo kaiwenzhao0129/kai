@@ -38,7 +38,49 @@ def test_chat_surface_shows_turn_state_and_gives_input_a_full_row():
     assert "Reply complete" in _JS
     assert "The reply stream ended without an answer." in _JS
     assert "Keep or clear your current draft before retrying." in _JS
-    assert "requestSubmit(deepThink" in _JS
+    assert 'id="look-once"' in PAGE
+
+
+def test_retry_preserves_camera_and_reasoning_intent_and_protects_drafts():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    callback = _JS.split('retry.addEventListener("click", () => {', 1)[1].split(
+        "\n    });", 1
+    )[0]
+    script = (
+        r"""
+const assert = require('node:assert/strict');
+let recording = false, lookOnce = false, deepThink = false;
+const prompt = 'Describe this', send = {disabled:false};
+const say = {value:'', focus(){}, dispatchEvent(){}};
+const cameraButton = {}, reasoningButton = {};
+let submissions = [], warnings = [];
+const document = {getElementById(id) {
+  return id === 'compose' ? {requestSubmit(button){submissions.push(button)}} :
+    id === 'look-once' ? cameraButton : reasoningButton;
+}};
+const setConversationStatus = message => warnings.push(message);
+"""
+        + "\nconst retry = () => {"
+        + callback
+        + r"""
+};
+for (const [camera, reasoning, expected] of [
+  [false,false,send], [false,true,reasoningButton], [true,false,cameraButton]
+]) {
+  lookOnce=camera;deepThink=reasoning;say.value='';submissions=[];
+  retry();assert.deepEqual(submissions,[expected]);assert.equal(say.value,prompt);
+}
+say.value='An unrelated draft';submissions=[];retry();
+assert.equal(submissions.length,0);assert.equal(say.value,'An unrelated draft');
+assert.ok(warnings.some(w=>w.includes('Keep or clear')));
+say.value='';send.disabled=true;retry();assert.equal(submissions.length,0);
+send.disabled=false;recording=true;retry();assert.equal(submissions.length,0);
+"""
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_stream_reader_requires_done_and_nonblank_answer():

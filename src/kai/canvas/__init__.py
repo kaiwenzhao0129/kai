@@ -64,6 +64,7 @@ SCENES: Final[tuple[str, ...]] = (
     "plain",
     "room",
     "cozy",
+    "indoor",
     "night",
     "sunset",
     "sakura",

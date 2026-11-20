@@ -408,6 +408,35 @@ class CameraMonitor:
         with self._lock:
             return dict(self._snapshot)
 
+    def recent_observation(self) -> tuple[str, float] | None:
+        """Return only a fresh, opted-in description for ephemeral chat context."""
+        with self._lock:
+            if (
+                not self._enabled
+                or self._paused
+                or self._manual_pc_stop
+                or self._reasoning_active
+                or self._snapshot.get("state") != "ready"
+            ):
+                return None
+            description = self._snapshot.get("last_description")
+            last_seen = self._snapshot.get("last_seen")
+            if not isinstance(description, dict) or not isinstance(last_seen, str):
+                return None
+            try:
+                observed_at = datetime.fromisoformat(last_seen)
+                if observed_at.tzinfo is None:
+                    return None
+                age = (datetime.now(UTC) - observed_at.astimezone(UTC)).total_seconds()
+            except (TypeError, ValueError):
+                return None
+            if age < 0 or age > max(30, self.config.interval_s * 2):
+                return None
+            text = description.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return None
+            return text.strip(), age
+
     def _publish(self, **values: Any) -> None:
         with self._lock:
             self._snapshot.update(values)
@@ -479,6 +508,12 @@ class CameraMonitor:
                 raise VisionUnavailableError("Gaming PC AI was stopped manually")
             if self._reasoning_active:
                 raise VisionUnavailableError("Gaming PC GPU is reserved for Deep Think")
+            if self._capturing or self._manual_vision_count:
+                raise VisionUnavailableError("Another camera request is already active")
+            if self._pending_vision is not None and not self._pending_vision.done():
+                raise VisionUnavailableError(
+                    "A camera observation is already in progress"
+                )
             self._manual_vision_count += 1
         try:
             yield
@@ -551,6 +586,7 @@ class CameraMonitor:
                 or self._paused
                 or self._reasoning_active
                 or self._manual_pc_stop
+                or self._manual_vision_count > 0
             ):
                 return
             if self._pending_vision is not None and not self._pending_vision.done():
@@ -565,8 +601,9 @@ class CameraMonitor:
                 or self._paused
                 or self._reasoning_active
                 or self._manual_pc_stop
+                or self._manual_vision_count > 0
             ):
-                return  # type: ignore[unreachable]  # state may change while availability probes
+                return  # state may change while availability probes
             self._capturing = True
         try:
             self._publish(state="capturing", reason="capturing one transient frame")

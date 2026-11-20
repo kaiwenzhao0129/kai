@@ -43,7 +43,6 @@ class ChatRequest(BaseModel):
     activity_hint: Literal[
         "gaming", "editing", "studying", "call", "busy", "unknown"
     ] = "unknown"
-
     recall: bool = True
     """Whether to put relevant long-term memories in front of the model."""
 
@@ -69,6 +68,13 @@ class ChatRequest(BaseModel):
             "examples": [{"prompt": "what is a mini PC?", "history": []}]
         }
     }
+
+
+class StreamChatRequest(ChatRequest):
+    """Streaming-only options for an explicit one-frame camera turn."""
+
+    look_once: bool = False
+    """Capture one camera frame for this explicit chat turn; never enable monitoring."""
 
 
 class ChatResponse(BaseModel):
