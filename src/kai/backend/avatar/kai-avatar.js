@@ -345,10 +345,12 @@ class Avatar {
     // Softer than the 1.15 / 0.65 it was: with tone mapping off, that lit light
     // cloth past white, so a white dress and a pink one read the same (2026-09-28).
     const key = new THREE.DirectionalLight(0xffffff, 0.9);
+    key.name = "Kai key";
     key.position.set(1.0, 1.6, 1.4); // front-ish, slightly above and to one side
     this.scene.add(key);
 
     const rim = new THREE.DirectionalLight(0xdfe8ff, 0.35);
+    rim.name = "Kai fill";
     rim.position.set(-1.2, 1.2, -1.0); // cool back-fill, separates from the bg
     this.scene.add(rim);
 
@@ -356,19 +358,30 @@ class Avatar {
 
     // A soft floor disc under the feet — grounds the avatar and makes the lit
     // scene obviously 3D before (and if) the VRM loads. Purely cosmetic.
+    const shadowCanvas = document.createElement("canvas");
+    shadowCanvas.width = shadowCanvas.height = 64;
+    const shadowContext = shadowCanvas.getContext("2d");
+    const shadowGradient = shadowContext.createRadialGradient(32, 32, 3, 32, 32, 32);
+    shadowGradient.addColorStop(0, "rgba(35,27,20,0.32)");
+    shadowGradient.addColorStop(0.5, "rgba(35,27,20,0.15)");
+    shadowGradient.addColorStop(1, "rgba(35,27,20,0)");
+    shadowContext.fillStyle = shadowGradient;
+    shadowContext.fillRect(0, 0, 64, 64);
     const disc = new THREE.Mesh(
       new THREE.CircleGeometry(0.48, 32),
-      new THREE.MeshStandardMaterial({
-        color: 0x4b584e,
-        roughness: 0.9,
-        metalness: 0.0,
+      new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(shadowCanvas),
         transparent: true,
-        opacity: 0.23,
+        depthWrite: false,
       }),
     );
     disc.rotation.x = -Math.PI / 2;
-    disc.position.y = 0.001;
+    disc.position.y = 0.004;
     this.scene.add(disc);
+    this.frameHooks.add(() => {
+      const body = this.body?.state;
+      if (body) disc.position.set(body.x, 0.004, body.z);
+    });
   }
 
   // The wardrobe does the loading (vertex/joint pruning, VRM0 rotation, shader

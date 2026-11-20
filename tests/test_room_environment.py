@@ -20,6 +20,7 @@ def test_environment_asset_uses_existing_avatar_auth(
     assets = tmp_path / "environments"
     assets.mkdir()
     (assets / "cozy-room-v1.glb").write_bytes(b"GLB-PROBE")
+    (assets / "kai-main-room-v2.glb").write_bytes(b"MAIN-ROOM-PROBE")
     monkeypatch.setenv("KAI_AVATAR_DIR", str(tmp_path))
     secret = "room-test-token"
     app = create_app(
@@ -38,6 +39,10 @@ def test_environment_asset_uses_existing_avatar_auth(
         assert r.headers["cache-control"] == "no-cache"
         client.cookies.set("kai_diary", cookie_value(secret))
         assert client.get(url).content == b"GLB-PROBE"
+        assert (
+            client.get("/avatar/environments/kai-main-room-v2.glb").content
+            == b"MAIN-ROOM-PROBE"
+        )
         assert client.post(url).status_code == 401
         assert (
             client.get(
@@ -46,7 +51,7 @@ def test_environment_asset_uses_existing_avatar_auth(
             ).status_code
             == 404
         )
-    assert "room" in SCENES and "cozy" in SCENES
+    assert {"room", "cozy", "indoor"}.issubset(SCENES)
 
 
 def test_late_room_load_is_disposed_and_missing_asset_keeps_fallback():
@@ -90,6 +95,13 @@ assert.equal(events.at(-1),'ready');
 assert.equal(b.children.length,1);assert.equal(b.children[0],fresh);
 assert(released.includes(old));
 b.userData.releaseRoom();assert(released.includes(b));
+// A stalled transfer must leave an interactive fallback and ignore late data.
+const c=group();c.add(group());
+loadRoomAsset({group:c,tick(){}},loader,{scene:'indoor',timeoutMs:5});
+await new Promise(resolve=>setTimeout(resolve,15));
+assert.equal(c.userData.roomAssetState,'fallback');
+const tardy=group();success({scene:tardy});
+assert(released.includes(tardy));assert.notEqual(c.children[0],tardy);
 """
     r = subprocess.run(
         [node, "--input-type=module", "-"],

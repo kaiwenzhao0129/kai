@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import base64
+import json
+from contextlib import contextmanager
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +22,113 @@ PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmM"
     "IQAAAABJRU5ErkJggg=="
 )
+
+
+class ChatCameraGate:
+    def __init__(self, blocked=False):
+        self.blocked = blocked
+        self.leased = False
+
+    def require_available(self):
+        if self.blocked:
+            raise VisionUnavailableError("Gaming PC busy")
+
+    @contextmanager
+    def vision_lease(self):
+        self.leased = True
+        try:
+            yield
+        finally:
+            self.leased = False
+
+    def snapshot(self):
+        return {"state": "disabled", "enabled": False}
+
+    def start(self):
+        pass
+
+
+@pytest.mark.parametrize(
+    "look_once,blocked,captures", [(True, False, 1), (True, True, 0), (False, False, 0)]
+)
+def test_stream_camera_requires_explicit_request_and_open_gate(
+    build, look_once, blocked, captures
+):
+    gate = ChatCameraGate(blocked)
+
+    class Camera:
+        calls = 0
+
+        def capture(self):
+            assert gate.leased
+            self.calls += 1
+            return PNG
+
+    camera = Camera()
+    with build(_seeing(), camera=camera, camera_monitor=gate) as client:
+        response = client.post(
+            "/chat/stream",
+            json={
+                "prompt": "Describe the scene",
+                "look_once": look_once,
+                "recall": False,
+            },
+        )
+    assert camera.calls == captures
+    assert not gate.leased
+    assert base64.b64encode(PNG).decode() not in response.text
+    if blocked:
+        assert "event: error" in response.text
+        assert "Gaming PC busy" in response.text
+    else:
+        done = next(
+            json.loads(block.split("data: ")[1])
+            for block in response.text.split("\n\n")
+            if block.startswith("event: done")
+        )
+        assert bool(done["saw"]) == look_once
+        if look_once:
+            assert done["saw"]["source"] == "camera-chat"
+            assert done["saw"]["model"] == "fake-vlm"
+
+
+@pytest.mark.parametrize(
+    "enabled,paused,age,expected",
+    [
+        (True, False, 2, True),
+        (False, False, 2, False),
+        (True, True, 2, False),
+        (True, False, 10000, False),
+        (True, False, -10, False),
+    ],
+)
+def test_recent_camera_context_obeys_consent_and_freshness(
+    enabled, paused, age, expected
+):
+    monitor = CameraMonitor(
+        CameraConfig(), VisionConfig(), NodesConfig(), None, Vision()
+    )
+    monitor._enabled = enabled
+    monitor._paused = paused
+    monitor._snapshot.update(
+        state="ready",
+        last_seen=(datetime.now(UTC) - timedelta(seconds=age)).isoformat(),
+        last_description={"text": "a desk"},
+    )
+    assert bool(monitor.recent_observation()) == expected
+
+
+def test_camera_lease_rejects_overlap():
+    monitor = CameraMonitor(
+        CameraConfig(), VisionConfig(), NodesConfig(), None, Vision()
+    )
+    with (
+        monitor.vision_lease(),
+        pytest.raises(VisionUnavailableError, match="already active"),
+        monitor.vision_lease(),
+    ):
+        pass
+    assert monitor._manual_vision_count == 0
 
 
 @pytest.fixture

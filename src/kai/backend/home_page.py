@@ -273,6 +273,12 @@ body::after {
 }
 #send:disabled { opacity: .45; cursor: default; }
 #deep-think:disabled { opacity: .48; cursor: not-allowed; }
+#look-once { border:1px solid var(--edge); border-radius:14px; min-height:48px;
+  padding:.55rem .8rem; cursor:pointer; background:rgba(127,127,127,.1);
+  color:var(--ink); font:inherit; touch-action:manipulation; }
+#look-once:disabled { opacity:.48; cursor:not-allowed; }
+#look-once:focus-visible { outline:3px solid hsl(var(--mood) / .65);
+  outline-offset:2px; }
 #deep-think-reason { flex-basis:100%; color:var(--muted); font-size:.78rem; }
 #deep-think { border: 1px solid var(--edge); border-radius: 14px; min-height: 48px;
   padding: .55rem .8rem; cursor: pointer; background: rgba(127,127,127,.1);
@@ -1092,6 +1098,10 @@ _BODY: Final[str] = """
           <path d="M19 10a7 7 0 0 1-14 0"/>
           <line x1="12" y1="17" x2="12" y2="21"/></svg>
       </button>
+      <button id="look-once" type="submit"
+        aria-label="Let Kai look through the camera once"
+        title="Capture one frame for this message; monitoring stays off">
+        Look once</button>
       <button id="new-chat" type="button"
         title="Start a separate conversation">New chat</button>
       <button id="chat-list-toggle" type="button" aria-expanded="false"
@@ -1178,6 +1188,8 @@ _BODY: Final[str] = """
     </select>
   </label>
   <p id="camera-note">Camera status unavailable.</p>
+  <p>“Off” stops background observations. “Look once” is separate: it captures
+    one frame for your message, processes it in memory, and does not save the frame.</p>
   <div id="presence-status">Presence: unknown</div>
   <div id="sync-status">History: connecting</div>
   <div class="tiles">
@@ -2136,8 +2148,9 @@ window.addEventListener("kai-board", (e) => {
 });
 const quickScene = document.getElementById("quick-scene");
 const sceneSwitchStatus = document.getElementById("scene-switch-status");
-let cozyAssetState = null;
+const roomAssetStates = {};
 const sceneNames = {plain:"Soft studio", room:"Room", cozy:"Cozy room",
+  indoor:"Main indoor room",
   night:"Night sky", sunset:"Sunset", sakura:"Cherry blossoms",
   seaside:"Seaside", library:"Library", auto:"Match the time"};
 window.addEventListener("kai-canvas-ready", () => {
@@ -2156,11 +2169,12 @@ window.addEventListener("kai-canvas-unavailable", () => {
 window.addEventListener("kai-scene", (event) => {
   quickScene.value = event.detail.scene;
   stage.classList.toggle("has-scene", event.detail.scene !== "plain");
-  if (event.detail.scene === "cozy" && !event.detail.failed) {
-    if (event.detail.pending) cozyAssetState = null;
-    sceneSwitchStatus.textContent = cozyAssetState === "ready" ? "Cozy room ready"
-      : cozyAssetState === "fallback" ? "Cozy room unavailable; using Room"
-      : "Loading cozy room…";
+  if (["cozy", "indoor"].includes(event.detail.scene) && !event.detail.failed) {
+    const state = roomAssetStates[event.detail.scene];
+    const label = sceneNames[event.detail.scene];
+    sceneSwitchStatus.textContent = state === "ready" ? `${label} ready`
+      : state === "fallback" ? `${label} unavailable; using Room`
+      : `Loading ${label.toLowerCase()}…`;
     return;
   }
   sceneSwitchStatus.textContent = event.detail.failed ?
@@ -2170,10 +2184,12 @@ window.addEventListener("kai-scene", (event) => {
     `${sceneNames[event.detail.scene] || event.detail.scene} ready`;
 });
 window.addEventListener("kai-room-asset", (event) => {
-  cozyAssetState = event.detail.state;
-  if (quickScene.value === "cozy") sceneSwitchStatus.textContent =
-    cozyAssetState === "ready" ? "Cozy room ready" :
-    "Cozy room unavailable; using Room";
+  const name = event.detail.scene || "cozy";
+  roomAssetStates[name] = event.detail.state;
+  if (quickScene.value === name) sceneSwitchStatus.textContent =
+    event.detail.state === "ready" ? `${sceneNames[name]} ready` :
+    event.detail.state === "loading" ? `Loading ${sceneNames[name].toLowerCase()}…` :
+    `${sceneNames[name]} unavailable; using Room`;
 });
 quickScene.addEventListener("change", async () => {
   if (!window.KaiCanvas) return;
@@ -3424,7 +3440,9 @@ async function readChatStream(response, onEvent) {
 document.getElementById("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
   let deepThink = event.submitter?.id === "deep-think";
-  const prompt = say.value.trim();
+  let lookOnce = event.submitter?.id === "look-once";
+  const prompt = say.value.trim() || (lookOnce
+    ? "What do you notice around me right now?" : "");
   if (!prompt || send.disabled || recording) return;
   await syncReady;
   if (pendingActiveId) {
@@ -3448,6 +3466,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
         return;
       }
       deepThink = uncertainMeta.deepThink;
+      lookOnce = uncertainMeta.lookOnce === true;
       clearUncertainDelivery();
     } catch (error) {
       setConversationStatus(friendlyChatError(error), "warning");
@@ -3462,12 +3481,15 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
   }
 
   send.disabled = true; mic.disabled = true;
+  document.getElementById("look-once").disabled = true;
   deepThinkButton.disabled = true;
   conversationBusy = true;
   voice.unlock();                   // keep audio unlock in the submit gesture
   const turnStartedAt = performance.now();
-  setConversationStatus(deepThink
-    ? "Deep Think is checking the available compute…" : "Kai is thinking…", "busy");
+  setConversationStatus(lookOnce
+    ? "Checking camera and Gaming PC availability…"
+    : deepThink ? "Deep Think is checking the available compute…"
+      : "Kai is thinking…", "busy");
   let answer = null;
   let promptBubble = null;
   let first = true;
@@ -3485,7 +3507,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
       throw new Error("Your draft changed while Kai checked history. " +
         "Review it and send again.");
     uncertainPrompt = prompt;
-    uncertainMeta = {prompt, deepThink, conversationId: id, priorMatches};
+    uncertainMeta = {prompt, deepThink, lookOnce, conversationId: id, priorMatches};
     try {
       sessionStorage.setItem(DRAFT_KEY, prompt);
       sessionStorage.setItem(UNCERTAIN_KEY, prompt);
@@ -3548,6 +3570,7 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
         use_tools: document.getElementById("tools").checked,
         adult: !document.getElementById("adult-row").hidden
           && document.getElementById("adult").checked,
+        look_once: lookOnce,
       }),
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -3560,6 +3583,10 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
           if (payload.degraded?.length)
             setConversationStatus("Some conversation context is unavailable.",
               "warning");
+          return;
+        }
+        if (kind === "camera") {
+          setConversationStatus(payload.text || "Checking camera…", "busy");
           return;
         }
         if (kind === "tool") {
@@ -3587,14 +3614,17 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
     });
     spoken.flush();
     voice.endTurn();
-    if (completedTurn?.route) {
-      const {node, model, reason} = completedTurn.route;
+    const cameraModel = completedTurn?.saw?.model;
+    if (completedTurn?.route || cameraModel) {
+      const {node, model, reason} = completedTurn?.route || {};
       const routeLabel = [node, model].filter(Boolean).join(" · ");
-      if (routeLabel) {
-        answer.dataset.device = routeLabel;
-        answer.title = reason ? `Answered via ${routeLabel}: ${reason}`
-          : `Answered via ${routeLabel}`;
-      }
+      const cameraLabel = cameraModel ? `vision ${cameraModel}` : "";
+      const attribution = [routeLabel, cameraLabel].filter(Boolean).join(" · ");
+      if (attribution) answer.dataset.device = attribution;
+      const answerReason = reason ? `Answered via ${routeLabel}: ${reason}`
+        : routeLabel ? `Answered via ${routeLabel}` : "";
+      const cameraReason = cameraLabel && `Camera description by ${cameraModel}`;
+      answer.title = [answerReason, cameraReason].filter(Boolean).join("; ");
     }
     if (completedTurn?.pending_tool) {
       answer.textContent = "Kai is waiting for your approval. " +
@@ -3644,13 +3674,15 @@ document.getElementById("compose").addEventListener("submit", async (event) => {
       }
       say.value = prompt;
       say.dispatchEvent(new Event("input", {bubbles:true}));
-      document.getElementById("compose").requestSubmit(deepThink
-        ? document.getElementById("deep-think") : send);
+      document.getElementById("compose").requestSubmit(lookOnce
+        ? document.getElementById("look-once")
+        : deepThink ? document.getElementById("deep-think") : send);
     });
     error.appendChild(retry);
   } finally {
     stopTalking();
     send.disabled = false; mic.disabled = false;
+    document.getElementById("look-once").disabled = false;
     conversationBusy = false;
     deepThinkButton.disabled = !deepThinkReady;
     say.focus();
