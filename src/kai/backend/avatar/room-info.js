@@ -57,7 +57,8 @@ export function mountRoomInfo() {
     const status = signalView(signal, performance.now());
     connection.hidden = !showConnection.checked;
     connection.dataset.state = status.state;
-    connection.textContent = status.text +
+    connection.textContent = status.text;
+    connection.title = status.text +
       (typeof location !== 'undefined' ? ' · ' + location.host : '') +
       (signal?.wallAt
       ? ' · signal ' + new Date(signal.wallAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })

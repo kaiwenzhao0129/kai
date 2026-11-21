@@ -81,6 +81,7 @@ assert.equal(nodes.get('room-clock').hidden, true);
 assert.equal(stored.get('kai.room-clock'), 'off');
 events['kai-room-signal']({detail:{connected:false}});
 assert.equal(nodes.get('room-connection').dataset.state, 'unavailable');
+assert.equal(nodes.get('room-connection').textContent, 'Connection unavailable');
 mountRoomInfo();
 assert.equal(nodes.get('room-clock-enabled').checked, false);
 """

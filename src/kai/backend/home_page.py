@@ -64,6 +64,7 @@ from __future__ import annotations
 
 from typing import Final
 
+from kai.backend.product_style import PRODUCT_STYLE
 from kai.backend.ui_theme import THEME_STYLE
 
 _STYLE: Final[str] = """
@@ -3822,6 +3823,7 @@ PAGE: Final[str] = (
     + THEME_STYLE
     + _STYLE
     + _GAME_STYLE
+    + PRODUCT_STYLE
     + "</style>\n</head>\n"
     "<body>\n"
     + _BODY
