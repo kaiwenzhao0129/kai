@@ -1005,7 +1005,7 @@ _BODY: Final[str] = """
     <div id="stage">
       <div id="avatar3d" aria-hidden="true"></div>
       <div id="avatar-loading" role="status" aria-live="polite">
-        Kai is getting ready…</div>
+        Loading Kai’s character…</div>
       <div class="room-info" aria-label="Room information">
         <div id="room-clock" hidden><time id="room-time"></time>
           <span id="room-date"></span><small id="room-zone"></small></div>
@@ -1573,16 +1573,20 @@ async function refreshWorkload() {
     const response = await fetch("/vision/workload");
     if (!response.ok) throw new Error("unavailable");
     const status = await response.json();
-    window.KaiWorkloadBusy = status.busy;
-    if (status.busy === true) {
+    const wasBusy = window.KaiWorkloadBusy === true;
+    window.KaiWorkloadBusy = status.gpu_eligible === true ? false :
+      status.busy === true ? true : null;
+    if (status.busy === true && sharedActivity === "stopped") {
       document.getElementById("activity-status").textContent =
-        `Gaming PC busy · ${status.app || "workload"}`;
+        status.reason === "waiting for continuous low non-Kai GPU use"
+          ? "Gaming PC checking availability"
+          : `Gaming PC busy · ${status.app || "workload"}`;
       showFollowup(null);
-    } else if (sharedActivity === "stopped") updateActivity();
+    } else if (wasBusy && sharedActivity === "stopped") updateActivity();
   } catch (_) { window.KaiWorkloadBusy = null; }
 }
 refreshWorkload();
-setInterval(refreshWorkload, 30000);
+setInterval(refreshWorkload, 10000);
 async function refreshCamera() {
   try {
     const response = await fetch("/vision/camera/live");
@@ -3727,9 +3731,14 @@ const host = document.getElementById("avatar3d");
 const loading = document.getElementById("avatar-loading");
 const slowLoad = setTimeout(() => {
   if (!host.classList.contains("ready"))
-    loading.textContent = "Kai is taking longer to appear. " +
-      "Check the connection or reload the page.";
+    loading.textContent = "Still preparing Kai’s character. " +
+      "The first visit can take a minute.";
 }, 30000);
+const ready = () => {
+  clearTimeout(slowLoad);
+  loading.hidden = true;
+  host.classList.add("ready");
+};
 const note = (text) => {
   clearTimeout(slowLoad);
   loading.hidden = true;
@@ -3768,6 +3777,14 @@ if (!window.WebGLRenderingContext) {
     framing,
     // Keep Wardrobe beside the room controls, clear of System status and Settings.
     hudContainer: document.getElementById("wardrobe-dock"),
+    onLoadProgress: (phase, ratio) => {
+      if (host.classList.contains("ready")) return;
+      if (phase === "ready") { ready(); return; }
+      if (phase === "progress" && ratio !== null && ratio < 1)
+        loading.textContent = `Loading Kai’s character · ${Math.round(ratio * 100)}%`;
+      else if (phase === "progress" && ratio >= 1)
+        loading.textContent = "Preparing Kai’s character…";
+    },
     // The avatar's feed is this page's only feed, so route its state into the
     // room lighting and the mood label that FACE_JS used to drive.
     onStatus: (s) => {
@@ -3780,9 +3797,7 @@ if (!window.WebGLRenderingContext) {
   })
     .then((avatar) => {
       if (avatar && avatar.vrm) {
-        clearTimeout(slowLoad);
-        loading.hidden = true;
-        host.classList.add("ready");
+        ready();
       }
       else note("Kai's avatar could not load.");
     })

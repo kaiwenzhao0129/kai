@@ -1211,9 +1211,16 @@ function rememberOutfit(outfits, forced) {
     .finally(listen);
 }
 
-export async function boot({ container, feed = true, onStatus, onError, hudContainer, framing }) {
+export async function boot({ container, feed = true, onStatus, onError,
+  onLoadProgress, hudContainer, framing }) {
   if (framing) CONFIG.framing = framing;
   const avatar = new Avatar(container);
+  if (onLoadProgress) {
+    avatar.wardrobe.addEventListener("loadstart", () => onLoadProgress("start", null));
+    avatar.wardrobe.addEventListener("progress", (event) =>
+      onLoadProgress("progress", event.detail.ratio));
+    avatar.wardrobe.addEventListener("vrmchange", () => onLoadProgress("ready", 1));
+  }
   avatar.quietMode = window.KaiQuietMode === true;
   avatar.restingTogether = window.KaiRestingTogether === true;
   window.addEventListener("kai-quiet-mode", (event) => {
