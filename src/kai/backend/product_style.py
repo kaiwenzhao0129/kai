@@ -59,7 +59,8 @@ body::before, body::after { display:none; }
 #stage::before { background:linear-gradient(180deg,rgba(9,18,19,.22),
   transparent 24%,transparent 75%,rgba(9,18,19,.28)); }
 .room-info { top:12px; left:12px; max-width:240px; }
-#room-clock { width:max-content; padding:8px 11px; border:1px solid rgba(255,255,255,.13);
+#room-clock { width:max-content; padding:8px 11px;
+  border:1px solid rgba(255,255,255,.13);
   border-radius:11px; background:rgba(17,30,31,.82); color:#fffaf0;
   box-shadow:0 7px 20px rgba(0,0,0,.16); backdrop-filter:blur(12px); }
 #room-time { font:600 1.13rem/1.1 var(--kai-ui); }
