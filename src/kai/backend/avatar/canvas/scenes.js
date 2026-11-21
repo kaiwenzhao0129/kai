@@ -398,6 +398,7 @@ function library() {
 const cozy = () => loadRoomAsset(room());
 const indoor = () => loadRoomAsset(room(), undefined, {
   url: "/avatar/environments/kai-main-room-v2.glb", scene: "indoor",
+  timeoutMs: 45000,
 });
 const BUILDERS = { room, cozy, indoor, night, sunset, sakura, seaside, library };
 
