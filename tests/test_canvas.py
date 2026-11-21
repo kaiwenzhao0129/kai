@@ -125,9 +125,9 @@ def test_clearing_and_scenes_bump_the_revision_only_on_change(canvas) -> None:
 
 
 def test_describe_is_one_line_for_the_model(canvas) -> None:
-    assert canvas.describe() == "The board is empty (scene: plain)."
+    assert canvas.describe() == "The board is empty (scene: indoor)."
     canvas.show("timer", "tea", seconds=60)
-    assert canvas.describe() == "On the board (scene: plain): left: timer 'tea'."
+    assert canvas.describe() == "On the board (scene: indoor): left: timer 'tea'."
 
 
 # -- the device bus carries the revision, not the board ----------------------------
@@ -232,7 +232,7 @@ def test_a_switch_changes_the_scene_and_keeps_the_board(tmp_path: Path) -> None:
         assert board.scene == "night"
         assert len(board.snapshot()["items"]) == 1  # the timer kept running
         service.activate("kai")
-        assert board.scene == "plain"
+        assert board.scene == "indoor"
     finally:
         memory.close()
 

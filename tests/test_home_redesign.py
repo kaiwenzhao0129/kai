@@ -28,6 +28,14 @@ def test_companion_navigation_and_chat_starters_are_present():
     assert "#settings-panel #wardrobe-dock .kai-hud.docked .body," in PAGE
 
 
+def test_room_starts_while_the_avatar_model_is_loading():
+    assert _AVATAR_JS.find("onLoadProgress:") >= 0
+    source = (Path(__file__).parents[1] /
+              "src/kai/backend/avatar/kai-avatar.js").read_text(encoding="utf-8")
+    boot = source.split("export async function boot(", 1)[1]
+    assert boot.index('import("./canvas/canvas.js")') < boot.index("await avatar.load(")
+
+
 def test_chat_surface_shows_turn_state_and_gives_input_a_full_row():
     assert 'id="conversation-status" role="status" aria-live="polite"' in PAGE
     assert ".shell.chat-open:not(.layout-vertical) .compose #say" in PAGE
