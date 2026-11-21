@@ -174,7 +174,7 @@ body::after {
   align-items: center; justify-content: center; opacity: 0;
   transition: opacity .7s ease;
 }
-#avatar3d.ready { opacity: 1; }
+#avatar3d.ready, #avatar3d.scene-ready { opacity: 1; }
 #avatar3d canvas { width: 100% !important; height: 100% !important; display: block; }
 #avatar3d .avatar-note {
   color: var(--faint); font-size: .82rem; text-align: center; padding: 0 1rem;
@@ -3733,6 +3733,9 @@ import { boot } from "/avatar/kai-avatar.js";
 
 const host = document.getElementById("avatar3d");
 const loading = document.getElementById("avatar-loading");
+window.addEventListener("kai-scene", (event) => {
+  host.classList.toggle("scene-ready", event.detail.scene !== "plain");
+});
 const slowLoad = setTimeout(() => {
   if (!host.classList.contains("ready"))
     loading.textContent = "Still preparing Kai’s character. " +
