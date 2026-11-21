@@ -146,8 +146,11 @@ body::before, body::after { display:none; }
   .view-switch { width:100%; }
   .view-switch button, .view-switch a { flex:1 1 0; min-width:0; }
   .stage-controls, .shell:not(.chat-open) .stage-controls {
-    display:flex; overflow-x:auto; overscroll-behavior-inline:contain; }
-  .stage-controls button { flex:0 0 93px; }
+    display:grid; overflow:visible; grid-template-columns:repeat(12,minmax(0,1fr)); }
+  .stage-controls button { grid-column:span 3; }
+  .stage-controls [data-touch="hug"], .stage-controls #activity-toggle,
+  .stage-controls #quiet-toggle { grid-column:span 4; }
+  .stage-controls:has(#activity-end:not([hidden])) button { grid-column:span 3; }
   .scene-shortcut { width:155px; }
   .scene-caption { max-width:60%; }
 }
