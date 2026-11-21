@@ -62,7 +62,7 @@ body::before, body::after { display:none; }
 #room-clock { width:max-content; padding:8px 11px;
   border:1px solid rgba(255,255,255,.13);
   border-radius:11px; background:rgba(17,30,31,.82); color:#fffaf0;
-  box-shadow:0 7px 20px rgba(0,0,0,.16); backdrop-filter:blur(12px); }
+  box-shadow:0 7px 20px rgba(0,0,0,.16); }
 #room-time { font:600 1.13rem/1.1 var(--kai-ui); }
 #room-date { color:#d5ddd4; font-size:.71rem; }
 #room-connection { display:block; max-width:205px; padding:4px 8px;
@@ -73,7 +73,7 @@ body::before, body::after { display:none; }
 .scene-shortcut { top:12px; right:12px; width:185px; gap:3px;
   padding:8px 9px; border:1px solid rgba(255,255,255,.14);
   border-radius:11px; background:rgba(17,30,31,.82);
-  box-shadow:0 7px 20px rgba(0,0,0,.17); backdrop-filter:blur(12px); }
+  box-shadow:0 7px 20px rgba(0,0,0,.17); }
 .scene-shortcut label { color:#d0d9d0; font-size:.59rem; }
 .scene-shortcut select { min-height:36px; border:1px solid #566a62;
   border-radius:7px; color:#f4f0e7; background:#263735;
@@ -82,8 +82,7 @@ body::before, body::after { display:none; }
 .scene-caption { left:12px; bottom:12px; max-width:290px;
   padding:10px 12px; border:1px solid rgba(255,255,255,.14);
   border-radius:12px; background:rgba(17,30,31,.84); opacity:1;
-  color:#f4f0e7; box-shadow:0 8px 22px rgba(0,0,0,.18);
-  backdrop-filter:blur(12px); }
+  color:#f4f0e7; box-shadow:0 8px 22px rgba(0,0,0,.18); }
 .scene-caption .name { color:#fffaf0; font:600 1.02rem/1.1 var(--kai-ui);
   letter-spacing:-.02em; }
 .scene-caption .mood { color:#e2b677; font-size:.59rem; letter-spacing:.16em; }
