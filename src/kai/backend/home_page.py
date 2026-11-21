@@ -1600,8 +1600,12 @@ async function refreshCamera() {
       (status.last_seen ? ` · last observation ${
         new Date(status.last_seen).toLocaleString()}` : "");
     document.getElementById("camera-indicator").textContent =
-      status.camera_active ? "Camera active" : status.enabled ?
-      `Camera ${status.state}` : "Camera off";
+      !status.enabled ? "Camera off" :
+      status.camera_active ? "Camera active" :
+      status.state === "busy" && status.reason?.includes("PC workload")
+        ? "Camera on · PC busy" :
+      status.state === "paused" && status.reason === "paused by the user"
+        ? "Camera paused" : `Camera on · ${status.state}`;
     if (presenceOverride && Date.now() - presenceOverride.at >= 30 * 60 * 1000) {
       presenceOverride = null;
       presenceCorrection.value = "auto";

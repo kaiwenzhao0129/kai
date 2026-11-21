@@ -1268,6 +1268,24 @@ export async function boot({ container, feed = true, onStatus, onError,
   });
   createWardrobeHUD(window.KaiWardrobe, avatar.wardrobe, hudContainer ? { container: hudContainer } : {});
 
+  const params = new URLSearchParams(location.search);
+  // Let the room arrive while the large character model is still loading.
+  // The canvas needs the renderer and wardrobe HUD, but not a mounted VRM.
+  if (params.get("canvas") !== "off") {
+    import("./canvas/canvas.js")
+      .then(({ createCanvas }) => {
+        window.KaiCanvas = createCanvas({ avatar });
+        window.KaiCanvas.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
+        window.dispatchEvent(new CustomEvent("kai-canvas-ready"));
+      })
+      .catch((e) => {
+        console.warn("[kai-avatar] canvas unavailable", e);
+        window.dispatchEvent(new CustomEvent("kai-canvas-unavailable"));
+      });
+  } else {
+    window.dispatchEvent(new CustomEvent("kai-canvas-unavailable"));
+  }
+
   // Open wardrobe = turn her around by dragging (item 11). The panel says
   // open or closed with its `collapsed` class, so watch that rather than
   // teach the panel about the avatar.
@@ -1278,7 +1296,6 @@ export async function boot({ container, feed = true, onStatus, onError,
     sync();
   }
 
-  const params = new URLSearchParams(location.search);
   if (["head", "waist", "full"].includes(params.get("framing"))) CONFIG.framing = params.get("framing");
   try {
     await avatar.load(params.get("character") ?? CONFIG.character, params.get("variant") ?? CONFIG.variant);
@@ -1310,24 +1327,6 @@ export async function boot({ container, feed = true, onStatus, onError,
   avatar.body = createBody({ avatar, config: CONFIG });
   window.KaiBody = avatar.body;
   avatar.body.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
-
-  // The canvas (Track B): notes, timers and shapes beside her, and a scene
-  // behind. Imported lazily so a failure there costs the board, not the face;
-  // `?canvas=off` leaves it out entirely.
-  if (params.get("canvas") !== "off") {
-    import("./canvas/canvas.js")
-      .then(({ createCanvas }) => {
-        window.KaiCanvas = createCanvas({ avatar });
-        window.KaiCanvas.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
-        window.dispatchEvent(new CustomEvent("kai-canvas-ready"));
-      })
-      .catch((e) => {
-        console.warn("[kai-avatar] canvas unavailable", e);
-        window.dispatchEvent(new CustomEvent("kai-canvas-unavailable"));
-      });
-  } else {
-    window.dispatchEvent(new CustomEvent("kai-canvas-unavailable"));
-  }
 
   if (feed) {
     window.KaiFeed = connectFeed(

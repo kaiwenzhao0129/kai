@@ -154,7 +154,7 @@ class Item:
 
 @dataclass
 class _Board:
-    scene: str = "plain"
+    scene: str = "indoor"
     items: dict[str, Item] = field(default_factory=dict)
     revision: int = 0
 
