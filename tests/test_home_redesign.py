@@ -31,7 +31,10 @@ def test_companion_navigation_and_chat_starters_are_present():
 def test_room_starts_while_the_avatar_model_is_loading():
     assert _AVATAR_JS.find("onLoadProgress:") >= 0
     assert '#avatar3d.ready, #avatar3d.scene-ready { opacity: 1; }' in PAGE
-    assert 'host.classList.toggle("scene-ready", event.detail.scene !== "plain")' in _AVATAR_JS
+    assert (
+        'host.classList.toggle("scene-ready", event.detail.scene !== "plain")'
+        in _AVATAR_JS
+    )
     source = (Path(__file__).parents[1] /
               "src/kai/backend/avatar/kai-avatar.js").read_text(encoding="utf-8")
     boot = source.split("export async function boot(", 1)[1]
