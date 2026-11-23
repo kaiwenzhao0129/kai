@@ -154,4 +154,82 @@ body::before, body::after { display:none; }
   .scene-caption { max-width:60%; }
 }
 
+
+/* Studio finish: neutral midnight surfaces and restrained mint accents. */
+:root {
+  --kai-paper:#0d1118; --kai-surface:#151c26; --kai-raised:#222e3b;
+  --kai-ink:#eef2f6; --kai-muted:#aebdca; --kai-border:#344350;
+  --kai-forest:#b8e7d7; --kai-forest-hover:#d2f4e8;
+  --kai-gold:#e6c69b;
+}
+.shell {
+  background:radial-gradient(ellipse at 12% 0%,#223446 0%,transparent 55%),#0d1118;
+  padding:14px; gap:14px; }
+.stage { background:linear-gradient(145deg,#1a2430,#121a23); border-color:#35414e;
+  padding:12px; border-radius:26px; }
+.room-head { min-height:60px; padding:0 8px; }
+.room-identity .kai-emblem { border-radius:14px; width:42px; height:42px;
+  background:linear-gradient(135deg,#314f53,#22323e); color:#c4ebdf;
+  border-color:#54726e; }
+.room-identity .kai-kicker { color:#a9c7cc; letter-spacing:.22em; }
+.room-identity strong { font-size:1.22rem; letter-spacing:-.035em; }
+.room-actions .kai-button { border-color:transparent; background:#202b37;
+  border-radius:12px; color:#cbd7e1; min-height:44px; }
+.room-actions .kai-button:hover { background:#304252; border-color:#587080; }
+.view-switch { top:24px; background:#101923; border-color:#354653;
+  border-radius:14px; padding:4px; box-shadow:inset 0 1px 0 #ffffff08; }
+.view-switch button,.view-switch a { border-radius:10px; min-height:40px; }
+.view-switch button[aria-pressed="true"] { background:#c1e6db; color:#142b29; }
+#stage { border-color:#4b5d67!important; border-radius:19px!important; }
+#room-clock { background:#14202de8; border-color:#ffffff24; padding:10px 13px; }
+#room-time { font-size:1.25rem; font-variant-numeric:tabular-nums;
+  letter-spacing:-.04em; }
+#room-date { margin-top:4px; color:#b8c9d5; }
+#room-connection { background:#14202de8; color:#c6d7e1; padding:5px 9px; }
+.scene-shortcut,.scene-caption { background:#14202deb; border-color:#ffffff26; }
+.scene-shortcut select { background:#253642; border-color:#4d6471; border-radius:9px; }
+.scene-shortcut label { letter-spacing:.14em; color:#aabfcb; }
+.scene-caption { padding:13px 15px; border-radius:15px; }
+.scene-caption .name { font-size:1.13rem; }
+.scene-caption .mood { color:#bee8d9; }
+.stage-controls,.shell:not(.chat-open) .stage-controls { background:#101923;
+  border-color:#344350; border-radius:19px; padding:7px; gap:6px; min-height:76px; }
+.stage-controls button { border-radius:13px; min-height:60px; font-size:.8rem;
+  letter-spacing:.01em; color:#cbd9e3; }
+.stage-controls .control-icon { color:#b8d7d6; font-family:var(--kai-ui); }
+.stage-controls #chat-toggle { background:linear-gradient(135deg,#d2f0e2,#a9d7ce);
+  box-shadow:0 3px 12px #0003; }
+.stage-controls #quick-mic { background:#253c49; border-color:#3a5662; }
+.stage-controls [data-touch="pat"],.stage-controls #activity-toggle {
+  border-left-color:transparent; border-radius:13px; }
+.stage-controls button:hover { background:#304555; border-color:#597580; }
+.stage-controls #chat-toggle:hover { background:#d9f7eb; }
+.stage-controls button:active { transform:translateY(1px); }
+button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible {
+  outline:3px solid #b9ebdf!important; outline-offset:3px; }
+.talk { border-radius:24px; border-color:#344350; background:#151e29; }
+.talk-head { padding:18px; background:#1b2835; }
+.compose { background:#1b2835; border-top:1px solid #344350; }
+#say { background:#101923; border:1px solid #415461; border-radius:14px; }
+.msg { border-radius:16px; line-height:1.6; }
+.msg.you { background:#29463f; border-color:#446258; }
+.msg.kai { background:#243342; border-color:#3b4d5e; }
+.settings-panel,.settings-nav { background:#151e29; }
+@media(max-width:1020px) { .view-switch { position:static; } }
+@media(max-width:690px) {
+ .shell { padding:6px; gap:8px; }
+ .stage { padding:8px; border-radius:18px; }
+ .room-head { padding:0 2px; min-height:48px; }
+ .room-identity strong { font-size:1.08rem; }
+ .scene-shortcut { width:145px; }
+ .room-info { max-width:150px; }
+ #room-time { font-size:1.05rem; }
+ .stage-controls,.shell:not(.chat-open) .stage-controls { padding:5px; gap:4px; }
+ .stage-controls button { min-height:52px; }
+}
+@media(prefers-reduced-motion:reduce) {
+ .stage-controls button,.room-actions .kai-button,.view-switch button {
+   transition:none; transform:none; }
+}
+
 """
