@@ -22,7 +22,7 @@
 
 import * as THREE from "three";
 import { createGestures, GESTURES, LABELS } from "./gestures.js";
-import { CLIP_ACTIONS, createClipMotion, handClipWeight, validClipFile } from "./clip-motion.js";
+import { CLIP_ACTIONS, createClipMotion, handClipWeight, loopSample, validClipFile } from "./clip-motion.js";
 
 const SPEED = 0.42; // metres a second, a stroll
 const STRIDES = 1.85; // strides a second while walking
@@ -311,14 +311,22 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   }
 
   const clipQuaternion = new THREE.Quaternion();
+  const loopStartQuaternion = new THREE.Quaternion();
+  const loopEndQuaternion = new THREE.Quaternion();
   function applyClip(action, weight, armWeight, seconds) {
     const clip = clips[action];
     if (!clip || (weight <= 0 && armWeight <= 0)) return;
-    const time = seconds % clip.duration;
+    const { time, seam } = loopSample(seconds, clip.duration);
     for (const { bone, interpolant, arm } of clip.tracks) {
       const effective = arm ? handClipWeight(armWeight, hands.playing || hands.holding) : weight;
       if (effective <= 0) continue;
       clipQuaternion.fromArray(interpolant.evaluate(time));
+      if (seam > 0) {
+        loopStartQuaternion.fromArray(interpolant.evaluate(0));
+        loopEndQuaternion.fromArray(interpolant.evaluate(clip.duration));
+        if (loopStartQuaternion.angleTo(loopEndQuaternion) > .03)
+          clipQuaternion.slerp(loopStartQuaternion, seam);
+      }
       bone.quaternion.slerp(clipQuaternion, effective);
     }
   }
