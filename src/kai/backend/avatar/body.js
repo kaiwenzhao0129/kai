@@ -21,6 +21,7 @@
 // adds to the idle pose the avatar has already set this frame.
 
 import * as THREE from "three";
+import { createAuthoredMotion } from "./authored-motion.js";
 import { createGestures, GESTURES, LABELS } from "./gestures.js";
 import { CLIP_ACTIONS, createClipMotion, handClipWeight, loopSample, validClipFile } from "./clip-motion.js";
 
@@ -156,6 +157,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   let seatCameraX = 0;
   const clips = {}; // action -> sampled, filtered tracks for the current model
   const clipMotion = createClipMotion();
+  const authored = createAuthoredMotion(avatar, fetchImpl);
   const legRest = new Map();
   const armRest = new Map();
   let clipIndex = null; // action -> file name, from index.json
@@ -200,6 +202,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     clipMotion.reset();
     for (const key of Object.keys(clips)) delete clips[key];
     loadClips();
+    authored.load(avatar.vrm);
   }
 
   async function loadClips() {
@@ -251,6 +254,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   }
 
   function act(action) {
+    if (!GESTURES.includes(action) && !ACTIONS.includes(action)) return false;
+    window.dispatchEvent(new Event("kai-motion-started"));
     if (GESTURES.includes(action)) return hands.play(action);
     if (!ACTIONS.includes(action)) return false;
     if (action === "sit") {
@@ -348,7 +353,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
         const point = roomSeat.getWorldPosition(new THREE.Vector3());
         s.tx = point.x;
         // The seated thigh contact lies about 10 cm ahead of the model root.
-        s.tz = point.z - 0.10;
+        s.tz = point.z + (authored.ready ? .16 : -.10);
         seatPhase = "sit";
       } else if (seatPhase === "sit") {
         s.sitTarget = 1;
@@ -359,8 +364,12 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       }
     }
 
+    authored.restore();
+    const useAuthored = authored.ready && !avatar.motionPreference?.matches;
     // Sitting down and standing up; she only walks once she is up.
-    s.sit = lerpTo(s.sit, s.sitTarget, 4.5, dt);
+    s.sit = useAuthored && roomSeat
+      ? s.sit + Math.sign(s.sitTarget-s.sit)*Math.min(Math.abs(s.sitTarget-s.sit),dt/2)
+      : lerpTo(s.sit, s.sitTarget, 4.5, dt);
     if (Math.abs(s.sit - s.sitTarget) < 0.002) s.sit = s.sitTarget;
 
     // If the view got narrower (full body -> head and shoulders), where she
@@ -373,15 +382,19 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     const far = Math.hypot(dx, dz);
     const moving = far > 0.004 && s.sit < 0.06;
     s.walk = lerpTo(s.walk, moving ? Math.min(1, far / 0.14) : 0, 6, dt);
+    let travel = 0;
     if (moving) {
       const step = Math.min(far, SPEED * dt * s.walk);
+      travel = step;
       s.x += (dx / far) * step;
       s.z += (dz / far) * step;
       s.phase += (step / SPEED) * STRIDES * Math.PI * 2;
     }
     // Turn toward where she is going - most of the way, never her back to you.
-    const heading = moving ? clamp(Math.atan2(dx, Math.abs(dz) + 0.15), -1.1, 1.1) : 0;
-    s.yaw = lerpTo(s.yaw, heading, 6, dt);
+    const heading = moving ? (useAuthored ? Math.atan2(dx,dz)
+      : clamp(Math.atan2(dx, Math.abs(dz) + .15), -1.1, 1.1)) : 0;
+    const turn = THREE.MathUtils.euclideanModulo(heading-s.yaw+Math.PI,Math.PI*2)-Math.PI;
+    s.yaw += turn * (1-Math.exp(-6*dt));
 
     const seatHeight = roomSeat?.getWorldPosition(new THREE.Vector3()).y;
     const drop = (roomSeat ? Math.max(0, s.baseY + s.hipY - seatHeight - 0.1)
@@ -389,7 +402,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     s.drop = drop;
     root.position.x = s.x;
     root.position.z = s.z;
-    root.position.y = s.baseY - drop + Math.abs(Math.sin(s.phase)) * 0.012 * s.walk;
+    root.position.y = useAuthored && (roomSeat || s.sit < .001)
+      ? s.baseY : s.baseY - drop + Math.abs(Math.sin(s.phase)) * .012 * s.walk;
 
     // Legs and arms: a clip if there is one for what she is doing, else this.
     const swing = Math.sin(s.phase) * SWING * s.walk;
@@ -429,8 +443,14 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     for (const action of CLIP_ACTIONS)
       applyClip(action, blend.weights[action], blend.armWeights[action] || 0,
         blend.times[action]);
+    if (useAuthored && (roomSeat || s.sit < .001)) {
+      authored.apply(dt, { sit:s.sit, sitting:s.sitTarget > .5,
+        distance:travel, walking:moving, handsBusy:!!(hands.playing || hands.holding),
+        reduced:false });
+    }
     // Hands over all of that: a gesture, or holding something.
     hands.update(dt, s.walk > 0.05);
+    authored.captureHands();
 
     // Something to sit on, and the camera goes down with her so her face
     // stays where it was (a full-body view already shows all of it).
@@ -634,6 +654,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
       return {
         x: s.x, z: s.z, sit: s.sit, walking: s.walk > 0.05, clips: Object.keys(clips),
         gesture: hands.playing, holding: hands.holding,
+        authored: authored.ready, authoredPhase: authored.phase,
       };
     },
     // A "Move" row in the wardrobe panel, under the persona cards.

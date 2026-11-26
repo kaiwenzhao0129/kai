@@ -1525,13 +1525,19 @@ activityEnd.addEventListener("click", () => {
   updateActivity();
 });
 let lastTouchAt = Date.now();
+const noteMotionInteraction = () => { lastTouchAt = Date.now(); };
+window.addEventListener("kai-motion-started", noteMotionInteraction);
+document.addEventListener("pointerdown", noteMotionInteraction, {passive:true});
+document.addEventListener("keydown", noteMotionInteraction);
 let ambientResting = false;
 // The existing body and idle gaze carry a tiny, nonverbal day rhythm. It is
 // local presentation only: no memory, message, or remote motion is written.
 setInterval(() => {
   if (!window.KaiBody || sharedActivity !== "stopped" ||
       currentActivity !== "idle" || document.hidden ||
-      Date.now() - lastTouchAt < 90000) return;
+      Date.now() - lastTouchAt < 90000 || window.KaiBody.state.gesture ||
+      window.KaiBody.state.holding || window.KaiBody.state.walking ||
+      (window.KaiBody.state.sit > .001 && window.KaiBody.state.sit < .999)) return;
   ambientResting = !ambientResting;
   window.KaiBody.act(ambientResting ? "sit" : "stand");
   document.getElementById("activity-status").textContent =

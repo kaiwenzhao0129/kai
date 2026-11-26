@@ -578,7 +578,7 @@ export function createGestures({ avatar, flip }) {
       if (!b) continue;
       const want = target[name];
       if (!want && !g.transition) {
-        if (b.userData.kaiGesture) {
+        if (b.userData.kaiGesture && !b.userData.kaiAuthoredPose) {
           b.rotation.y = rest[1];
           b.rotation.z = rest[2];
           if (!name.endsWith("UpperArm")) b.rotation.x = rest[0];
@@ -623,7 +623,8 @@ export function createGestures({ avatar, flip }) {
     for (const [name, sign] of [["rightShoulder", 1], ["leftShoulder", -1]]) {
       const b = bone(name);
       const rest = g.shoulders[name];
-      if (b && rest !== undefined) b.rotation.z = rest + sign * -f * body.shoulders;
+      if (b && rest !== undefined && (g.def || g.transition || body.shoulders))
+        b.rotation.z = rest + sign * -f * body.shoulders;
     }
 
     if (g.holding) placeHeld(dt);

@@ -247,4 +247,11 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
  .shell.chat-open .scene-caption { bottom:16px; }
 }
 
+
+/* Keep feet and prop contacts above the floating action dock. */
+@media (min-width:691px) {
+ .shell:not(.chat-open) #stage { margin-bottom:84px!important; }
+ .scene-caption { bottom:16px; }
+}
+
 """

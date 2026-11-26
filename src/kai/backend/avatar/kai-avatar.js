@@ -378,6 +378,23 @@ class Avatar {
     disc.rotation.x = -Math.PI / 2;
     disc.position.y = 0.004;
     this.scene.add(disc);
+    const footShadows = ['leftFoot','rightFoot'].map(name => {
+      const mesh = new THREE.Mesh(new THREE.CircleGeometry(.115,24),
+        disc.material.clone());
+      mesh.rotation.x = -Math.PI/2; mesh.visible = false;
+      this.scene.add(mesh);
+      return {name,mesh,point:new THREE.Vector3()};
+    });
+    this.frameHooks.add(() => {
+      for (const {name,mesh,point} of footShadows) {
+        const bone = this.vrm?.humanoid?.getRawBoneNode(name);
+        mesh.visible = !!bone;
+        if (!bone) continue;
+        bone.getWorldPosition(point);
+        mesh.position.set(point.x,.006,point.z);
+        mesh.material.opacity = THREE.MathUtils.clamp(1-(point.y-.095)/.1,0,1);
+      }
+    });
     this.frameHooks.add(() => {
       const body = this.body?.state;
       if (body) disc.position.set(body.x, 0.004, body.z);

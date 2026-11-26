@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "avatar": "manuka",
+  "clips": {
+    "standing_idle": "standing_idle.vrma",
+    "walk_loop": "walk_loop.vrma",
+    "sit_down": "sit_down.vrma",
+    "seated_idle": "seated_idle.vrma",
+    "stand_up": "stand_up.vrma"
+  }
+}
