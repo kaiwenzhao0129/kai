@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "author": "Project Kai",
+  "source": "kai-authored-motion-v1.blend",
+  "avatar": "manuka",
+  "meshIncluded": false,
+  "clips": [
+    {
+      "name": "seated_idle",
+      "file": "seated_idle.vrma",
+      "bytes": 111460,
+      "sha256": "680529b7469b8347b95bff91090279ca8642fab81e4f15db40f9b2bee7900e2e"
+    },
+    {
+      "name": "sit_down",
+      "file": "sit_down.vrma",
+      "bytes": 111460,
+      "sha256": "ac2bd4c47baf1be477080a9f837b1deb5e2ef403525ed4c58f593473ec546213"
+    },
+    {
+      "name": "stand_up",
+      "file": "stand_up.vrma",
+      "bytes": 111460,
+      "sha256": "e414cd390f698ab591d9c06c5a38ab1bf642a3139bab8717bf09d5ff8eef90d3"
+    },
+    {
+      "name": "standing_idle",
+      "file": "standing_idle.vrma",
+      "bytes": 159568,
+      "sha256": "5e89bddf9eda4117c97d2265e5e7bbc2b2875d259636c838f51b24c60b22592e"
+    },
+    {
+      "name": "walk_loop",
+      "file": "walk_loop.vrma",
+      "bytes": 92252,
+      "sha256": "5d27b433e2845de035794e2c4b6c09c588473b7538620e15561931d11fd86ee3"
+    }
+  ]
+}

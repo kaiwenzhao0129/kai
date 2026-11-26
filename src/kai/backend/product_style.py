@@ -232,4 +232,26 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
    transition:none; transform:none; }
 }
 
+
+/* Keep the room as the surface; actions float within easy thumb reach. */
+@media (min-width:691px) {
+ .stage { position:relative; padding:10px; }
+ .stage-controls,.shell:not(.chat-open) .stage-controls {
+   position:absolute; z-index:8; left:50%; bottom:25px;
+   transform:translateX(-50%); width:calc(100% - 58px); max-width:850px;
+   background:rgba(15,25,35,.97); border-color:#647d86;
+   box-shadow:0 12px 32px #0006; border-radius:22px; }
+ .scene-caption { bottom:105px; }
+ .room-info { top:16px; left:16px; }
+ .scene-shortcut { top:16px; right:16px; }
+ .shell.chat-open .scene-caption { bottom:16px; }
+}
+
+
+/* Keep feet and prop contacts above the floating action dock. */
+@media (min-width:691px) {
+ .shell:not(.chat-open) #stage { margin-bottom:84px!important; }
+ .scene-caption { bottom:16px; }
+}
+
 """
