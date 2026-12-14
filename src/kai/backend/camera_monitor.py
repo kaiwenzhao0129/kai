@@ -773,8 +773,13 @@ class CameraMonitor:
             self._pending_vision = None
         if pending is not None:
             pending.cancel()
-        for thread in (self._guard_thread, self._observer_thread):
-            if thread is not None:
-                thread.join(timeout=5)
+        if self._guard_thread is not None:
+            self._guard_thread.join(timeout=5)
+        if self._observer_thread is not None:
+            # Wake the observer after the guard stops changing the idle flag.
+            # _run checks _stop before any observation. Clear before reuse.
+            self._idle.set()
+            self._observer_thread.join(timeout=5)
+            self._idle.clear()
         self._guard_thread = None
         self._observer_thread = None

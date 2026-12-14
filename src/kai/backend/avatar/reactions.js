@@ -1,0 +1,153 @@
+// Local performance cues only. The feed remains the authority on Kai's mood.
+export const cues = {
+  wink: ["Wink", 1.45], giggle: ["Giggle", 2.15], curious: ["Curious", 2.6],
+  blush: ["Shy blush", 2.8], adore: ["Hearts", 2.5], surprise: ["Surprise", 1.65],
+  nod: ["Double nod", 1.55], shake: ["Shake head", 1.65], glance: ["Look around", 3.6],
+  sigh: ["Deep breath", 3.8], yawn: ["Yawn", 3.5], doze: ["Doze off", 5.2],
+};
+const idle = ["glance","sigh","curious","nod"];
+const ease = x => (1-Math.cos(Math.PI*Math.max(0,Math.min(1,x))))/2;
+const initial = () => ({x:0,y:0,tilt:0,zoom:0,eyes:0,blink:0,blinkLeft:0,
+  happy:0,relaxed:0,aa:0,oh:0,blush:0,spark:0,heart:0,sleep:0,alert:0});
+
+function keyframe(name,t) {
+  const p=initial();
+  const hold=(a,b,c,d)=>ease((t-a)/(b-a))*(1-ease((t-c)/(d-c)));
+  const pulse=(a,b,c)=>hold(a,b,b,c);
+  const beat=hold(0,.24,.61,1);
+  switch(name){
+    case "wink":
+      p.tilt=-.089*beat; p.blinkLeft=hold(.11,.21,.47,.64);
+      p.spark=hold(.18,.3,.53,.91); p.blush=.55*beat; p.y=-.012*pulse(.02,.3,.64); break;
+    case "giggle": {
+      const laugh=Math.sin(6*Math.PI*t)*beat;
+      p.happy=beat; p.y=.015*laugh; p.tilt=.06*beat+.018*laugh;
+      p.blush=.7*beat; p.spark=.65*beat; break;
+    }
+    case "curious":
+      p.eyes=-.74*hold(.03,.13,.52,.7); p.tilt=.115*hold(.09,.38,.64,1);
+      p.zoom=.04*beat; p.oh=.23*beat; p.blink=pulse(.65,.7,.77); break;
+    case "blush":
+      p.blush=hold(.03,.29,.68,1); p.eyes=.89*hold(0,.11,.67,.83);
+      p.y=.03*beat; p.tilt=-.075*beat; p.blink=hold(.22,.31,.42,.52); break;
+    case "adore":
+      p.happy=beat; p.heart=hold(.08,.24,.66,.97);
+      p.zoom=.046*beat; p.blush=beat; p.tilt=-.055*beat; break;
+    case "surprise":
+      p.oh=.88*hold(.05,.14,.42,.76); p.alert=hold(.05,.16,.47,.72);
+      p.y=.013*pulse(0,.05,.12)-.035*pulse(.06,.17,.5)+.009*pulse(.36,.53,.78);
+      p.blink=pulse(.57,.65,.74); break;
+    case "nod":
+      p.y=.038*pulse(0,.22,.45)+.026*pulse(.4,.59,.92);
+      p.blink=pulse(.08,.21,.36); p.zoom=.012*beat; break;
+    case "shake":
+      p.x=.039*Math.sin(t*Math.PI*4)*beat; p.tilt=-p.x*1.5;
+      p.eyes=-p.x*19; p.blink=hold(.15,.23,.54,.63); break;
+    case "glance":
+      p.eyes=.91*hold(0,.09,.3,.42)-.78*hold(.39,.49,.75,.87);
+      p.x=.02*(hold(.05,.21,.32,.51)-hold(.47,.6,.72,.98));
+      p.tilt=-p.x*1.8; p.blink=pulse(.33,.375,.43); break;
+    case "sigh":
+      p.zoom=.03*pulse(0,.39,1); p.y=-.018*pulse(0,.36,.72)+.01*pulse(.5,.72,1);
+      p.blink=hold(.3,.41,.66,.8); p.oh=.23*pulse(.39,.55,.83); break;
+    case "yawn":
+      p.y=-.02*beat; p.tilt=.075*beat; p.blink=hold(.1,.25,.65,.83);
+      p.aa=.88*hold(.13,.38,.52,.77); p.oh=.28*pulse(.53,.69,.85); break;
+    case "doze":
+      p.blink=.75*pulse(.01,.11,.19)+hold(.18,.29,.77,.87)+pulse(.87,.91,.96);
+      p.tilt=.117*hold(.12,.49,.75,.91); p.y=.047*hold(.17,.56,.74,.87);
+      p.sleep=hold(.25,.36,.68,.82); break;
+  }
+  return p;
+}
+
+export function reactionPlayer(){
+  let play=null, next=0, last=-1, pose=initial(), previousActivity="idle", manual=false;
+  function start(name,now,requested=true){
+    if(!Object.hasOwn(cues,name))return false;
+    manual=requested;
+    play={name,since:now,duration:cues[name][1]};
+    next=now+play.duration+11+Math.random()*12;
+    return true;
+  }
+  function stop(now){
+    play=null;pose=initial();next=now+9+Math.random()*9;
+  }
+  return {start,stop,get name(){return play?.name??null;},
+    sample(a,auto,motion,dt){
+      const now=a.time, activity=a.currentActivity;
+      if(!next)stop(now);
+      if(play && now-play.since>=play.duration)play=null;
+      const quiet=a.quietMode||a.consolidationActive||document.hidden||!motion;
+      if(!manual&&(!auto||quiet||activity==="speaking"))play=null;
+      if(!play&&auto&&!quiet){
+        if(previousActivity!==activity&&activity==="thinking") start("curious",now,false);
+        else if(activity==="idle"&&now>next){
+          last=(last+1+Math.floor(Math.random()*(idle.length-1)))%idle.length;
+          start(idle[last],now,false);
+        }
+      }
+      previousActivity=activity;
+      const target=play?keyframe(play.name,(now-play.since)/play.duration):initial();
+      const k=1-Math.exp(-Math.min(.1,dt)*28);
+      for(const key in pose) pose[key]+=(target[key]-pose[key])*k;
+      return pose;
+    }};
+}
+
+// Draw accents relative to the eye line so the same cues work in both layouts.
+export function accents(ctx,plate,p,time,amount){
+  const eyes=plate.variants.blink;
+  if(!eyes||!amount)return;
+  const size=eyes.tile.width;
+  if(size<12||size>plate.base.width*.72)return;
+  ctx.save();
+  ctx.translate(eyes.l+size/2,eyes.t+eyes.tile.height*.53);
+  ctx.scale(size,size);
+  function ink(alpha,color){
+    ctx.globalAlpha=Math.min(1,amount*alpha);ctx.fillStyle=color;ctx.strokeStyle=color;
+  }
+  for(const side of [-1,1]){
+    if(p.blush>.02){
+      ctx.save();ctx.translate(side*.39,.154);ctx.scale(1,.48);
+      const glow=ctx.createRadialGradient(0,0,0,0,0,.184);
+      glow.addColorStop(0,"#ff527ca8");glow.addColorStop(1,"#ff537000");
+      ink(p.blush,glow);ctx.fillRect(-.2,-.2,.4,.4);ctx.restore();
+    }
+    if(p.spark>.02){
+      for(let i=0;i<2;i++){
+        ctx.save();ctx.translate(side*(.88+.15*i),-.19+.23*i);
+        const r=(.089-.033*i)*(.8+.2*Math.sin(time*10+i*3));
+        ctx.scale(r,r);ink(p.spark,"#fff4b6");
+        ctx.beginPath();ctx.moveTo(0,-1.4);
+        for(let j=0;j<4;j++){ctx.quadraticCurveTo(0,0,1.4,0);ctx.rotate(Math.PI/2);}
+        ctx.fill();ctx.restore();
+      }
+    }
+    if(p.heart>.02){
+      for(let i=0;i<2;i++){
+        const t=(time*.63+i*.5+(side>0 ? .23 : 0))%1;
+        ctx.save();ctx.translate(side*(.88+.1*Math.sin(5*t)),.28-1.18*t);
+        ctx.rotate(side*.25);ctx.scale(.104,.104);ink(p.heart*Math.sin(Math.PI*t),"#ff8aa1");
+        ctx.beginPath();ctx.moveTo(0,1);ctx.bezierCurveTo(-2,-.45,-.56,-1.36,0,-.58);
+        ctx.bezierCurveTo(.56,-1.36,2,-.45,0,1);ctx.fill();ctx.restore();
+      }
+    }
+  }
+  if(p.sleep>.02){
+    for(let i=0;i<3;i++){
+      const t=(time*.46+i/3)%1;
+      ink(p.sleep*Math.sin(Math.PI*t),"#c8f9ff");
+      ctx.font="bold "+(.12+.1*t)+"px system-ui";
+      ctx.fillText("z",.82+.15*t,-.05-.8*t);
+    }
+  }
+  if(p.alert>.02){
+    ctx.lineCap="round";ctx.lineWidth=.035;ink(p.alert,"#ffe198");
+    for(let i=0;i<3;i++){
+      ctx.beginPath();ctx.moveTo(.8+i*.055,-.4+i*.1);
+      ctx.lineTo(.91+i*.09,-.56+i*.15);ctx.stroke();
+    }
+  }
+  ctx.restore();
+}

@@ -143,9 +143,7 @@ class PersonaService:
             # The board's
             # notes and timers stay: a timer does not stop because someone
             # else is talking.
-            self._canvas.set_scene(
-                (package.scene or "plain") if package else "indoor"
-            )
+            self._canvas.set_scene((package.scene or "plain") if package else "indoor")
         if self._device is not None:
             self._device.update(persona=self.active_id)
 

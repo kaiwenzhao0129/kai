@@ -975,7 +975,7 @@ class Avatar {
       ...Object.keys(this.exprTarget),
     ]);
     for (const name of names) {
-      const target = this.exprTarget[name] || 0;
+      const target = Math.min(1,(this.exprTarget[name] || 0)*(this.presentation?.express ?? 1));
       const now = this.exprCurrent[name] || 0;
       const next = lerpTowards(now, target, CONFIG.expressionResponse, dt);
       this.exprCurrent[name] = next;
@@ -1023,7 +1023,9 @@ class Avatar {
       // set above, and before the orbit so her walking turn rides with it.
       this.body?.update(dt);
       this._applyOrbit(dt);
+      const restore = this.presentation?.pose(dt);
       this.vrm.update(dt); // MUST come after we set weights/bones
+      restore?.();
     }
     for (const hook of this.frameHooks) {
       try {
@@ -1034,7 +1036,7 @@ class Avatar {
         this.frameHooks.delete(hook);
       }
     }
-    this.renderer.render(this.scene, this.camera);
+    if (!this.presentation?.draw()) this.renderer.render(this.scene, this.camera);
     requestAnimationFrame(() => this.animate());
   }
 
@@ -1344,6 +1346,12 @@ export async function boot({ container, feed = true, onStatus, onError,
   avatar.body = createBody({ avatar, config: CONFIG });
   window.KaiBody = avatar.body;
   avatar.body.mount((hudContainer ?? document.body).querySelector(".kai-hud"));
+  const panel = document.getElementById("settings-voice");
+  if (panel && avatar.vrm) {
+    import("./presentation.js").then(({ installPresentation }) => {
+      window.KaiPresentation = avatar.presentation = installPresentation(avatar, panel);
+    }).catch(error => console.warn("Using Classic", error));
+  }
 
   if (feed) {
     window.KaiFeed = connectFeed(
