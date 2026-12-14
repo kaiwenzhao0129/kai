@@ -537,7 +537,8 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     if (!head) return false;
     const rect = canvas.getBoundingClientRect();
     ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-    raycaster.setFromCamera(ndc, avatar.camera);
+    if (avatar.presentation?.state.split) return false;
+    raycaster.setFromCamera(ndc, avatar.presentation?.camera ?? avatar.camera);
     head.getWorldPosition(sphere.center);
     sphere.center.y += 0.07; // the skull sits above the head bone, which is at its base
     return raycaster.ray.intersectsSphere(sphere);
@@ -653,7 +654,7 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     get state() {
       return {
         x: s.x, z: s.z, sit: s.sit, walking: s.walk > 0.05, clips: Object.keys(clips),
-        gesture: hands.playing, holding: hands.holding,
+        gesture: hands.playing, holding: hands.holding, patting:s.pat>0,
         authored: authored.ready, authoredPhase: authored.phase,
       };
     },

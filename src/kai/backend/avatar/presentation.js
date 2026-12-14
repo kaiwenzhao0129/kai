@@ -1,0 +1,316 @@
+import { Vector3 } from "three";
+import { cues, reactionPlayer, accents } from "./reactions.js";
+
+function surface(w,h) {
+  const canvas=document.createElement("canvas");
+  canvas.width=w; canvas.height=h;
+  return canvas;
+}
+
+// Bake a private, in-memory set of expression plates in the current outfit.
+// No second WebGL context, model download, capture permission or server write.
+function plates(a,camera,w,h) {
+  const {scene,renderer,wardrobe,vrm}=a, root=wardrobe.root;
+  const em=vrm.expressionManager;
+  const visible=scene.children.map(n=>[n,n.visible]);
+  const initial=em.expressions.map(e=>[e.expressionName,e.weight]);
+  const eyes=["leftEye","rightEye"].map(n=>vrm.humanoid.getRawBoneNode(n)).filter(Boolean);
+  const rotations=eyes.map(eye=>eye.quaternion.clone());
+  const bg=scene.background;
+  // Capture a little extra torso so a tilt cannot expose a cut-off edge.
+  const portrait=camera.clone();
+  const fullHeight=Math.ceil(h*1.14);
+  portrait.projectionMatrix.elements[5]*=h/fullHeight;
+  portrait.projectionMatrix.elements[9]=h/fullHeight-1;
+  portrait.projectionMatrixInverse.copy(portrait.projectionMatrix).invert();
+  const shot=(view=portrait,height=fullHeight)=>{
+    renderer.render(scene,view);
+    const pic=surface(w,height);
+    pic.getContext("2d").drawImage(renderer.domElement,0,0,w,height);
+    return pic;
+  };
+  try {
+    root.visible=false;
+    const room=shot(camera,h);
+    scene.background=null;
+    // Three.js skips a branch only when visible is strictly false.
+    for(const [node,wasVisible] of visible) node.visible=node===root||(wasVisible&&node.isLight===true);
+    const shapes=["blink","happy","blinkLeft","aa","ih","ou","ee","oh"].filter(name=>em.getExpression(name));
+    for(const name of shapes) em.setValue(name,0);
+    for(const name of new Set([...Object.keys(a.exprCurrent),...Object.keys(a.exprTarget)])) {
+      if(!shapes.includes(name)&&em.getExpression(name)) em.setValue(name,Math.min(1,(a.exprTarget[name]||0)*a.presentation.express));
+    }
+    em.update();
+    const base=shot(), variants={};
+    // Keep only pixels around each changed feature. The two channels can
+    // then overlap in time without the mouth undoing a blink.
+    const raw=base.getContext("2d").getImageData(0,0,w,h).data;
+    const gaze=eyes.length===2?{left:-.15,right:.15}:{};
+    for(const name of [...Object.keys(gaze),...shapes.filter(n=>n!=="blink"),"blink"]){
+      if(name in gaze)for(const eye of eyes)eye.rotateY(gaze[name]);
+      else if(em.getExpression(name))em.setValue(name,1);
+      else continue;
+      em.update();
+      const pic=shot(), data=pic.getContext("2d").getImageData(0,0,w,h).data;
+      let l=w,r=-1,t=h,b=-1;
+      for(let i=0;i<data.length;i+=4){
+        if(Math.abs(data[i]-raw[i])+Math.abs(data[i+1]-raw[i+1])+Math.abs(data[i+2]-raw[i+2])<12)continue;
+        const x=(i/4)%w,y=Math.floor(i/4/w);
+        l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+      }
+      if(r>=l){
+        const tile=surface(r-l+1,b-t+1);
+        tile.getContext("2d").drawImage(pic,-l,-t);
+        variants[name]={tile,l,t};
+      }
+      pic.width=0;
+      if(name in gaze)eyes.forEach((eye,i)=>eye.quaternion.copy(rotations[i]));
+      else em.setValue(name,0);
+    }
+    return {room,base,variants,yaw:a.gazeCurrent.yaw};
+  } finally {
+    for(const [node,value] of visible) node.visible=value;
+    scene.background=bg;
+    eyes.forEach((eye,i)=>eye.quaternion.copy(rotations[i]));
+    for(const [name,value] of initial) em.setValue(name,value);
+    em.update();
+  }
+}
+
+function paint(ctx,p,a,motion,cue) {
+  const {width:w,height:h}=p.room;
+  ctx.clearRect(0,0,w,h);
+  ctx.drawImage(p.room,0,0);
+  const time=a.time;
+  const breath=Math.sin(time*1.65);
+  const interest=a.currentActivity==="listening"?1:0;
+  const express=a.presentation.express;
+  const talking=a.currentActivity==="speaking"||Object.values(a.visemeCurrent).some(v=>v>.02);
+  const yaw=(a.gazeCurrent.yaw||0)+cue.eyes*.15*Math.min(1,motion);
+  const k=Math.min(motion,1.1);
+  ctx.save();
+  ctx.translate(w/2+h*motion*(.011*Math.sin(time*.87)+.08*yaw)+k*w*cue.x*.55,h*(.71+motion*.006*breath+k*cue.y));
+  ctx.rotate(motion*(.018*Math.sin(time*.93)+a.poseCurrent.tilt*.33)+cue.tilt*k);
+  const scale=1+motion*(.024+.025*interest+.006*breath)+k*cue.zoom;
+  ctx.scale(scale,scale);
+  ctx.translate(-w/2,-.71*h);
+  ctx.drawImage(p.base,0,0);
+  for(const [name,{tile,l,t}] of Object.entries(p.variants)){
+    const value=name==="blink"?Math.max(a.blinkWeight,a._squint||0,cue.blink*express):
+      name==="left"?(p.yaw-yaw)/.15:name==="right"?(yaw-p.yaw)/.15:
+      name==="happy"?Math.max((a.exprCurrent.happy||0)*(1-Math.max(cue.blinkLeft,cue.aa,cue.oh)),cue.happy*express):
+      name==="blinkLeft"?cue.blinkLeft*express:
+      Math.max(a.visemeCurrent[name]||0,talking?0:(cue[name]||0)*express);
+    if(value>.01){ctx.globalAlpha=Math.min(1,value);ctx.drawImage(tile,l,t);}
+  }
+  ctx.globalAlpha=1;
+  accents(ctx,p,cue,time,express*Math.min(1,motion));
+  ctx.restore();
+}
+
+function framePortrait(a,cam,motion) {
+  const head=a.vrm.humanoid.getRawBoneNode("head").getWorldPosition(new Vector3());
+  const height=Math.max(.71,.50/cam.aspect);
+  cam.fov=26;
+  cam.zoom=1;
+  cam.position.set(head.x*.5,head.y-.075,head.z+height/(2*Math.tan(13*Math.PI/180)));
+  cam.lookAt(cam.position.x,cam.position.y,head.z);
+  cam.rotateZ(motion*.004*Math.sin(a.time*.68));
+  cam.updateProjectionMatrix();
+}
+
+function side(ctx,source,right,title){
+  const w=ctx.canvas.width,h=ctx.canvas.height;
+  const vertical=h>w;
+  const x=right&&!vertical?w/2:0,y=right&&vertical?h/2:0;
+  const width=vertical?w:w/2,height=vertical?h/2:h;
+  ctx.save();
+  ctx.beginPath();ctx.rect(x,y,width,height);ctx.clip();
+  ctx.drawImage(source,x,y,width,height);
+  ctx.fillStyle="#102223ed";ctx.fillRect(x+18,y+16,122,34);
+  ctx.fillStyle="#bcf8de";ctx.font="600 15px system-ui";ctx.fillText(title,x+32,y+39);
+  ctx.restore();
+}
+const labels = {classic:"Classic", studio:"VTuber 3D", puppet:"VTuber 2D"};
+const key = "kai.presentation.v1";
+
+function controls(panel, select, compare, trigger) {
+  const box = document.createElement("div");
+  box.className = "kai-views";
+  box.innerHTML = `<style>
+.kai-views {background:#102223f2;color:#f0f8f4;border:1px solid #ffffff24;padding:15px;border-radius:19px;font:14px/1.4 system-ui;box-shadow:0 6px 22px #0002;margin:0 0 12px}
+.kai-views strong {font-size:15px}
+.kai-views nav {display:flex;gap:4px;margin:12px 0;background:#0003;border-radius:13px;padding:4px}
+.kai-views button {font:600 13px/1.25 system-ui;color:#d1e2df;background:none;border:0;border-radius:10px;cursor:pointer;padding:7px;min-height:44px;flex:1}
+.kai-views button[aria-pressed=true] {color:#112e28;background:#aff0d6}
+.kai-views footer {display:flex;align-items:center;gap:10px}
+.kai-views footer button {border:1px solid #ffffff45;flex:none;padding:8px 13px}
+.kai-views output {font-size:12px;color:#c6dad7;flex:1}
+.kai-views button:focus-visible {outline:2px solid #fcd180}
+.kai-views input {width:100%;accent-color:#adedd1;min-height:32px!important;margin:0}
+.kai-views label {font-size:13px;display:flex;gap:10px;align-items:center;white-space:nowrap}
+.kai-views .reactions:not([hidden]) {display:grid;grid-template-columns:1fr auto;gap:6px;margin:8px 0}
+.kai-views .reactions select {background:#203739;color:#eefaf4;border:1px solid #ffffff40;border-radius:10px;font:600 14px system-ui;min-width:0;width:100%;padding:8px}
+.kai-views .reactions button {background:#aff0d6;color:#112e28;padding:8px 15px}
+.kai-views .reactions label {grid-column:1/-1;justify-content:flex-start}
+.kai-views .reactions input {width:18px}
+.kai-comparing #stage :is(.scene-shortcut,.room-info,.scene-caption) {visibility:hidden}
+</style><strong>Character rendering</strong>
+<nav aria-label="Character rendering">${Object.entries(labels).map(([id,name])=>`<button type="button" data-view="${id}">${name}</button>`).join("")}</nav>
+<section><label>Motion <input type="range" min="0" max="100" value="55"></label>
+<label>Expression <input type="range" min="0" max="100" value="55"></label></section>
+<div class="reactions" hidden><select aria-label="2D reaction">${Object.entries(cues).map(([id,[title]])=>`<option value="${id}">${title}</option>`).join("")}</select>
+<button type="button">Play</button><label><input type="checkbox" checked>Automatic idle reactions</label></div>
+<footer><output></output><button type="button">Compare</button></footer>`;
+  panel.prepend(box);
+  const buttons = box.querySelectorAll("[data-view]");
+  buttons.forEach(b=>b.onclick=()=>select(b.dataset.view));
+  const toggle = box.querySelector("footer button");
+  toggle.onclick = compare;
+  const [motion,expression,auto] = box.querySelectorAll("input");
+  const picker=box.querySelector(".reactions");
+  picker.querySelector("button").onclick=()=>trigger(picker.querySelector("select").value);
+  return {motion,expression,auto,status:box.querySelector("output"),update(mode,split){
+    picker.hidden=mode!=="puppet";
+    buttons.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===mode)));
+    box.querySelector("section").hidden = mode==="classic";
+    toggle.textContent = split?"End comparison":"Compare";
+    toggle.setAttribute("aria-pressed",String(split));
+  }};
+}
+export function installPresentation(a,panel){
+  const gl=a.renderer.domElement;
+  const overlay=surface(1,1),ctx=overlay.getContext("2d");
+  overlay.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none!important";
+  overlay.setAttribute("aria-hidden","true");
+  a.container.append(overlay);
+  const camera=a.camera.clone(), reference=a.camera.clone(), flat=surface(1,1);
+  let mode="classic", split=false, cache=null, signature="", frames=0, start=performance.now(), fps=0;
+  let active="classic",lastInfo="",previous="classic";
+  const reset=()=>{cache=null;signature="";};
+  const player=reactionPlayer();
+  const react=name=>mode==="puppet"&&player.start(name,a.time);
+  const ui=controls(panel,select,compare,react);
+  const end=document.createElement("button");
+  end.type="button";
+  end.textContent="End comparison";
+  end.style.cssText="position:fixed;z-index:1000;left:50%;bottom:14%;transform:translateX(-50%);background:#112b29;color:#bcf8de;border:1px solid #8bcab6;border-radius:30px;padding:12px 19px;min-height:46px;font:600 14px system-ui";
+  end.hidden=true;
+  document.body.append(end);
+  end.onclick=compare;
+  function splitView(on){
+    if(on!==split)reset();
+    split=on;
+    end.hidden=!on;
+    document.body.classList.toggle("kai-comparing",on);
+    if(on)document.getElementById("settings-close")?.click();
+  }
+  const strength=()=>matchMedia("(prefers-reduced-motion: reduce)").matches?0:ui.motion.valueAsNumber/55;
+  function visible(value){
+    overlay.style.setProperty("display",value?"block":"none","important");
+    gl.style.opacity=value?"0":"";
+  }
+  function persist(){
+    try{localStorage.setItem(key,JSON.stringify({mode,motion:ui.motion.value,expression:ui.expression.value,auto:ui.auto.checked}));}catch{}
+  }
+  function select(next,save=true){
+    if(!Object.hasOwn(labels,next))return;
+    player.stop(a.time);
+    mode=next; splitView(false); reset(); visible(false);
+    frames=0;fps=0;start=performance.now();
+    ui.update(mode,split);
+    if(save)persist();
+  }
+  function compare(){
+    if(split){select(previous,false);return;}
+    previous=mode;
+    if(mode==="classic")mode="studio";
+    splitView(true);ui.update(mode,true);
+    frames=0;fps=0;start=performance.now();
+  }
+  try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    if(saved){ui.motion.value=saved.motion;ui.expression.value=saved.expression;ui.auto.checked=saved.auto!==false;select(saved.mode,false);}
+  }catch{}
+  ui.update(mode,false);
+  ui.motion.onchange=persist;
+  ui.auto.onchange=persist;
+  ui.expression.onchange=()=>{reset();persist();};
+  for(const event of ["vrmchange","loadend","layerchange"])a.wardrobe.addEventListener(event,reset);
+  let settlingUntil=a.time+.5;
+  for(const event of ["kai-scene","kai-room-asset","resize"])window.addEventListener(event,()=>{
+    reset();settlingUntil=a.time+.5;
+  });
+  window.addEventListener("keydown",e=>{if(split&&e.key==="Escape")compare();});
+  let lastTime=a.time;
+  function draw(){
+    try{
+      const state=a.body.state;
+      const busy=state.walking||state.gesture||state.holding||a.orbit.active||state.patting||
+        (state.sit>.01&&state.sit<.99)||window.KaiCanvas?.items?.length;
+      if(busy&&active==="puppet")player.stop(a.time);
+      active=busy?"classic":mode;
+      const now=performance.now();
+      frames++;
+      if(now-start>1000){fps=Math.round(frames*1000/(now-start));frames=0;start=now;}
+      const info=(active!==mode?"Action · Classic":split?"Comparing":cues[player.name]?.[0]||labels[mode])+(fps?"  ·  "+fps+" fps":"");
+      if(info!==lastInfo){ui.status.textContent=info;lastInfo=info;}
+      if(active==="classic"||!a.vrm){
+        if(cache)reset();
+        if(overlay.style.display!=="none")visible(false);
+        return false;
+      }
+      const ratio=Math.min(1,1280/Math.max(gl.width,gl.height));
+      const w=Math.round(gl.width*ratio),h=Math.round(gl.height*ratio);
+      if(!w||!h)return false;
+      if(overlay.width!==w||overlay.height!==h){
+        overlay.width=flat.width=w;overlay.height=flat.height=h;reset();
+      }
+      camera.aspect=split?(h>w?2*w/h:w/(2*h)):w/h;
+      framePortrait(a,camera,strength());
+      if(split){
+        ctx.fillStyle="#102223";
+        ctx.fillRect(0,0,w,h);
+        reference.copy(a.camera);
+        reference.aspect=camera.aspect;
+        reference.updateProjectionMatrix();
+        a.renderer.render(a.scene,reference);
+        side(ctx,gl,false,labels.classic);
+      }
+      if(mode==="studio"||a.time<settlingUntil){
+        a.renderer.render(a.scene,camera);
+        if(split)side(ctx,gl,true,labels.studio);
+        visible(split);
+      } else {
+        const sig=JSON.stringify([a.currentEmotion,a._lastExpression,state.sit>.5,window.KaiCanvas?.scene]);
+        if(!cache||signature!==sig){
+          cache=plates(a,camera,w,h);signature=sig;frames=0;start=performance.now();
+        }
+        const motion=strength();
+        const cue=player.sample(a,ui.auto.checked,motion,a.time-lastTime);
+        lastTime=a.time;
+        paint(split?flat.getContext("2d"):ctx,cache,a,motion,cue);
+        if(split)side(ctx,flat,true,labels.puppet);
+        visible(true);
+      }
+      return true;
+    }catch(error){
+      console.warn("Presentation fallback",error);select("classic");return false;
+    }
+  }
+  return {draw,select,compare,reset,react,
+    get reaction(){return player.name;},
+    get camera(){return active==="classic"?a.camera:camera;},
+    get state(){return {mode,active,split,fps,features:Object.keys(cache?.variants||{})};},
+    get express(){return mode==="classic"?1:ui.expression.valueAsNumber/55;},
+    pose(dt){
+      if(mode!=="studio"||!a.vrm)return;
+      const head=a.vrm.humanoid.getNormalizedBoneNode("head");
+      if(!head)return;
+      const restore=head.quaternion.clone(), k=strength();
+      head.rotation.z+=k*(.024*Math.sin(a.time*1.4)+.034*Math.sin(a.time*.65));
+      head.rotation.x+=k*(.014*Math.sin(a.time*2.35)+.025*Math.max(0,...Object.values(a.visemeCurrent)));
+      return ()=>head.quaternion.copy(restore);
+    }
+  };
+}

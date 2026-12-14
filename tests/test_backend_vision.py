@@ -409,3 +409,32 @@ def test_the_detail_level_reaches_the_model(build):
             json={"image": base64.b64encode(PNG).decode(), "detail": "text"},
         )
     assert "verbatim" in seen[0]
+
+
+def test_camera_shutdown_wakes_idle_wait_without_capture(monkeypatch):
+    import threading
+    from unittest.mock import Mock
+
+    monitor = CameraMonitor(
+        CameraConfig(), VisionConfig(), NodesConfig(), None, Vision()
+    )
+    waiting = threading.Event()
+    original = monitor._idle.wait
+
+    def wait(timeout):
+        waiting.set()
+        return original(timeout)
+
+    observe = Mock()
+    monkeypatch.setattr(monitor, "_observe_once", observe)
+    monkeypatch.setattr(monitor._idle, "wait", wait)
+    observer = threading.Thread(target=monitor._run, daemon=True)
+    monitor._observer_thread = observer
+    observer.start()
+    try:
+        assert waiting.wait(2)
+    finally:
+        monitor.close()
+    assert not observer.is_alive()
+    assert not monitor._idle.is_set()
+    observe.assert_not_called()
