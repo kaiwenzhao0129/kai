@@ -62,6 +62,7 @@ function keyframe(name,t) {
 }
 
 export function reactionPlayer(){
+  let previousEmotion="neutral";
   let play=null, next=0, last=-1, pose=initial(), previousActivity="idle", manual=false;
   function start(name,now,requested=true){
     if(!Object.hasOwn(cues,name))return false;
@@ -81,13 +82,15 @@ export function reactionPlayer(){
       const quiet=a.quietMode||a.consolidationActive||document.hidden||!motion;
       if(!manual&&(!auto||quiet||activity==="speaking"))play=null;
       if(!play&&auto&&!quiet){
-        if(previousActivity!==activity&&activity==="thinking") start("curious",now,false);
+        if(activity!=="speaking"&&previousEmotion!=="surprised"&&a.currentEmotion==="surprised"&&!a.hasExpression?.("surprised")) start("surprise",now,false);
+        else if(previousActivity!==activity&&activity==="thinking") start("curious",now,false);
         else if(activity==="idle"&&now>next){
           last=(last+1+Math.floor(Math.random()*(idle.length-1)))%idle.length;
           start(idle[last],now,false);
         }
       }
       previousActivity=activity;
+      previousEmotion=a.currentEmotion;
       const target=play?keyframe(play.name,(now-play.since)/play.duration):initial();
       const k=1-Math.exp(-Math.min(.1,dt)*28);
       for(const key in pose) pose[key]+=(target[key]-pose[key])*k;

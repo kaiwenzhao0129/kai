@@ -1,5 +1,12 @@
 import { Vector3 } from "three";
+import { conversationMotion, followThrough } from "./conversation-motion.js";
+import { mountSample } from "./frame-sample.js";
 import { cues, reactionPlayer, accents } from "./reactions.js";
+
+// Blend common expressions from cropped tiles. Model-specific expressions
+// still require a new base when their target changes.
+const moods=["neutral","sad","angry","relaxed","surprised","browDown","squint","happy"];
+const channels=[...moods,"blink","blinkLeft","aa","ih","ou","ee","oh"];
 
 function surface(w,h) {
   const canvas=document.createElement("canvas");
@@ -17,6 +24,11 @@ function plates(a,camera,w,h) {
   const eyes=["leftEye","rightEye"].map(n=>vrm.humanoid.getRawBoneNode(n)).filter(Boolean);
   const rotations=eyes.map(eye=>eye.quaternion.clone());
   const bg=scene.background;
+  const meshes=[];
+  root.traverseVisible(n=>{if(n.isMesh)meshes.push(n);});
+  const twin=meshes.find(n=>/^Manuka_hair_twin(?:_?baked)?$/i.test(n.name));
+  // Manuka's raw eye axes face away from the portrait camera.
+  const eyeSign=meshes.some(n=>/^Manuka_/i.test(n.name))?-1:1;
   // Capture a little extra torso so a tilt cannot expose a cut-off edge.
   const portrait=camera.clone();
   const fullHeight=Math.ceil(h*1.14);
@@ -35,19 +47,46 @@ function plates(a,camera,w,h) {
     scene.background=null;
     // Three.js skips a branch only when visible is strictly false.
     for(const [node,wasVisible] of visible) node.visible=node===root||(wasVisible&&node.isLight===true);
-    const shapes=["blink","happy","blinkLeft","aa","ih","ou","ee","oh"].filter(name=>em.getExpression(name));
+    const shapes=channels.filter(name=>em.getExpression(name));
     for(const name of shapes) em.setValue(name,0);
     for(const name of new Set([...Object.keys(a.exprCurrent),...Object.keys(a.exprTarget)])) {
       if(!shapes.includes(name)&&em.getExpression(name)) em.setValue(name,Math.min(1,(a.exprTarget[name]||0)*a.presentation.express));
     }
     em.update();
+    let hair=null;
+    if(twin){
+      for(const m of meshes)m.visible=m===twin;
+      // Capture offscreen tips too. They may swing into view in portrait.
+      const span=Math.max(1,1.08*h/w);
+      const wide=portrait.clone();
+      wide.projectionMatrix.elements[0]/=span;
+      wide.projectionMatrixInverse.copy(wide.projectionMatrix).invert();
+      const layer=shot(wide);
+      for(const m of meshes)m.visible=true;
+      const alpha=layer.getContext("2d").getImageData(0,0,w,fullHeight).data;
+      let l=w,r=-1,t=fullHeight,b=-1;
+      for(let i=3;i<alpha.length;i+=4)if(alpha[i]>4){
+        const x=(i>>2)%w,y=Math.floor(i/4/w);
+        l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+      }
+      if(r>l&&b-t>h*.2){
+        const tile=surface(r-l+1,b-t+1);
+        tile.getContext("2d").drawImage(layer,-l,-t);
+        hair={tile,l:w/2+(l-w/2)*span,t,span};
+        twin.visible=false;
+      }
+      layer.width=0;
+    }
+    for(const eye of eyes)eye.rotation.x=eye.rotation.y=0;
     const base=shot(), variants={};
     // Keep only pixels around each changed feature. The two channels can
     // then overlap in time without the mouth undoing a blink.
     const raw=base.getContext("2d").getImageData(0,0,w,h).data;
-    const gaze=eyes.length===2?{left:-.15,right:.15}:{};
+    const gaze=eyes.length===2?{left:[-.15,0],right:[.15,0],up:[0,.12],down:[0,-.1]}:{};
     for(const name of [...Object.keys(gaze),...shapes.filter(n=>n!=="blink"),"blink"]){
-      if(name in gaze)for(const eye of eyes)eye.rotateY(gaze[name]);
+      if(name in gaze)for(const eye of eyes){
+        eye.rotation.y=eyeSign*gaze[name][0];eye.rotation.x=-eyeSign*gaze[name][1];
+      }
       else if(em.getExpression(name))em.setValue(name,1);
       else continue;
       em.update();
@@ -64,11 +103,12 @@ function plates(a,camera,w,h) {
         variants[name]={tile,l,t};
       }
       pic.width=0;
-      if(name in gaze)eyes.forEach((eye,i)=>eye.quaternion.copy(rotations[i]));
+      if(name in gaze)for(const eye of eyes)eye.rotation.x=eye.rotation.y=0;
       else em.setValue(name,0);
     }
-    return {room,base,variants,yaw:a.gazeCurrent.yaw};
+    return {room,base,variants,hair,movement:conversationMotion(),follow:followThrough()};
   } finally {
+    for(const m of meshes)m.visible=true;
     for(const [node,value] of visible) node.visible=value;
     scene.background=bg;
     eyes.forEach((eye,i)=>eye.quaternion.copy(rotations[i]));
@@ -77,28 +117,44 @@ function plates(a,camera,w,h) {
   }
 }
 
-function paint(ctx,p,a,motion,cue) {
+function paint(ctx,p,a,motion,cue,dt) {
   const {width:w,height:h}=p.room;
   ctx.clearRect(0,0,w,h);
   ctx.drawImage(p.room,0,0);
   const time=a.time;
-  const breath=Math.sin(time*1.65);
-  const interest=a.currentActivity==="listening"?1:0;
+  const {breath,listen,focus,emphasis}=p.movement(a,dt);
   const express=a.presentation.express;
   const talking=a.currentActivity==="speaking"||Object.values(a.visemeCurrent).some(v=>v>.02);
-  const yaw=(a.gazeCurrent.yaw||0)+cue.eyes*.15*Math.min(1,motion);
   const k=Math.min(motion,1.1);
+  const tilt=motion*(.018*Math.sin(time*.93)+a.poseCurrent.tilt*.33+.023*listen)+cue.tilt*k;
+  const x=motion*.011*Math.sin(time*.87)*(1-.5*listen)+k*w/h*cue.x*.55;
+  const follow=p.follow(a,dt,focus,tilt,x,motion);
+  const yaw=follow.yaw+cue.eyes*.15*Math.min(1,motion);
+  const vertical=follow.pitch/(follow.pitch>0 ? .12 : .1);
+  const horizontal=yaw/.15;
+  const total=Math.max(1,Math.abs(horizontal)+Math.abs(vertical));
+  const vy=vertical/total,hx=horizontal/total/Math.max(.001,1-Math.abs(vy));
   ctx.save();
-  ctx.translate(w/2+h*motion*(.011*Math.sin(time*.87)+.08*yaw)+k*w*cue.x*.55,h*(.71+motion*.006*breath+k*cue.y));
-  ctx.rotate(motion*(.018*Math.sin(time*.93)+a.poseCurrent.tilt*.33)+cue.tilt*k);
-  const scale=1+motion*(.024+.025*interest+.006*breath)+k*cue.zoom;
+  ctx.translate(w/2+h*(x+motion*.08*yaw),
+    h*(.71+motion*(.003*breath-.004*listen+.006*emphasis)+k*cue.y));
+  ctx.rotate(tilt);
+  const scale=1+motion*(.024+.025*listen+.003*breath+.005*emphasis)+k*cue.zoom;
   ctx.scale(scale,scale);
   ctx.translate(-w/2,-.71*h);
+  if(p.hair){
+    const {tile,l,t,span}=p.hair;
+    ctx.save();
+    ctx.translate(l,t);
+    ctx.transform(span,0,follow.angle,1,0,0);
+    ctx.drawImage(tile,0,0);
+    ctx.restore();
+  }
   ctx.drawImage(p.base,0,0);
   for(const [name,{tile,l,t}] of Object.entries(p.variants)){
     const value=name==="blink"?Math.max(a.blinkWeight,a._squint||0,cue.blink*express):
-      name==="left"?(p.yaw-yaw)/.15:name==="right"?(yaw-p.yaw)/.15:
+      name==="left"?-hx:name==="right"?hx:name==="up"?vy:name==="down"?-vy:
       name==="happy"?Math.max((a.exprCurrent.happy||0)*(1-Math.max(cue.blinkLeft,cue.aa,cue.oh)),cue.happy*express):
+      moods.includes(name)?a.exprCurrent[name]||0:
       name==="blinkLeft"?cue.blinkLeft*express:
       Math.max(a.visemeCurrent[name]||0,talking?0:(cue[name]||0)*express);
     if(value>.01){ctx.globalAlpha=Math.min(1,value);ctx.drawImage(tile,l,t);}
@@ -191,6 +247,9 @@ export function installPresentation(a,panel){
   const player=reactionPlayer();
   const react=name=>mode==="puppet"&&player.start(name,a.time);
   const ui=controls(panel,select,compare,react);
+  const sample=mountSample(panel.querySelector(".kai-views"),labels,a,{
+    get state(){return {mode,active,split};}
+  });
   const end=document.createElement("button");
   end.type="button";
   end.textContent="End comparison";
@@ -215,6 +274,7 @@ export function installPresentation(a,panel){
   }
   function select(next,save=true){
     if(!Object.hasOwn(labels,next))return;
+    sample.cancel();
     player.stop(a.time);
     mode=next; splitView(false); reset(); visible(false);
     frames=0;fps=0;start=performance.now();
@@ -222,6 +282,7 @@ export function installPresentation(a,panel){
     if(save)persist();
   }
   function compare(){
+    sample.cancel();
     if(split){select(previous,false);return;}
     previous=mode;
     if(mode==="classic")mode="studio";
@@ -251,6 +312,7 @@ export function installPresentation(a,panel){
       if(busy&&active==="puppet")player.stop(a.time);
       active=busy?"classic":mode;
       const now=performance.now();
+      sample.tick(now,active,split,!!a.vrm&&(mode!=="puppet"||!!cache));
       frames++;
       if(now-start>1000){fps=Math.round(frames*1000/(now-start));frames=0;start=now;}
       const info=(active!==mode?"Action · Classic":split?"Comparing":cues[player.name]?.[0]||labels[mode])+(fps?"  ·  "+fps+" fps":"");
@@ -282,14 +344,18 @@ export function installPresentation(a,panel){
         if(split)side(ctx,gl,true,labels.studio);
         visible(split);
       } else {
-        const sig=JSON.stringify([a.currentEmotion,a._lastExpression,state.sit>.5,window.KaiCanvas?.scene]);
+        const custom=Object.entries(a.exprTarget).filter(([name])=>!channels.includes(name));
+        const sig=JSON.stringify([custom,state.sit>.5,window.KaiCanvas?.scene]);
         if(!cache||signature!==sig){
+          const before=performance.now();
           cache=plates(a,camera,w,h);signature=sig;frames=0;start=performance.now();
+          sample.rebuild(start-before);
         }
         const motion=strength();
-        const cue=player.sample(a,ui.auto.checked,motion,a.time-lastTime);
+        const dt=a.time-lastTime;
+        const cue=player.sample(a,ui.auto.checked,motion,dt);
         lastTime=a.time;
-        paint(split?flat.getContext("2d"):ctx,cache,a,motion,cue);
+        paint(split?flat.getContext("2d"):ctx,cache,a,motion,cue,dt);
         if(split)side(ctx,flat,true,labels.puppet);
         visible(true);
       }
@@ -301,7 +367,7 @@ export function installPresentation(a,panel){
   return {draw,select,compare,reset,react,
     get reaction(){return player.name;},
     get camera(){return active==="classic"?a.camera:camera;},
-    get state(){return {mode,active,split,fps,features:Object.keys(cache?.variants||{})};},
+    get state(){return {mode,active,split,fps,hair:!!cache?.hair,features:Object.keys(cache?.variants||{})};},
     get express(){return mode==="classic"?1:ui.expression.valueAsNumber/55;},
     pose(dt){
       if(mode!=="studio"||!a.vrm)return;
