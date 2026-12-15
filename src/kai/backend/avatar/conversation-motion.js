@@ -1,7 +1,9 @@
 // A single envelope per cached portrait. Lip sync remains owned by the avatar.
-export function conversationMotion() {
-  let listen=0, emphasis=0, focus=0, phase=0;
-  return (a,elapsed)=>{
+const curve=t=>.5-.5*Math.cos(Math.PI*Math.min(1,Math.max(0,t)));
+export function conversationMotion(random=Math.random) {
+  let listen=0, emphasis=0, focus=0, phase=0, cycle=4.8, depth=1;
+  let rest=0, from=0, to=0, age=0, duration=1.6, pause=.65, weight=0;
+  return (a,elapsed,ambient=true)=>{
     const dt=Number.isFinite(elapsed)?Math.min(.1,Math.max(0,elapsed)):0;
     const ease=(from,to,rate)=>from+(to-from)*(-Math.expm1(-rate*dt));
     const quiet=a.quietMode||a.consolidationActive;
@@ -11,15 +13,38 @@ export function conversationMotion() {
     listen=ease(listen,attentive?1:0,attentive?6:4);
     focus=ease(focus,attentive?1:0,attentive?13:5);
     emphasis=ease(emphasis,voice,voice>emphasis?10:4);
-    phase+=dt*(1.53+.17*Math.sin(.39*a.time)+.2*emphasis);
-    const breath=Math.sin(phase+.12*Math.sin(phase))*(1-.42*listen-.3*emphasis);
-    return {listen,emphasis,focus,breath};
+    // Vary timing only between breaths so there are no phase jumps.
+    phase+=dt/cycle;
+    if(phase>=1){
+      phase-=1;
+      cycle=4.2+random()*1.1;
+      depth=.8+random()*.2;
+    }
+    const t=phase*4.8;
+    const lift=t<1.5?curve(t/1.5):1-curve((t-1.5)/2.4);
+    const breath=lift*depth*(1-.4*listen-.45*emphasis)*(quiet ? .55 : 1);
+    // Shift weight, then stay still for a while. No repeating pendulum.
+    const resting=ambient&&!quiet&&a.currentActivity==="idle"&&!a.restingTogether;
+    weight=ease(weight,resting?1:0,resting?2:6);
+    if(resting){
+      age+=dt;
+      if(age>=duration+pause){
+        age-=duration+pause;
+        from=to;
+        to=(from>0?-1:1)*(.32+.68*random());
+        duration=1.35+random()*1.5;
+        pause=.65+random()*2.5;
+      }
+      rest=from+(to-from)*curve(age/duration);
+    }
+    return {listen,emphasis,focus,breath,shift:rest*weight};
   };
 }
 
 export function followThrough(){
   let yaw=0,pitch=0,hold=0,tx=0,ty=0,angle=0,speed=0,previous;
-  return (a,elapsed,focus,tilt,x,motion)=>{
+  let leadX=0,leadY=0,headX=0,headY=0;
+  return (a,elapsed,focus,tilt,x,motion,authored=false)=>{
     const dt=Number.isFinite(elapsed)?Math.max(0,Math.min(.1,elapsed)):0;
     const live=a.pointerGaze?.until>a.time;
     const direct=live||a.gazeBase.yaw||a.gazeBase.pitch;
@@ -32,18 +57,31 @@ export function followThrough(){
     }
     const ease=-Math.expm1(-24*dt);
     yaw+=(tx-yaw)*ease;pitch+=(ty-pitch)*ease;
+    // Eyes settle first. A short filter ignores tiny saccades, then the head
+    // catches up. Bound the follow even at the edges of a portrait display.
+    const axis=v=>Math.sign(v)*Math.min(1,Math.max(0,Math.abs(v)-.035)/.19);
+    if(quiet||elapsed>.25)leadX=leadY=headX=headY=0;
+    else {
+      const lag=-Math.expm1(-dt/.085), catchUp=-Math.expm1(-dt/.23);
+      leadX+=((authored?0:axis(yaw))-leadX)*lag;
+      leadY+=((authored?0:axis(pitch))-leadY)*lag;
+      headX+=(leadX-headX)*catchUp;
+      headY+=(leadY-headY)*catchUp;
+    }
+    const k=Math.min(1.1,motion);
+    const dx=.008*headX*k,dy=-.005*headY*k,roll=.021*headX*k;
     // A sideways impulse trails the head. Gravity pulls the tips toward vertical.
-    const driver=tilt-2*x;
+    const driver=tilt+roll-2*(x+dx);
     if(quiet||elapsed>.25||previous===undefined){angle=speed=0;previous=driver;}
     if(dt>0&&!quiet){
       speed+=Math.max(-.7,Math.min(.7,(driver-previous)*7));
       const steps=Math.ceil(dt*120),step=dt/steps;
       for(let i=0;i<steps;i++){
-        speed+=step*(98*(tilt*.36-angle)-12*speed);
+        speed+=step*(98*((tilt+roll)*.36-angle)-12*speed);
         angle=Math.max(-.054,Math.min(.054,angle+step*speed));
       }
     }
     previous=driver;
-    return {yaw,pitch,angle};
+    return {yaw,pitch,angle,dx,dy,roll};
   };
 }

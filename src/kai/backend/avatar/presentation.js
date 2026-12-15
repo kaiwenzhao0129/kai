@@ -130,13 +130,13 @@ function paint(ctx,p,a,motion,cue,dt) {
   ctx.clearRect(0,0,w,h);
   ctx.drawImage(p.room,0,0);
   const time=a.time;
-  const {breath,listen,focus,emphasis}=p.movement(a,dt);
+  const {breath,listen,focus,emphasis,shift}=p.movement(a,dt,cue.ambient);
   const express=a.presentation.express;
   const talking=a.currentActivity==="speaking"||Object.values(a.visemeCurrent).some(v=>v>.02);
   const k=Math.min(motion,1.1);
-  const tilt=motion*(.018*Math.sin(time*.93)+a.poseCurrent.tilt*.33+.023*listen)+cue.tilt*k;
-  const x=motion*.011*Math.sin(time*.87)*(1-.5*listen)+k*w/h*cue.x*.55;
-  const follow=p.follow(a,dt,Math.max(focus,cue.settle),tilt,x,motion);
+  const tilt=motion*(.015*shift+a.poseCurrent.tilt*.33+.023*listen)+cue.tilt*k;
+  const x=motion*.008*shift+k*w/h*cue.x*.55;
+  const follow=p.follow(a,dt,Math.max(focus,cue.settle),tilt,x,motion,cue.authored);
   const yaw=follow.yaw+cue.eyes*.15*Math.min(1,motion);
   const pitch=follow.pitch+.036*cue.look*Math.min(1,motion);
   const vertical=pitch/(pitch>0 ? .12 : .1);
@@ -144,10 +144,10 @@ function paint(ctx,p,a,motion,cue,dt) {
   const total=Math.max(1,Math.abs(horizontal)+Math.abs(vertical));
   const vy=vertical/total,hx=horizontal/total/Math.max(.001,1-Math.abs(vy));
   ctx.save();
-  ctx.translate(w/2+h*(x+motion*.08*yaw),
-    h*(.71+motion*(.003*breath-.004*listen+.006*emphasis)+k*cue.y));
-  ctx.rotate(tilt);
-  const scale=1+motion*(.024+.025*listen+.003*breath+.005*emphasis)+k*cue.zoom;
+  ctx.translate(w/2+h*(x+follow.dx),
+    h*(.71+follow.dy+motion*(-.003*breath-.004*listen+.006*emphasis)+k*cue.y));
+  ctx.rotate(tilt+follow.roll);
+  const scale=1+motion*(.024+.025*listen+.004*breath+.005*emphasis)+k*cue.zoom;
   ctx.scale(scale,scale);
   ctx.translate(-w/2,-.71*h);
   if(p.hair){
@@ -375,7 +375,7 @@ export function installPresentation(a,panel){
         lastTurnFrame=now;
         lastTime=a.time;
         paint(split?flat.getContext("2d"):ctx,cache,a,motion,{
-          ...cue,look,settle,eyes:cue.eyes-.42*look,
+          ...cue,look,settle,ambient:allowed&&!directed,authored:!!player.name,eyes:cue.eyes-.42*look,
           y:cue.y+.014*dip-.003*settle,tilt:cue.tilt+.011*dip-.014*look,
           zoom:cue.zoom+.009*settle
         },dt);
