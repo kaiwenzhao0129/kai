@@ -1,4 +1,5 @@
 import { turnCues } from "./listening-cue.js";
+import { faceBoundary, expressionLayers, drawMood, lids } from "./expression-layers.js";
 import { Vector3 } from "three";
 import { conversationMotion, followThrough } from "./conversation-motion.js";
 import { mountSample } from "./frame-sample.js";
@@ -91,11 +92,12 @@ function plates(a,camera,w,h) {
     // then overlap in time without the mouth undoing a blink.
     const raw=base.getContext("2d").getImageData(0,0,w,h).data;
     const gaze=eyes.length===2?{left:[-.15,0],right:[.15,0],up:[0,.12],down:[0,-.1]}:{};
-    for(const name of [...Object.keys(gaze),...shapes.filter(n=>n!=="blink"),"blink"]){
+    for(const name of [...Object.keys(gaze),...shapes.filter(n=>n!=="blink"),"halfLid","blink"]){
+      const preset=name==="halfLid"?"blink":name;
       if(name in gaze)for(const eye of eyes){
         eye.rotation.y=eyeSign*gaze[name][0];eye.rotation.x=-eyeSign*gaze[name][1];
       }
-      else if(em.getExpression(name))em.setValue(name,1);
+      else if(em.getExpression(preset))em.setValue(preset,name==="halfLid" ? .5 : 1);
       else continue;
       em.update();
       const pic=shot(), data=pic.getContext("2d").getImageData(0,0,w,h).data;
@@ -112,9 +114,10 @@ function plates(a,camera,w,h) {
       }
       pic.width=0;
       if(name in gaze)for(const eye of eyes)eye.rotation.x=eye.rotation.y=0;
-      else em.setValue(name,0);
+      else em.setValue(preset,0);
     }
-    return {room,base,variants,hair,movement:conversationMotion(),follow:followThrough()};
+    return {room,base,variants,hair,movement:conversationMotion(),follow:followThrough(),
+      boundary:faceBoundary(variants),expression:expressionLayers()};
   } finally {
     for(const m of meshes)m.visible=true;
     for(const [node,value] of visible) node.visible=value;
@@ -132,7 +135,7 @@ function paint(ctx,p,a,motion,cue,dt) {
   const time=a.time;
   const {breath,listen,focus,emphasis,shift}=p.movement(a,dt,cue.ambient);
   const express=a.presentation.express;
-  const talking=a.currentActivity==="speaking"||Object.values(a.visemeCurrent).some(v=>v>.02);
+  const face=p.expression(a,cue,dt,express,motion>0&&!a.quietMode&&!a.consolidationActive);
   const k=Math.min(motion,1.1);
   const tilt=motion*(.015*shift+a.poseCurrent.tilt*.33+.023*listen)+cue.tilt*k;
   const x=motion*.008*shift+k*w/h*cue.x*.55;
@@ -159,13 +162,27 @@ function paint(ctx,p,a,motion,cue,dt) {
     ctx.restore();
   }
   ctx.drawImage(p.base,0,0);
+  const half=!!p.variants.halfLid;
+  const [mid,closed]=lids(face.blink,half);
+  const [squint,joy]=lids(face.eyes,half);
   for(const [name,{tile,l,t}] of Object.entries(p.variants)){
-    const value=name==="blink"?Math.max(a.blinkWeight,a._squint||0,cue.blink*express):
+    if(moods.includes(name)){
+      const weight=a.exprCurrent[name]||0;
+      if(name==="happy"){
+        if(squint>0&&half)drawMood(ctx,p.variants.halfLid,p.boundary,squint,0);
+        const smile=p.variants.relaxed&&p.boundary!==null;
+        drawMood(ctx,p.variants[name],p.boundary,smile?joy:Math.max(joy,face.smile),
+          smile?face.open:Math.max(face.smile,face.open));
+      }else{
+        const lower=name==="relaxed"?Math.max(weight*face.mouth,face.smile):weight*face.mouth;
+        drawMood(ctx,p.variants[name],p.boundary,weight,lower);
+      }
+      continue;
+    }
+    const value=name==="blink"?closed:name==="halfLid"?mid:
       name==="left"?-hx:name==="right"?hx:name==="up"?vy:name==="down"?-vy:
-      name==="happy"?Math.max((a.exprCurrent.happy||0)*(1-Math.max(cue.blinkLeft,cue.aa,cue.oh)),cue.happy*express):
-      moods.includes(name)?a.exprCurrent[name]||0:
-      name==="blinkLeft"?cue.blinkLeft*express:
-      Math.max(a.visemeCurrent[name]||0,talking?0:(cue[name]||0)*express);
+      name==="blinkLeft"?lids(face.wink,false)[1]:
+      Math.max(a.visemeCurrent[name]||0,face.talking?0:(cue[name]||0)*express);
     if(value>.01){ctx.globalAlpha=Math.min(1,value);ctx.drawImage(tile,l,t);}
   }
   ctx.globalAlpha=1;
