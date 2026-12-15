@@ -1,3 +1,4 @@
+import { turnCues } from "./listening-cue.js";
 import { Vector3 } from "three";
 import { conversationMotion, followThrough } from "./conversation-motion.js";
 import { mountSample } from "./frame-sample.js";
@@ -7,6 +8,13 @@ import { cues, reactionPlayer, accents } from "./reactions.js";
 // still require a new base when their target changes.
 const moods=["neutral","sad","angry","relaxed","surprised","browDown","squint","happy"];
 const channels=[...moods,"blink","blinkLeft","aa","ih","ou","ee","oh"];
+
+// The controller's neutral thinking preset is already represented by the
+// directional eye tiles. Keep custom poses for models without paired eyes.
+function tiledLook(a,name){
+  return name==="lookUp" && a.currentActivity==="thinking" &&
+    a.vrm.humanoid.getRawBoneNode("leftEye") && a.vrm.humanoid.getRawBoneNode("rightEye");
+}
 
 function surface(w,h) {
   const canvas=document.createElement("canvas");
@@ -50,7 +58,7 @@ function plates(a,camera,w,h) {
     const shapes=channels.filter(name=>em.getExpression(name));
     for(const name of shapes) em.setValue(name,0);
     for(const name of new Set([...Object.keys(a.exprCurrent),...Object.keys(a.exprTarget)])) {
-      if(!shapes.includes(name)&&em.getExpression(name)) em.setValue(name,Math.min(1,(a.exprTarget[name]||0)*a.presentation.express));
+      if(!shapes.includes(name)&&em.getExpression(name)) em.setValue(name,tiledLook(a,name)?0:Math.min(1,(a.exprTarget[name]||0)*a.presentation.express));
     }
     em.update();
     let hair=null;
@@ -128,9 +136,10 @@ function paint(ctx,p,a,motion,cue,dt) {
   const k=Math.min(motion,1.1);
   const tilt=motion*(.018*Math.sin(time*.93)+a.poseCurrent.tilt*.33+.023*listen)+cue.tilt*k;
   const x=motion*.011*Math.sin(time*.87)*(1-.5*listen)+k*w/h*cue.x*.55;
-  const follow=p.follow(a,dt,focus,tilt,x,motion);
+  const follow=p.follow(a,dt,Math.max(focus,cue.settle),tilt,x,motion);
   const yaw=follow.yaw+cue.eyes*.15*Math.min(1,motion);
-  const vertical=follow.pitch/(follow.pitch>0 ? .12 : .1);
+  const pitch=follow.pitch+.036*cue.look*Math.min(1,motion);
+  const vertical=pitch/(pitch>0 ? .12 : .1);
   const horizontal=yaw/.15;
   const total=Math.max(1,Math.abs(horizontal)+Math.abs(vertical));
   const vy=vertical/total,hx=horizontal/total/Math.max(.001,1-Math.abs(vy));
@@ -245,6 +254,9 @@ export function installPresentation(a,panel){
   let active="classic",lastInfo="",previous="classic";
   const reset=()=>{cache=null;signature="";};
   const player=reactionPlayer();
+  const turn=turnCues();
+  let lastTurnFrame=0;
+  document.addEventListener("visibilitychange",()=>{lastTurnFrame=0;});
   const react=name=>mode==="puppet"&&player.start(name,a.time);
   const ui=controls(panel,select,compare,react);
   const sample=mountSample(panel.querySelector(".kai-views"),labels,a,{
@@ -344,7 +356,7 @@ export function installPresentation(a,panel){
         if(split)side(ctx,gl,true,labels.studio);
         visible(split);
       } else {
-        const custom=Object.entries(a.exprTarget).filter(([name])=>!channels.includes(name));
+        const custom=Object.entries(a.exprTarget).filter(([name])=>!channels.includes(name)&&!tiledLook(a,name));
         const sig=JSON.stringify([custom,state.sit>.5,window.KaiCanvas?.scene]);
         if(!cache||signature!==sig){
           const before=performance.now();
@@ -354,8 +366,19 @@ export function installPresentation(a,panel){
         const motion=strength();
         const dt=a.time-lastTime;
         const cue=player.sample(a,ui.auto.checked,motion,dt);
+        const allowed=ui.auto.checked && motion>0 && !player.name && !a.quietMode && !a.consolidationActive && !document.hidden;
+        // Attention.USER is (0, .05) in the companion controller.
+        const directed=a.pointerGaze?.until>a.time || a.gazeBase.yaw!==0 ||
+          (a.gazeBase.pitch!==0 && a.gazeBase.pitch!==.05);
+        const {dip,look,settle}=turn(a.currentActivity,dt,allowed && lastTurnFrame>0 &&
+          now-lastTurnFrame<250,directed);
+        lastTurnFrame=now;
         lastTime=a.time;
-        paint(split?flat.getContext("2d"):ctx,cache,a,motion,cue,dt);
+        paint(split?flat.getContext("2d"):ctx,cache,a,motion,{
+          ...cue,look,settle,eyes:cue.eyes-.42*look,
+          y:cue.y+.014*dip-.003*settle,tilt:cue.tilt+.011*dip-.014*look,
+          zoom:cue.zoom+.009*settle
+        },dt);
         if(split)side(ctx,flat,true,labels.puppet);
         visible(true);
       }
