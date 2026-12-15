@@ -80,10 +80,11 @@ export function reactionPlayer(){
       if(!next)stop(now);
       if(play && now-play.since>=play.duration)play=null;
       const quiet=a.quietMode||a.consolidationActive||document.hidden||!motion;
-      if(!manual&&(!auto||quiet||activity==="speaking"))play=null;
+      if(!manual&&(!auto||quiet||activity==="speaking"||
+        (previousActivity!==activity&&activity!=="idle")))play=null;
+      if(previousActivity!==activity&&activity==="idle")next=Math.max(next,now+2);
       if(!play&&auto&&!quiet){
         if(activity!=="speaking"&&previousEmotion!=="surprised"&&a.currentEmotion==="surprised"&&!a.hasExpression?.("surprised")) start("surprise",now,false);
-        else if(previousActivity!==activity&&activity==="thinking") start("curious",now,false);
         else if(activity==="idle"&&now>next){
           last=(last+1+Math.floor(Math.random()*(idle.length-1)))%idle.length;
           start(idle[last],now,false);
