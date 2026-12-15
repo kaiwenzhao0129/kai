@@ -8,7 +8,7 @@ export const cues = {
 const idle = ["glance","sigh","curious","nod"];
 const ease = x => (1-Math.cos(Math.PI*Math.max(0,Math.min(1,x))))/2;
 const initial = () => ({x:0,y:0,tilt:0,zoom:0,eyes:0,blink:0,blinkLeft:0,
-  happy:0,relaxed:0,aa:0,oh:0,blush:0,spark:0,heart:0,sleep:0,alert:0});
+  happy:0,smile:0,laugh:0,aa:0,oh:0,blush:0,spark:0,heart:0,sleep:0,alert:0});
 
 function keyframe(name,t) {
   const p=initial();
@@ -17,21 +17,27 @@ function keyframe(name,t) {
   const beat=hold(0,.24,.61,1);
   switch(name){
     case "wink":
-      p.tilt=-.089*beat; p.blinkLeft=hold(.11,.21,.47,.64);
+      p.tilt=-.089*beat; p.blinkLeft=hold(.14,.20,.37,.48);
+      p.smile=hold(.01,.14,.61,.92);
       p.spark=hold(.18,.3,.53,.91); p.blush=.55*beat; p.y=-.012*pulse(.02,.3,.64); break;
     case "giggle": {
-      const laugh=Math.sin(6*Math.PI*t)*beat;
-      p.happy=beat; p.y=.015*laugh; p.tilt=.06*beat+.018*laugh;
-      p.blush=.7*beat; p.spark=.65*beat; break;
+      const laugh=pulse(.08,.19,.32)+.68*pulse(.29,.38,.52)+.38*pulse(.5,.59,.76);
+      p.smile=hold(0,.12,.79,1);
+      p.happy=hold(.09,.17,.55,.68);
+      p.laugh=hold(.11,.17,.29,.36)+.9*hold(.37,.42,.55,.63);
+      p.y=.016*laugh-.008*beat; p.tilt=.058*beat+.02*laugh;
+      p.blush=.7*hold(.1,.28,.7,1); p.spark=.48*beat; break;
     }
     case "curious":
       p.eyes=-.74*hold(.03,.13,.52,.7); p.tilt=.115*hold(.09,.38,.64,1);
       p.zoom=.04*beat; p.oh=.23*beat; p.blink=pulse(.65,.7,.77); break;
     case "blush":
       p.blush=hold(.03,.29,.68,1); p.eyes=.89*hold(0,.11,.67,.83);
+      p.smile=hold(.19,.32,.75,.99);
       p.y=.03*beat; p.tilt=-.075*beat; p.blink=hold(.22,.31,.42,.52); break;
     case "adore":
-      p.happy=beat; p.heart=hold(.08,.24,.66,.97);
+      p.smile=hold(.01,.12,.82,1); p.happy=hold(.12,.2,.53,.66);
+      p.heart=hold(.08,.24,.66,.97);
       p.zoom=.046*beat; p.blush=beat; p.tilt=-.055*beat; break;
     case "surprise":
       p.oh=.88*hold(.05,.14,.42,.76); p.alert=hold(.05,.16,.47,.72);
