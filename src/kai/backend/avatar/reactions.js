@@ -1,11 +1,12 @@
+import {chooseIdle,softSmile} from "./idle-reactions.js";
 // Local performance cues only. The feed remains the authority on Kai's mood.
 export const cues = {
   wink: ["Wink", 1.45], giggle: ["Giggle", 2.15], curious: ["Curious", 2.6],
   blush: ["Shy blush", 2.8], adore: ["Hearts", 2.5], surprise: ["Surprise", 1.65],
   nod: ["Double nod", 1.55], shake: ["Shake head", 1.65], glance: ["Look around", 3.6],
   sigh: ["Deep breath", 3.8], yawn: ["Yawn", 3.5], doze: ["Doze off", 5.2],
+  softSmile: ["Soft smile", 2.75],
 };
-const idle = ["glance","sigh","curious","nod"];
 const ease = x => (1-Math.cos(Math.PI*Math.max(0,Math.min(1,x))))/2;
 const initial = () => ({x:0,y:0,tilt:0,zoom:0,eyes:0,blink:0,blinkLeft:0,
   happy:0,smile:0,laugh:0,aa:0,oh:0,blush:0,spark:0,heart:0,sleep:0,alert:0});
@@ -16,6 +17,8 @@ function keyframe(name,t) {
   const pulse=(a,b,c)=>hold(a,b,b,c);
   const beat=hold(0,.24,.61,1);
   switch(name){
+    case "softSmile":
+      Object.assign(p,softSmile(t)); break;
     case "wink":
       p.tilt=-.089*beat; p.blinkLeft=hold(.14,.20,.37,.48);
       p.smile=hold(.01,.14,.61,.92);
@@ -67,33 +70,42 @@ function keyframe(name,t) {
   return p;
 }
 
-export function reactionPlayer(){
+export function reactionPlayer(random=Math.random){
   let previousEmotion="neutral";
-  let play=null, next=0, last=-1, pose=initial(), previousActivity="idle", manual=false;
+  const recent=[];
+  let play=null, next=0, pose=initial(), previousActivity="idle", manual=false;
   function start(name,now,requested=true){
     if(!Object.hasOwn(cues,name))return false;
     manual=requested;
     play={name,since:now,duration:cues[name][1]};
-    next=now+play.duration+11+Math.random()*12;
+    recent.push(name);
+    if(recent.length>2)recent.shift();
+    next=now+play.duration+11+random()*12;
     return true;
   }
   function stop(now){
-    play=null;pose=initial();next=now+9+Math.random()*9;
+    play=null;pose=initial();next=now+9+random()*9;
   }
   return {start,stop,get name(){return play?.name??null;},
     sample(a,auto,motion,dt){
       const now=a.time, activity=a.currentActivity;
       if(!next)stop(now);
       if(play && now-play.since>=play.duration)play=null;
-      const quiet=a.quietMode||a.consolidationActive||document.hidden||!motion;
+      const quiet=a.quietMode||a.restingTogether||a.consolidationActive||document.hidden||!motion;
+      const directed=a.pointerGaze?.until>now || !!a.gazeBase?.yaw ||
+        (!!a.gazeBase?.pitch && a.gazeBase.pitch!==.05);
+      const blocked=directed||!auto||quiet||activity!=="idle";
+      if(blocked)next=Math.max(next,now+3);
+      if(!manual&&play&&play.name!=="surprise"&&(blocked||previousEmotion!==a.currentEmotion))play=null;
       if(!manual&&(!auto||quiet||activity==="speaking"||
         (previousActivity!==activity&&activity!=="idle")))play=null;
       if(previousActivity!==activity&&activity==="idle")next=Math.max(next,now+2);
       if(!play&&auto&&!quiet){
         if(activity!=="speaking"&&previousEmotion!=="surprised"&&a.currentEmotion==="surprised"&&!a.hasExpression?.("surprised")) start("surprise",now,false);
-        else if(activity==="idle"&&now>next){
-          last=(last+1+Math.floor(Math.random()*(idle.length-1)))%idle.length;
-          start(idle[last],now,false);
+        else if(!blocked&&now>next){
+          const choice=chooseIdle(a.currentEmotion,recent,random);
+          if(choice)start(choice,now,false);
+          else next=now+7+random()*8;
         }
       }
       previousActivity=activity;
