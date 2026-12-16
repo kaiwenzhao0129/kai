@@ -74,9 +74,11 @@ function keyframe(name,t) {
 export function reactionPlayer(random=Math.random){
   let previousEmotion="neutral";
   const recent=[];
+  let warmth=null, hiddenAt=null, greeting=null, lastGreeting=-Infinity;
   let play=null, next=0, pose=initial(), previousActivity="idle", manual=false;
   function start(name,now,requested=true){
     if(!Object.hasOwn(cues,name))return false;
+    warmth=greeting=null;
     manual=requested;
     play={name,since:now,duration:cues[name][1]};
     recent.push(name);
@@ -85,16 +87,32 @@ export function reactionPlayer(random=Math.random){
     return true;
   }
   function stop(now){
+    warmth=greeting=hiddenAt=null;
     play=null;pose=initial();next=now+9+random()*9;
+  }
+  // The avatar clock may pause in a hidden tab. Measure absence separately.
+  function visibility(hidden,wall,now){
+    if(hidden){
+      hiddenAt??=wall;
+      warmth=greeting=null;
+      return;
+    }
+    const away=hiddenAt!==null && wall-hiddenAt>=8;
+    hiddenAt=null;
+    if(!away)return;
+    stop(now);
+    if(wall-lastGreeting>=20)greeting={since:now,wall};
   }
   function pat(now,side){
     const repeat=play?.name==="pet" && now-play.since<1.65;
     const age=repeat?Math.min(now-play.since,.32):0;
     play={name:"pet",since:now-age,duration:1.65,side};
+    greeting=null;
+    warmth={since:play.since,side:Number.isFinite(side)?Math.max(-1,Math.min(1,side)):0};
     manual=true;
     next=now+12+random()*10;
   }
-  return {start,stop,pat,get name(){return play?.name??null;},
+  return {start,stop,pat,visibility,get name(){return play?.name??null;},
     sample(a,auto,motion,dt){
       const now=a.time, activity=a.currentActivity;
       if(!next)stop(now);
@@ -103,6 +121,12 @@ export function reactionPlayer(random=Math.random){
       const directed=a.pointerGaze?.until>now || !!a.gazeBase?.yaw ||
         (!!a.gazeBase?.pitch && a.gazeBase.pitch!==.05);
       const blocked=directed||!auto||quiet||activity!=="idle";
+      if(warmth||greeting){
+        const friendly=["neutral","relaxed","happy","excited"].includes(
+          String(a.currentEmotion??"neutral").trim().toLowerCase());
+        if(!friendly||!auto||quiet||activity!=="idle")warmth=greeting=null;
+        if(directed)greeting=null;
+      }
       if(blocked)next=Math.max(next,now+3);
       if(!manual&&play&&play.name!=="surprise"&&(blocked||previousEmotion!==a.currentEmotion))play=null;
       if(!manual&&(!auto||quiet||activity==="speaking"||
@@ -121,6 +145,26 @@ export function reactionPlayer(random=Math.random){
       const target=play?.name==="pet"
         ? {...initial(),...patPose(now-play.since,play.side)}
         : play?keyframe(play.name,(now-play.since)/play.duration):initial();
+      if(warmth){
+        // Overlap the pat's release so the smile never has to restart.
+        const t=now-warmth.since;
+        const w=ease((t-.65)/.48)*(1-ease((t-1.65)/3.2))**1.6;
+        target.smile=Math.max(target.smile,.26*w);
+        target.blush=Math.max(target.blush,.14*w);
+        if(Math.abs(target.tilt)<.012*w*Math.abs(warmth.side))target.tilt=.012*w*warmth.side;
+        if(t>=4.85)warmth=null;
+      }
+      if(greeting){
+        const t=now-greeting.since;
+        if(t>=1.2)greeting=null;
+        else if(t>.15){
+          lastGreeting=greeting.wall;
+          const w=Math.sin(Math.PI*(t-.15)/1.05)**2;
+          target.eyes=-.18*w*w;
+          target.tilt=.02*w; target.y=.008*w;
+          target.smile=.35*w; target.blush=.12*w;
+        }
+      }
       const k=1-Math.exp(-Math.min(.1,dt)*28);
       for(const key in pose) pose[key]+=(target[key]-pose[key])*k;
       return pose;

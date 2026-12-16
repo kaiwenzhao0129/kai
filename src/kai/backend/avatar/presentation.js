@@ -275,7 +275,11 @@ export function installPresentation(a,panel){
   const player=reactionPlayer();
   const turn=turnCues();
   let lastTurnFrame=0;
-  document.addEventListener("visibilitychange",()=>{lastTurnFrame=0;});
+  document.addEventListener("visibilitychange",()=>{
+    lastTurnFrame=0;
+    if(active==="puppet"&&!split)
+      player.visibility(document.hidden,performance.now()/1000,a.time);
+  });
   const react=name=>mode==="puppet"&&player.start(name,a.time);
   const ui=controls(panel,select,compare,react);
   const sample=mountSample(panel.querySelector(".kai-views"),labels,a,{
