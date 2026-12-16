@@ -71,8 +71,9 @@ function keyframe(name,t) {
   return p;
 }
 
-export function reactionPlayer(random=Math.random){
+export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHours()){
   let previousEmotion="neutral";
+  let idleSince=0,warmUntil=0,playfulAfter=0,sleepyAfter=0;
   const recent=[];
   let warmth=null, hiddenAt=null, greeting=null, lastGreeting=-Infinity;
   let play=null, next=0, pose=initial(), previousActivity="idle", manual=false;
@@ -80,6 +81,9 @@ export function reactionPlayer(random=Math.random){
     if(!Object.hasOwn(cues,name))return false;
     warmth=greeting=null;
     manual=requested;
+    if(requested)idleSince=now;
+    if(name==="wink"||name==="giggle")playfulAfter=now+40;
+    if(name==="yawn"||name==="doze")sleepyAfter=now+(name==="doze"?120:60);
     play={name,since:now,duration:cues[name][1]};
     recent.push(name);
     if(recent.length>2)recent.shift();
@@ -87,6 +91,7 @@ export function reactionPlayer(random=Math.random){
     return true;
   }
   function stop(now){
+    idleSince=now;warmUntil=0;
     warmth=greeting=hiddenAt=null;
     play=null;pose=initial();next=now+9+random()*9;
   }
@@ -104,6 +109,7 @@ export function reactionPlayer(random=Math.random){
     if(wall-lastGreeting>=20)greeting={since:now,wall};
   }
   function pat(now,side){
+    idleSince=now;warmUntil=now+30;
     const repeat=play?.name==="pet" && now-play.since<1.65;
     const age=repeat?Math.min(now-play.since,.32):0;
     play={name:"pet",since:now-age,duration:1.65,side};
@@ -121,6 +127,12 @@ export function reactionPlayer(random=Math.random){
       const directed=a.pointerGaze?.until>now || !!a.gazeBase?.yaw ||
         (!!a.gazeBase?.pitch && a.gazeBase.pitch!==.05);
       const blocked=directed||!auto||quiet||activity!=="idle";
+      if(blocked||previousActivity!==activity)idleSince=now;
+      if(quiet||!auto)warmUntil=0;
+      else if(previousActivity==="speaking"&&activity==="idle"&&
+        ["happy","excited","relaxed"].includes(String(a.currentEmotion).trim().toLowerCase())){
+        warmUntil=now+30;
+      }
       if(warmth||greeting){
         const friendly=["neutral","relaxed","happy","excited"].includes(
           String(a.currentEmotion??"neutral").trim().toLowerCase());
@@ -135,7 +147,10 @@ export function reactionPlayer(random=Math.random){
       if(!play&&auto&&!quiet){
         if(activity!=="speaking"&&previousEmotion!=="surprised"&&a.currentEmotion==="surprised"&&!a.hasExpression?.("surprised")) start("surprise",now,false);
         else if(!blocked&&now>next){
-          const choice=chooseIdle(a.currentEmotion,recent,random);
+          const choice=chooseIdle(a.currentEmotion,recent,random,{
+            hour:localHour(),idle:now-idleSince,warm:now<warmUntil,
+            playful:now>=playfulAfter,sleepy:now>=sleepyAfter
+          });
           if(choice)start(choice,now,false);
           else next=now+7+random()*8;
         }
