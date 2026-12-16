@@ -532,27 +532,29 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
   }
 
   // -- touch ----------------------------------------------------------------------
-  function overHead(event) {
+  function headHit(event) {
     const head = avatar._bone("head");
-    if (!head) return false;
+    if (!head || avatar.presentation?.state.split) return null;
+    const side=avatar.presentation?.headSide?.(event);
+    if(side!==undefined)return side;
     const rect = canvas.getBoundingClientRect();
     ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-    if (avatar.presentation?.state.split) return false;
     raycaster.setFromCamera(ndc, avatar.presentation?.camera ?? avatar.camera);
     head.getWorldPosition(sphere.center);
     sphere.center.y += 0.07; // the skull sits above the head bone, which is at its base
-    return raycaster.ray.intersectsSphere(sphere);
+    return raycaster.ray.intersectsSphere(sphere)?0:null;
   }
 
-  function pat() {
+  function pat(side=0) {
     const head = avatar._bone("head");
     if (!head) return;
     head.getWorldPosition(sphere.center);
     sphere.center.y += 0.07;
-    s.pat = PAT_SECONDS;
+    const portrait=avatar.presentation?.pat?.(side);
+    s.pat = portrait ? 0 : PAT_SECONDS;
     avatar.setKaiState("happy"); // at once; the feed confirms it a moment later
-    heartMap ??= heartTexture();
-    for (let i = 0; i < (avatar.motionPreference?.matches ? 0 : 4); i++) {
+    if(!portrait)heartMap ??= heartTexture();
+    for (let i = 0; i < (portrait || avatar.motionPreference?.matches ? 0 : 4); i++) {
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({ map: heartMap, transparent: true, depthWrite: false, depthTest: false }),
       );
@@ -576,23 +578,29 @@ export function createBody({ avatar, config, fetchImpl = (...a) => fetch(...a) }
     window.dispatchEvent(new CustomEvent("kai-pat"));
   }
 
-  let down = null;
+  let down = null, lastTap=-Infinity;
+  canvas.addEventListener("pointercancel", () => { down=null; });
   canvas.addEventListener("pointerdown", (e) => {
-    down = { x: e.clientX, y: e.clientY, at: performance.now() };
+    down = e.isPrimary && e.button===0 ?
+      { x:e.clientX, y:e.clientY, at:performance.now(), id:e.pointerId } : null;
   });
   canvas.addEventListener("pointerup", (e) => {
     const from = down;
     down = null;
-    if (!from || avatar.orbit?.active) return; // the wardrobe is open: a drag turns her
+    if (!from || from.id!==e.pointerId || avatar.orbit?.active) return;
     const still = Math.hypot(e.clientX - from.x, e.clientY - from.y) < 8;
-    if (still && performance.now() - from.at < 600 && overHead(e)) pat();
+    const now=performance.now();
+    if(!still || now-from.at>=600 || now-lastTap<120)return;
+    const side=headHit(e);
+    if(side!==null){lastTap=now;pat(side);}
   });
   let lastHover = 0;
   canvas.addEventListener("pointermove", (e) => {
+    if (down?.id === e.pointerId && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 8) down = null;
     const now = performance.now();
     if (avatar.orbit?.active || now - lastHover < 80) return;
     lastHover = now;
-    canvas.style.cursor = overHead(e) ? "pointer" : "";
+    canvas.style.cursor = headHit(e)!==null ? "pointer" : "";
   });
 
   // -- what the backend asks for ----------------------------------------------------

@@ -1,4 +1,5 @@
 import { turnCues } from "./listening-cue.js";
+import { headSide } from "./pat-pose.js";
 import { faceBoundary, expressionLayers, drawMood, lids } from "./expression-layers.js";
 import { Vector3 } from "three";
 import { conversationMotion, followThrough } from "./conversation-motion.js";
@@ -153,6 +154,7 @@ function paint(ctx,p,a,motion,cue,dt) {
   const scale=1+motion*(.024+.025*listen+.004*breath+.005*emphasis)+k*cue.zoom;
   ctx.scale(scale,scale);
   ctx.translate(-w/2,-.71*h);
+  p.transform=ctx.getTransform();
   if(p.hair){
     const {tile,l,t,span}=p.hair;
     ctx.save();
@@ -405,6 +407,17 @@ export function installPresentation(a,panel){
     }
   }
   return {draw,select,compare,reset,react,
+    headSide(event){
+      if(active!=="puppet"||split||!cache?.variants.blink)return undefined;
+      return headSide(event,gl.getBoundingClientRect(),overlay.width,overlay.height,
+        cache.transform,cache.variants.blink);
+    },
+    pat(side=0){
+      if(active!=="puppet"||split||!cache)return false;
+      if(strength()&&!a.quietMode&&!a.consolidationActive&&!document.hidden)
+        player.pat(a.time,side);
+      return true;
+    },
     get reaction(){return player.name;},
     get camera(){return active==="classic"?a.camera:camera;},
     get state(){return {mode,active,split,fps,hair:!!cache?.hair,features:Object.keys(cache?.variants||{})};},

@@ -1,4 +1,5 @@
 import {chooseIdle,softSmile} from "./idle-reactions.js";
+import {patPose} from "./pat-pose.js";
 // Local performance cues only. The feed remains the authority on Kai's mood.
 export const cues = {
   wink: ["Wink", 1.45], giggle: ["Giggle", 2.15], curious: ["Curious", 2.6],
@@ -86,7 +87,14 @@ export function reactionPlayer(random=Math.random){
   function stop(now){
     play=null;pose=initial();next=now+9+random()*9;
   }
-  return {start,stop,get name(){return play?.name??null;},
+  function pat(now,side){
+    const repeat=play?.name==="pet" && now-play.since<1.65;
+    const age=repeat?Math.min(now-play.since,.32):0;
+    play={name:"pet",since:now-age,duration:1.65,side};
+    manual=true;
+    next=now+12+random()*10;
+  }
+  return {start,stop,pat,get name(){return play?.name??null;},
     sample(a,auto,motion,dt){
       const now=a.time, activity=a.currentActivity;
       if(!next)stop(now);
@@ -110,7 +118,9 @@ export function reactionPlayer(random=Math.random){
       }
       previousActivity=activity;
       previousEmotion=a.currentEmotion;
-      const target=play?keyframe(play.name,(now-play.since)/play.duration):initial();
+      const target=play?.name==="pet"
+        ? {...initial(),...patPose(now-play.since,play.side)}
+        : play?keyframe(play.name,(now-play.since)/play.duration):initial();
       const k=1-Math.exp(-Math.min(.1,dt)*28);
       for(const key in pose) pose[key]+=(target[key]-pose[key])*k;
       return pose;
