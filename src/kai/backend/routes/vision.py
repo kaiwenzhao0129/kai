@@ -14,7 +14,7 @@ from __future__ import annotations
 import base64
 from contextlib import nullcontext
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from kai.backend.deps import CameraDep, CameraMonitorDep, ConfigDep, VisionDep
@@ -143,6 +143,16 @@ def describe_camera(
                 prompt=request.prompt,
             )
         )
+
+
+@router.post("/camera/direction", summary="Renew local 2D movement tracking")
+def camera_direction(
+    request: Request, response: Response, camera_monitor: CameraMonitorDep
+) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    if request.headers.get("X-Kai-Attention") != "motion":
+        return {"state": "paused"}
+    return camera_monitor.direction.poll()
 
 
 @router.get("/camera/live", summary="Live camera recognition status")

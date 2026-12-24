@@ -151,15 +151,15 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     next=now+12+random()*10;
   }
   return {start,stop,pat,visibility,observe,get name(){return play?.name??null;},
-    sample(a,auto,motion,dt){
+    sample(a,auto,motion,dt,tracking=false){
       const now=a.time, activity=a.currentActivity;
       if(!next)stop(now);
       if(play && now-play.since>=play.duration)play=null;
       const quiet=a.quietMode||a.restingTogether||a.consolidationActive||document.hidden||!motion;
       const directed=a.pointerGaze?.until>now || !!a.gazeBase?.yaw ||
         (!!a.gazeBase?.pitch && a.gazeBase.pitch!==.05);
-      const blocked=directed||!auto||quiet||activity!=="idle";
-      if(blocked)disarm();
+      const blocked=tracking||directed||!auto||quiet||activity!=="idle";
+      if(directed||!auto||quiet||activity!=="idle")disarm();
       if(blocked||previousActivity!==activity)idleSince=now;
       if(quiet||!auto)warmUntil=0;
       else if(previousActivity==="speaking"&&activity==="idle"&&

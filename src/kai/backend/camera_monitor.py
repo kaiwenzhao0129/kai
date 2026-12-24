@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import Future
@@ -17,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from kai.backend.direction import Direction
 from kai.config import CameraConfig, NodesConfig, VisionConfig
 from kai.errors import VisionUnavailableError
 from kai.logging import get_logger
@@ -47,6 +49,8 @@ class CameraMonitor:
         self._control_lock = threading.Lock()
         self._stop = threading.Event()
         self._idle = threading.Event()
+        self._direction_until = 0.0
+        self.direction = Direction(camera, self._direction_allowed)
         self._guard_thread: threading.Thread | None = None
         self._observer_thread: threading.Thread | None = None
         self._pending_vision: Future | None = None
@@ -450,6 +454,15 @@ class CameraMonitor:
                 and not self._manual_pc_stop
             )
 
+    def _direction_allowed(self) -> bool:
+        return (
+            not self._stop.is_set()
+            and self._idle.is_set()
+            and time.monotonic() < self._direction_until
+            and self._observation_enabled()
+            and self.reasoning_available()
+        )
+
     def reasoning_available(self) -> bool:
         with self._lock:
             return not (
@@ -547,6 +560,7 @@ class CameraMonitor:
         with self._lock:
             self._enabled = bool(enabled)
             if not enabled:
+                self._direction_until = 0.0
                 self._snapshot.update(
                     state="disabled",
                     reason="live camera monitoring is disabled",
@@ -569,6 +583,8 @@ class CameraMonitor:
         """Pause captures immediately and persist the user's choice."""
         with self._lock:
             self._paused = bool(paused)
+            if paused:
+                self._direction_until = 0.0
             pending = self._pending_vision if paused else None
             if paused:
                 self._pending_vision = None
@@ -734,8 +750,10 @@ class CameraMonitor:
                 self._idle.clear()
                 self._stop.wait(1.0)
                 continue
+            checked = time.monotonic()
             allowed, reason = self.availability()
             if allowed:
+                self._direction_until = checked + 8.0
                 self._idle.set()
                 self._publish(state="ready", reason=reason)
                 was_busy = False

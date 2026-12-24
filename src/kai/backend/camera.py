@@ -28,8 +28,8 @@ class CameraCapture:
         self.timeout_s = config.timeout_s
         self._lock = threading.Lock()
 
-    def capture(self) -> bytes:
-        """Return a single frame, without writing it to disk."""
+    def input_command(self) -> list[str]:
+        """Validate the configured V4L2 device for both capture paths."""
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg is None:
             raise CameraUnavailableError("ffmpeg is not installed on this host")
@@ -48,7 +48,7 @@ class CameraCapture:
         if not stat.S_ISCHR(mode):
             raise CameraUnavailableError(f"{device} is not a character device")
 
-        command = [
+        return [
             ffmpeg,
             "-nostdin",
             "-hide_banner",
@@ -62,6 +62,12 @@ class CameraCapture:
             f"{self.width}x{self.height}",
             "-i",
             str(device),
+        ]
+
+    def capture(self) -> bytes:
+        """Return a single frame, without writing it to disk."""
+        device = self.device
+        command = self.input_command() + [
             "-frames:v",
             "1",
             "-an",
