@@ -1631,9 +1631,11 @@ async function refreshCamera() {
       : status.presence === "absent" ? "Presence: no person seen"
       : "Presence: I'm not sure";
     window.KaiCameraState = status.state;
-    const eligible = !presenceOverride && status.enabled === true && status.state === "ready" &&
-      window.KaiWorkloadBusy === false && performance.now() - workloadChecked < 20000;
-    window.KaiPresentation?.observe?.(eligible ? status.presence : null, Date.parse(status.last_seen));
+    const eligible = !presenceOverride && status.enabled === true &&
+      status.state === "ready" && window.KaiWorkloadBusy === false &&
+      performance.now() - workloadChecked < 20000;
+    window.KaiPresentation?.observe?.(
+      eligible ? status.presence : null, Date.parse(status.last_seen));
   } catch (_) {
     window.KaiPresentation?.observe?.(null);
     document.getElementById("camera-note").textContent = "Camera status unavailable.";
