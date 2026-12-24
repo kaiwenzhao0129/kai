@@ -189,6 +189,7 @@ def _cookie_readable(path: str) -> bool:
 
 COOKIE_POSTS = frozenset(
     {
+        "/vision/camera/direction",
         "/chat/stream",
         "/chat/voice",
         "/chat/deep-think",

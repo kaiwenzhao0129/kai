@@ -44,19 +44,26 @@ export function conversationMotion(random=Math.random) {
 export function followThrough(){
   let yaw=0,pitch=0,hold=0,tx=0,ty=0,angle=0,speed=0,previous;
   let leadX=0,leadY=0,headX=0,headY=0;
-  return (a,elapsed,focus,tilt,x,motion,authored=false)=>{
+  let tracking=false;
+  return (a,elapsed,focus,tilt,x,motion,authored=false,target=null)=>{
     const dt=Number.isFinite(elapsed)?Math.max(0,Math.min(.1,elapsed)):0;
     const live=a.pointerGaze?.until>a.time;
-    const direct=live||a.gazeBase.yaw||a.gazeBase.pitch;
+    const direct=live||a.gazeBase.yaw||(a.gazeBase.pitch&&a.gazeBase.pitch!==.05);
     const quiet=a.quietMode||a.consolidationActive||!motion;
     const gain=quiet?0:direct?1:1-.82*focus;
-    const gx=a.gazeCurrent.yaw*gain,gy=a.gazeCurrent.pitch*gain;
+    const use=!!target&&!direct&&!quiet&&!authored;
+    const releasing=tracking&&!use&&!direct&&!authored&&!quiet;
+    if(use)tracking=true;
+    const gx=use ? .145*target.x : a.gazeCurrent.yaw*gain;
+    const gy=use?-.092*target.y:a.gazeCurrent.pitch*gain;
     hold-=dt;
-    if(direct||quiet||a.currentActivity!=="idle"||hold<=0||Math.hypot(gx-tx,gy-ty)>.055){
+    if(tracking||direct||quiet||a.currentActivity!=="idle"||hold<=0||Math.hypot(gx-tx,gy-ty)>.055){
       tx=gx;ty=gy;hold=.8+.65*Math.random();
     }
-    const ease=-Math.expm1(-24*dt);
+    const ease=-Math.expm1(-(releasing?6:24)*dt);
     yaw+=(tx-yaw)*ease;pitch+=(ty-pitch)*ease;
+    if(!use&&(!releasing||Math.hypot(tx-yaw,ty-pitch)<.01))tracking=false;
+    if(quiet)yaw=pitch=0;
     // Eyes settle first. A short filter ignores tiny saccades, then the head
     // catches up. Bound the follow even at the edges of a portrait display.
     const axis=v=>Math.sign(v)*Math.min(1,Math.max(0,Math.abs(v)-.035)/.19);
@@ -68,7 +75,7 @@ export function followThrough(){
       headX+=(leadX-headX)*catchUp;
       headY+=(leadY-headY)*catchUp;
     }
-    const k=Math.min(1.1,motion);
+    const k=Math.min(1.1,motion)*(tracking&&a.currentActivity==="speaking" ? .6 : 1);
     const dx=.008*headX*k,dy=-.005*headY*k,roll=.021*headX*k;
     // A sideways impulse trails the head. Gravity pulls the tips toward vertical.
     const driver=tilt+roll-2*(x+dx);

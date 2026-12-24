@@ -1,5 +1,6 @@
 import { turnCues } from "./listening-cue.js";
 import { headSide } from "./pat-pose.js";
+import { directionInput } from "./direction.js";
 import { faceBoundary, expressionLayers, drawMood, lids } from "./expression-layers.js";
 import { Vector3 } from "three";
 import { conversationMotion, followThrough } from "./conversation-motion.js";
@@ -140,7 +141,7 @@ function paint(ctx,p,a,motion,cue,dt) {
   const k=Math.min(motion,1.1);
   const tilt=motion*(.015*shift+a.poseCurrent.tilt*.33+.023*listen)+cue.tilt*k;
   const x=motion*.008*shift+k*w/h*cue.x*.55;
-  const follow=p.follow(a,dt,Math.max(focus,cue.settle),tilt,x,motion,cue.authored);
+  const follow=p.follow(a,dt,Math.max(focus,cue.settle),tilt,x,motion,cue.authored,cue.target);
   const yaw=follow.yaw+cue.eyes*.15*Math.min(1,motion);
   const pitch=follow.pitch+.036*cue.look*Math.min(1,motion);
   const vertical=pitch/(pitch>0 ? .12 : .1);
@@ -238,13 +239,17 @@ function controls(panel, select, compare, trigger) {
 .kai-views .reactions button {background:#aff0d6;color:#112e28;padding:8px 15px}
 .kai-views .reactions label {grid-column:1/-1;justify-content:flex-start}
 .kai-views .reactions input {width:18px}
+#camera-indicator[data-following]::after {content:" · Motion on"}
 .kai-comparing #stage :is(.scene-shortcut,.room-info,.scene-caption) {visibility:hidden}
 </style><strong>Character rendering</strong>
 <nav aria-label="Character rendering">${Object.entries(labels).map(([id,name])=>`<button type="button" data-view="${id}">${name}</button>`).join("")}</nav>
 <section><label>Motion <input type="range" min="0" max="100" value="55"></label>
 <label>Expression <input type="range" min="0" max="100" value="55"></label></section>
 <div class="reactions" hidden><select aria-label="2D reaction">${Object.entries(cues).map(([id,[title]])=>`<option value="${id}">${title}</option>`).join("")}</select>
-<button type="button">Play</button><label><input type="checkbox" checked>Automatic idle reactions</label></div>
+<button type="button">Play</button><label><input type="checkbox" checked>Automatic idle reactions</label>
+<label><input type="checkbox" class="track">Follow movement this session</label>
+<label><input type="checkbox" class="mirror" checked>Mirror camera direction</label>
+<small style="grid-column:1/-1">Uses the Venus camera while the PC is idle. No video saved. <b class="tracking"></b></small></div>
 <footer><output></output><button type="button">Compare</button></footer>`;
   panel.prepend(box);
   const buttons = box.querySelectorAll("[data-view]");
@@ -254,7 +259,8 @@ function controls(panel, select, compare, trigger) {
   const [motion,expression,auto] = box.querySelectorAll("input");
   const picker=box.querySelector(".reactions");
   picker.querySelector("button").onclick=()=>trigger(picker.querySelector("select").value);
-  return {motion,expression,auto,status:box.querySelector("output"),update(mode,split){
+  return {motion,expression,auto,track:box.querySelector(".track"),mirror:box.querySelector(".mirror"),
+    note:box.querySelector(".tracking"),status:box.querySelector("output"),update(mode,split){
     picker.hidden=mode!=="puppet";
     buttons.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===mode)));
     box.querySelector("section").hidden = mode==="classic";
@@ -273,15 +279,18 @@ export function installPresentation(a,panel){
   let active="classic",lastInfo="",previous="classic";
   const reset=()=>{cache=null;signature="";};
   const player=reactionPlayer();
+  const direction=directionInput();
   const turn=turnCues();
   let lastTurnFrame=0;
   document.addEventListener("visibilitychange",()=>{
+    direction.tick(false,0,ui);
     lastTurnFrame=0;
     if(active==="puppet"&&!split)
       player.visibility(document.hidden,performance.now()/1000,a.time);
   });
   const react=name=>mode==="puppet"&&player.start(name,a.time);
   const ui=controls(panel,select,compare,react);
+  ui.track.onchange=ui.mirror.onchange=()=>direction.tick(false,0,ui);
   const sample=mountSample(panel.querySelector(".kai-views"),labels,a,{
     get state(){return {mode,active,split};}
   });
@@ -308,6 +317,7 @@ export function installPresentation(a,panel){
     try{localStorage.setItem(key,JSON.stringify({mode,motion:ui.motion.value,expression:ui.expression.value,auto:ui.auto.checked}));}catch{}
   }
   function select(next,save=true){
+    direction.tick(false,0,ui);
     if(!Object.hasOwn(labels,next))return;
     sample.cancel();
     player.stop(a.time);
@@ -347,6 +357,7 @@ export function installPresentation(a,panel){
         (state.sit>.01&&state.sit<.99)||window.KaiCanvas?.items?.length;
       if(busy&&active==="puppet")player.stop(a.time);
       active=busy?"classic":mode;
+      if(active!=="puppet"||split)direction.tick(false,0,ui);
       const now=performance.now();
       sample.tick(now,active,split,!!a.vrm&&(mode!=="puppet"||!!cache));
       frames++;
@@ -389,17 +400,21 @@ export function installPresentation(a,panel){
         }
         const motion=strength();
         const dt=a.time-lastTime;
-        const cue=player.sample(a,ui.auto.checked,motion,dt);
-        const allowed=ui.auto.checked && motion>0 && !player.name && !a.quietMode && !a.consolidationActive && !document.hidden;
         // Attention.USER is (0, .05) in the companion controller.
         const directed=a.pointerGaze?.until>a.time || a.gazeBase.yaw!==0 ||
           (a.gazeBase.pitch!==0 && a.gazeBase.pitch!==.05);
+        const enabled=ui.track.checked&&!split&&motion>0&&!document.hidden&&
+          !a.quietMode&&!a.consolidationActive&&!a.restingTogether&&!directed&&
+          window.KaiWorkloadBusy===false&&window.KaiCameraState==="ready";
+        const target=direction.tick(enabled,now,ui);
+        const cue=player.sample(a,ui.auto.checked,motion,dt,!!target);
+        const allowed=ui.auto.checked && motion>0 && !player.name && !a.quietMode && !a.consolidationActive && !document.hidden;
         const {dip,look,settle}=turn(a.currentActivity,dt,allowed && lastTurnFrame>0 &&
-          now-lastTurnFrame<250,directed);
+          now-lastTurnFrame<250,directed||!!target);
         lastTurnFrame=now;
         lastTime=a.time;
         paint(split?flat.getContext("2d"):ctx,cache,a,motion,{
-          ...cue,look,settle,ambient:allowed&&!directed,authored:!!player.name,eyes:cue.eyes-.42*look,
+          ...cue,target,look,settle,ambient:allowed&&!directed&&!target,authored:!!player.name,eyes:cue.eyes-.42*look,
           y:cue.y+.014*dip-.003*settle,tilt:cue.tilt+.011*dip-.014*look,
           zoom:cue.zoom+.009*settle
         },dt);
