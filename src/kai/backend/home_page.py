@@ -1568,6 +1568,7 @@ try {
 } catch (_) {}
 presenceCorrection.value = presenceOverride?.value || "auto";
 presenceCorrection.addEventListener("change", () => {
+  window.KaiPresentation?.observe?.(null);
   presenceOverride = presenceCorrection.value === "auto" ? null :
     { value: presenceCorrection.value, at: Date.now() };
   try { sessionStorage.setItem("kai.presence-correction",
@@ -1575,6 +1576,8 @@ presenceCorrection.addEventListener("change", () => {
   refreshCamera();
 });
 window.KaiWorkloadBusy = null;
+let workloadChecked = -Infinity;
+let cameraGeneration = 0;
 async function refreshWorkload() {
   try {
     const response = await fetch("/vision/workload");
@@ -1583,6 +1586,7 @@ async function refreshWorkload() {
     const wasBusy = window.KaiWorkloadBusy === true;
     window.KaiWorkloadBusy = status.gpu_eligible === true ? false :
       status.busy === true ? true : null;
+    workloadChecked = performance.now();
     if (status.busy === true && sharedActivity === "stopped") {
       document.getElementById("activity-status").textContent =
         status.reason === "waiting for continuous low non-Kai GPU use"
@@ -1591,14 +1595,17 @@ async function refreshWorkload() {
       showFollowup(null);
     } else if (wasBusy && sharedActivity === "stopped") updateActivity();
   } catch (_) { window.KaiWorkloadBusy = null; }
+  if (window.KaiWorkloadBusy !== false) window.KaiPresentation?.observe?.(null);
 }
 refreshWorkload();
 setInterval(refreshWorkload, 10000);
 async function refreshCamera() {
+  const generation = ++cameraGeneration;
   try {
     const response = await fetch("/vision/camera/live");
     if (!response.ok) throw new Error("unavailable");
     const status = await response.json();
+    if (generation !== cameraGeneration) return;
     cameraMode.value = !status.enabled ? "disabled" :
       status.state === "paused" && status.reason === "paused by the user" ? "paused"
         : "enabled";
@@ -1624,7 +1631,13 @@ async function refreshCamera() {
       : status.presence === "absent" ? "Presence: no person seen"
       : "Presence: I'm not sure";
     window.KaiCameraState = status.state;
+    const eligible = !presenceOverride && status.enabled === true &&
+      status.state === "ready" && window.KaiWorkloadBusy === false &&
+      performance.now() - workloadChecked < 20000;
+    window.KaiPresentation?.observe?.(
+      eligible ? status.presence : null, Date.parse(status.last_seen));
   } catch (_) {
+    window.KaiPresentation?.observe?.(null);
     document.getElementById("camera-note").textContent = "Camera status unavailable.";
     document.getElementById("camera-indicator").textContent =
       "Camera status unavailable";
@@ -1635,6 +1648,8 @@ async function refreshCamera() {
   }
 }
 cameraMode.addEventListener("change", async () => {
+  cameraGeneration++;
+  window.KaiPresentation?.observe?.(null);
   const response = await fetch("/vision/camera/live", {
     method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled: cameraMode.value !== "disabled",

@@ -317,6 +317,7 @@ export function installPresentation(a,panel){
     if(save)persist();
   }
   function compare(){
+    player.observe(null);
     sample.cancel();
     if(split){select(previous,false);return;}
     previous=mode;
@@ -411,6 +412,10 @@ export function installPresentation(a,panel){
     }
   }
   return {draw,select,compare,reset,react,
+    observe(value,seen){
+      const enabled=active==="puppet"&&!split&&ui.auto.checked&&strength()>0&&!document.hidden;
+      player.observe(enabled?value:null,seen,Date.now(),performance.now()/1000,a.time);
+    },
     headSide(event){
       if(active!=="puppet"||split||!cache?.variants.blink)return undefined;
       return headSide(event,gl.getBoundingClientRect(),overlay.width,overlay.height,

@@ -73,6 +73,35 @@ function keyframe(name,t) {
 
 export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHours()){
   let previousEmotion="neutral";
+  let lastSeen=-Infinity, absentSince=null, armed=false;
+  function disarm(){
+    absentSince=null;
+    armed=false;
+    if(greeting?.arrival)greeting=null;
+  }
+  // Compare observation timestamps, never repeated polls of the same capture.
+  function observe(value,seen,epoch,wall,now){
+    if(!["absent","present"].includes(value)||!Number.isFinite(seen)||!Number.isFinite(epoch)||
+      seen>epoch+2000||epoch-seen>90000||seen<lastSeen){
+      disarm();
+      return;
+    }
+    if(seen===lastSeen)return;
+    if(seen-lastSeen>120000)disarm();
+    lastSeen=seen;
+    if(value==="absent"){
+      absentSince??=seen;
+      armed=seen-absentSince>=15000;
+      return;
+    }
+    const arrived=armed;
+    disarm();
+    if(!arrived||greeting||warmth||(play&&manual)||wall-lastGreeting<20)return;
+    play=null;
+    idleSince=now;
+    next=now+10+random()*8;
+    greeting={since:now,wall,arrival:true};
+  }
   let idleSince=0,warmUntil=0,playfulAfter=0,sleepyAfter=0;
   const recent=[];
   let warmth=null, hiddenAt=null, greeting=null, lastGreeting=-Infinity;
@@ -81,7 +110,7 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     if(!Object.hasOwn(cues,name))return false;
     warmth=greeting=null;
     manual=requested;
-    if(requested)idleSince=now;
+    if(requested){idleSince=now;disarm();}
     if(name==="wink"||name==="giggle")playfulAfter=now+40;
     if(name==="yawn"||name==="doze")sleepyAfter=now+(name==="doze"?120:60);
     play={name,since:now,duration:cues[name][1]};
@@ -91,12 +120,14 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     return true;
   }
   function stop(now){
+    disarm();
     idleSince=now;warmUntil=0;
     warmth=greeting=hiddenAt=null;
     play=null;pose=initial();next=now+9+random()*9;
   }
   // The avatar clock may pause in a hidden tab. Measure absence separately.
   function visibility(hidden,wall,now){
+    disarm();
     if(hidden){
       hiddenAt??=wall;
       warmth=greeting=null;
@@ -109,6 +140,7 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     if(wall-lastGreeting>=20)greeting={since:now,wall};
   }
   function pat(now,side){
+    disarm();
     idleSince=now;warmUntil=now+30;
     const repeat=play?.name==="pet" && now-play.since<1.65;
     const age=repeat?Math.min(now-play.since,.32):0;
@@ -118,7 +150,7 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     manual=true;
     next=now+12+random()*10;
   }
-  return {start,stop,pat,visibility,get name(){return play?.name??null;},
+  return {start,stop,pat,visibility,observe,get name(){return play?.name??null;},
     sample(a,auto,motion,dt){
       const now=a.time, activity=a.currentActivity;
       if(!next)stop(now);
@@ -127,6 +159,7 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
       const directed=a.pointerGaze?.until>now || !!a.gazeBase?.yaw ||
         (!!a.gazeBase?.pitch && a.gazeBase.pitch!==.05);
       const blocked=directed||!auto||quiet||activity!=="idle";
+      if(blocked)disarm();
       if(blocked||previousActivity!==activity)idleSince=now;
       if(quiet||!auto)warmUntil=0;
       else if(previousActivity==="speaking"&&activity==="idle"&&
@@ -175,9 +208,9 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
         else if(t>.15){
           lastGreeting=greeting.wall;
           const w=Math.sin(Math.PI*(t-.15)/1.05)**2;
-          target.eyes=-.18*w*w;
-          target.tilt=.02*w; target.y=.008*w;
-          target.smile=.35*w; target.blush=.12*w;
+          target.eyes=greeting.arrival?0:-.18*w*w;
+          target.tilt=.02*w; target.y=greeting.arrival?-.009*w:.008*w;
+          target.smile=(greeting.arrival ? .45 : .35)*w; target.blush=.12*w;
         }
       }
       const k=1-Math.exp(-Math.min(.1,dt)*28);
