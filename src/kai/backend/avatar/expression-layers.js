@@ -34,7 +34,7 @@ export function expressionLayers(){
     // Voice owns the lower face, including the silences between syllables.
     restore=talking?0:Math.min(1,restore+dt/.11);
     const mouth=ease(restore)*(1-vowel);
-    const blink=Math.max(a.blinkWeight*(1-ease(wink*5)),
+    const blink=Math.max((cue.naturalBlink??a.blinkWeight)*(1-ease(wink*5)),
       a._squint||0,cue.blink*express);
     return {talking,eyes,wink,blink:clamp(blink)*(1-eyes),mouth,
       open:laugh*mouth,smile:smile*(1-laugh)*mouth};
