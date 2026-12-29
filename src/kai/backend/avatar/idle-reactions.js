@@ -33,6 +33,25 @@ export function chooseIdle(emotion="neutral", recent=[], rng=Math.random, contex
       if(weights===night&&idle>=90)options.push(["doze",1.5]);
     }
   }
+  // Share the normal idle slot and its probability of doing nothing.
+  // Keep drowsy poses together so they share the existing sleep cooldown.
+  if(!warm&&Number.isFinite(idle)&&["neutral","happy","relaxed"].includes(key)){
+    const room=context.room;
+    if(room){
+      const available=name=>room.now>=(room.ready[name]??0);
+      if(room.window&&idle>=32&&available("windowLook"))options.push(["windowLook",2]);
+      if(room.props){
+        if(idle>=48&&available("tea"))options.push(["tea",weights===morning?3:1.8]);
+        if(idle>=75&&available("book"))options.push(["book",weights===evening?4:2]);
+        if(idle>=60&&weights!==night&&available("phone"))options.push(["phone",1.6]);
+      }
+    }
+    if(context.tuck&&idle>=25)options.unshift(["hairTuck",1.6]);
+    if(context.stretch&&idle>=55)
+      options.unshift(["stretch",weights===morning||weights===evening?2.2:1]);
+    if(context.rub&&sleepy&&idle>=65&&weights===night&&key!=="happy")
+      options.unshift(["sleepyRub",3]);
+  }
   const last=recent.slice(-2);
   let choices=options.filter(([name])=>!last.includes(name));
   if(!choices.length)choices=options.filter(([name])=>name!==last.at(-1));

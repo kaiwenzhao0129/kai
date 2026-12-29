@@ -20,6 +20,7 @@ export function directionInput(){
   function tick(enabled,now,ui){
     if(!enabled){
       reset();
+      ui.calibration?.pause();
       report(ui,!ui.track.checked?"Off":window.KaiWorkloadBusy!==false?
         "Waiting for idle PC":window.KaiCameraState!=="ready"?"Waiting for camera":"Paused");
       return null;
@@ -36,10 +37,14 @@ export function directionInput(){
         if(controller!==pending)return;
         if(!data||!["waiting","moving"].includes(data.state))throw Error();
         report(ui,"Following motion",true);
-        if(performance.now()-now<450)accept(data,now,ui.mirror.checked);
+        if(performance.now()-now<450){
+          const sample=ui.calibration?ui.calibration.apply(data,now):data;
+          if(sample)accept(sample,now,!ui.calibration?.fitted&&ui.mirror.checked);
+        }
       }).catch(()=>{
         if(pending!==controller)return;
         point=null; next=performance.now()+3000;
+        ui.calibration?.pause();
         report(ui,"Waiting for camera or idle PC");
       }).finally(()=>{
         clearTimeout(timer);

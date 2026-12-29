@@ -1,5 +1,72 @@
 // A single envelope per cached portrait. Lip sync remains owned by the avatar.
 const curve=t=>.5-.5*Math.cos(Math.PI*Math.min(1,Math.max(0,t)));
+// Mouth playback and the activity feed can start and finish at different times.
+// Read the existing vowel weights without changing lip sync or the feed.
+export function phraseMotion(){
+  let level=0,base=0,quiet=1,strong=0,voiced=0,cooldown=0;
+  let armed=true,accentReady=true,age=1,sign=-1,amount=0,lean=0;
+  function reset(){
+    level=base=strong=voiced=cooldown=amount=lean=0;
+    quiet=age=1;armed=accentReady=true;
+  }
+  function step(a,elapsed,enabled=true,interrupted=false){
+    const dt=Number.isFinite(elapsed)?Math.max(0,Math.min(.1,elapsed)):0;
+    const eligible=a.currentActivity==="speaking"||a.currentActivity==="idle";
+    const muted=!enabled||!eligible||a.quietMode||a.restingTogether||a.consolidationActive;
+    if(muted||elapsed>.25||!Number.isFinite(elapsed)){
+      reset();
+      return {lean:0,beat:0,tilt:0};
+    }
+    let voice=0;
+    for(const v of Object.values(a.visemeCurrent||{})){
+      if(Number.isFinite(v))voice=Math.max(voice,Math.min(1,v));
+    }
+    const speaking=voice>=.08;
+    if(interrupted){
+      // Consume the current phrase so releasing a pat never replays its onset.
+      quiet=speaking?0:quiet+dt;
+      if(speaking)armed=accentReady=false;
+      else if(quiet>=.45)armed=accentReady=true;
+      voiced=strong=0;
+      cooldown=Math.max(0,cooldown-dt);
+      level=base=voice;
+      amount*=Math.exp(-28*dt);
+      lean*=Math.exp(-28*dt);
+      age+=dt;
+      const beat=age<.46?amount*Math.sin(Math.PI*age/.46)**2:0;
+      return {lean,beat,tilt:sign*.015*beat};
+    }
+    quiet=speaking?0:quiet+dt;
+    voiced=speaking?voiced+dt:0;
+    strong=voice>=.45?strong+dt:0;
+    cooldown=Math.max(0,cooldown-dt);
+    age+=dt;
+    const approach=(v,to,tau)=>v+(to-v)*-Math.expm1(-dt/tau);
+    // Hold through consonants. A longer breath allows a new onset.
+    if(speaking||quiet>.22)level=approach(level,voice,voice>level ? .22 : .45);
+    if(speaking)base=approach(base,voice,2);
+    if(quiet>=.45){
+      armed=accentReady=true;
+      base=approach(base,0,.6);
+    }
+    const onset=armed&&voiced>=.12&&level>=.18;
+    const stress=accentReady&&strong>=.12&&level-base>=.14;
+    if(onset||stress){
+      armed=false;
+      if(stress||voice>=.45)accentReady=false;
+      if(!cooldown){
+        amount=stress?1:.67;
+        sign=-sign;age=0;cooldown=1.1;
+      }
+    }
+    lean=approach(lean,quiet>=.45?0:Math.min(1,level*1.6),quiet>=.45 ? .30 : .19);
+    if(lean<.0001&&quiet>=.45)lean=0;
+    const beat=age<.46?amount*Math.sin(Math.PI*age/.46)**2:0;
+    return {lean,beat,tilt:sign*.015*beat};
+  }
+  return {step,reset};
+}
+
 export function conversationMotion(random=Math.random) {
   let listen=0, emphasis=0, focus=0, phase=0, cycle=4.8, depth=1;
   let rest=0, from=0, to=0, age=0, duration=1.6, pause=.65, weight=0;

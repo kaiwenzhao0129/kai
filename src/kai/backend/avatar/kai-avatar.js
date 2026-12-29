@@ -855,6 +855,8 @@ class Avatar {
       this.pointerGaze = null; // let the cursor's last glance go
     } else {
       o.target = 0;
+      // Never bake a partially rotated wardrobe pose into the 2D layers.
+      if (this.presentation?.state.mode === "puppet") o.yaw = 0;
     }
     const canvas = this.renderer.domElement;
     canvas.style.cursor = active ? "grab" : "";
@@ -1310,8 +1312,13 @@ export async function boot({ container, feed = true, onStatus, onError,
   // teach the panel about the avatar.
   const hud = (hudContainer ?? document.body).querySelector(".kai-hud");
   if (hud) {
-    const sync = () => avatar.setOrbit(!hud.classList.contains("collapsed"));
-    new MutationObserver(sync).observe(hud, { attributes: true, attributeFilter: ["class"] });
+    // The dock stays expanded when its tab or the settings sheet closes.
+    const sync = () => avatar.setOrbit(!hud.classList.contains("collapsed") && !hud.closest("[hidden]"));
+    const observer = new MutationObserver(sync);
+    observer.observe(hud, { attributes: true, attributeFilter: ["class", "hidden"] });
+    for (let parent = hud.parentElement; parent; parent = parent.parentElement) {
+      observer.observe(parent, { attributes: true, attributeFilter: ["hidden"] });
+    }
     sync();
   }
 
@@ -1366,6 +1373,7 @@ export async function boot({ container, feed = true, onStatus, onError,
   // no mouse it simply never fires, leaving the autonomous look-around in charge.
   let lastLook = 0;
   window.addEventListener("mousemove", (e) => {
+    if(e.target?.closest?.(".kai-views .habits"))return;
     const now = performance.now();
     if (now - lastLook < 60) return;
     lastLook = now;

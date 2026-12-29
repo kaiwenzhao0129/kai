@@ -1,3 +1,5 @@
+import {period,planRoutine} from "./day-routines.js";
+import {activities,activityDuration} from "./room-activities.js";
 import {chooseIdle,softSmile} from "./idle-reactions.js";
 import {patPose} from "./pat-pose.js";
 // Local performance cues only. The feed remains the authority on Kai's mood.
@@ -7,9 +9,17 @@ export const cues = {
   nod: ["Double nod", 1.55], shake: ["Shake head", 1.65], glance: ["Look around", 3.6],
   sigh: ["Deep breath", 3.8], yawn: ["Yawn", 3.5], doze: ["Doze off", 5.2],
   softSmile: ["Soft smile", 2.75],
+  hello: ["Wave hello", 2.65], grateful: ["Hand to heart", 2.45],
+  leftWave: ["Left-hand wave", 2.55], welcome: ["Two-hand hello", 2.8],
+  heartfelt: ["Both hands to heart", 2.95],
+  stretch: ["Slow stretch", 3.95], hairTuck: ["Tuck hair", 2.95],
+  sleepyRub: ["Sleepy eye rub", 3.35],
+  ...activities,
 };
 const ease = x => (1-Math.cos(Math.PI*Math.max(0,Math.min(1,x))))/2;
-const initial = () => ({x:0,y:0,tilt:0,zoom:0,eyes:0,blink:0,blinkLeft:0,
+const initial = () => ({stretch:0,tuck:0,brush:0,rub:0,circle:0,
+  hand:0,waveArc:0,shy:0,leftHand:0,leftArc:0,stack:0,
+  x:0,y:0,tilt:0,zoom:0,eyes:0,blink:0,blinkLeft:0,
   happy:0,smile:0,laugh:0,aa:0,oh:0,blush:0,spark:0,heart:0,sleep:0,alert:0});
 
 function keyframe(name,t) {
@@ -18,6 +28,49 @@ function keyframe(name,t) {
   const pulse=(a,b,c)=>hold(a,b,b,c);
   const beat=hold(0,.24,.61,1);
   switch(name){
+    case "stretch":
+      p.stretch=hold(.04,.35,.57,.94);
+      p.hand=hold(.085,.32,.58,.91);p.leftHand=hold(.108,.35,.61,.935);
+      p.tilt=.029*pulse(.12,.45,.7)-.015*pulse(.68,.81,.98);
+      p.y=.009*pulse(0,.1,.23)-.023*p.stretch+.006*pulse(.78,.88,1);
+      p.blink=.56*hold(.14,.26,.61,.77)+.44*hold(.29,.39,.48,.58);
+      p.smile=.42*beat;p.oh=.18*pulse(.51,.71,.87);break;
+    case "hairTuck":
+      p.tuck=hold(.01,.21,.67,.93);p.leftHand=-hold(.04,.266,.62,.92);
+      p.brush=hold(.29,.57,.69,.93);
+      p.tilt=-.048*pulse(.07,.42,.84);p.eyes=.32*pulse(0,.18,.46);
+      p.blink=pulse(.4,.465,.57);p.smile=.36*pulse(.33,.68,.96);break;
+    case "sleepyRub":
+      p.rub=hold(.025,.19,.65,.92);p.hand=-hold(.065,.272,.607,.845);
+      p.circle=hold(.275,.32,.565,.61)*Math.sin((t-.275)*12*Math.PI);
+      p.blink=hold(.055,.178,.76,.91);p.tilt=-.039*beat;
+      p.y=.015*beat;p.oh=.14*pulse(.5,.68,.84);break;
+    case "leftWave":
+      p.leftHand=hold(.03,.24,.715,.955);
+      p.leftArc=hold(.19,.29,.62,.76)*Math.sin((t-.205)*Math.PI*9.4)*(1-.52*t);
+      p.smile=.78*beat;p.tilt=-.032*beat;p.blink=pulse(.72,.775,.83);
+      p.y=-.008*pulse(.015,.21,.5);break;
+    case "welcome":
+      p.hand=hold(.015,.21,.72,.925);
+      p.leftHand=hold(.048,.255,.75,.97);
+      p.waveArc=.83*hold(.17,.29,.57,.74)*Math.sin((t-.205)*Math.PI*8);
+      p.leftArc=.66*hold(.22,.34,.6,.78)*Math.sin((t-.255)*Math.PI*7.7);
+      p.tilt=.023*pulse(.05,.35,.84);p.y=-.012*pulse(.045,.25,.55);
+      p.smile=.93*beat;p.blush=.28*beat;p.blink=pulse(.75,.8,.85);break;
+    case "heartfelt":
+      p.hand=-hold(.01,.215,.735,.965);
+      p.leftHand=-hold(.046,.26,.68,.892);p.stack=-p.hand;
+      p.smile=.75*beat;p.blush=.46*beat;p.tilt=-.032*beat;
+      p.y=.017*pulse(.2,.435,.79);p.blink=hold(.27,.35,.48,.58);break;
+    case "hello":
+      p.hand=hold(.025,.235,.73,.955);
+      p.waveArc=hold(.19,.28,.64,.765)*Math.sin((t-.2)*Math.PI*9)*(1-.5*t);
+      p.smile=.82*beat;p.tilt=.037*beat;p.y=-.009*pulse(.01,.2,.48);
+      p.blink=pulse(.72,.765,.82);break;
+    case "grateful":
+      p.hand=-hold(.03,.245,.68,.95);
+      p.smile=.74*beat;p.blush=.42*beat;p.tilt=-.032*beat;
+      p.y=.019*pulse(.2,.41,.71);p.blink=hold(.25,.33,.44,.54);break;
     case "softSmile":
       Object.assign(p,softSmile(t)); break;
     case "wink":
@@ -25,6 +78,7 @@ function keyframe(name,t) {
       p.smile=hold(.01,.14,.61,.92);
       p.spark=hold(.18,.3,.53,.91); p.blush=.55*beat; p.y=-.012*pulse(.02,.3,.64); break;
     case "giggle": {
+      p.shy=hold(0,.26,.59,.92);p.hand=-p.shy;
       const laugh=pulse(.08,.19,.32)+.68*pulse(.29,.38,.52)+.38*pulse(.5,.59,.76);
       p.smile=hold(0,.12,.79,1);
       p.happy=hold(.09,.17,.55,.68);
@@ -40,6 +94,8 @@ function keyframe(name,t) {
       p.smile=hold(.19,.32,.75,.99);
       p.y=.03*beat; p.tilt=-.075*beat; p.blink=hold(.22,.31,.42,.52); break;
     case "adore":
+      p.hand=-hold(.05,.27,.69,.95);
+      p.leftHand=-hold(.09,.31,.635,.875);p.stack=-p.hand;
       p.smile=hold(.01,.12,.82,1); p.happy=hold(.12,.2,.53,.66);
       p.heart=hold(.08,.24,.66,.97);
       p.zoom=.046*beat; p.blush=beat; p.tilt=-.055*beat; break;
@@ -71,7 +127,30 @@ function keyframe(name,t) {
   return p;
 }
 
+function welcomeFrame(name,t,band){
+  const f=keyframe(name,t);
+  const lift=Math.sin(Math.PI*t)**2;
+  if(band==="morning"){
+    f.y-=.007*Math.sin(Math.PI*Math.min(1,t*1.8))**2;
+    f.tilt+=.012*lift;
+  }else if(band==="afternoon"){
+    f.y+=.008*Math.sin(Math.PI*Math.min(1,t*1.5))**2;
+  }else if(band==="evening"){
+    f.waveArc*=.72;f.tilt-=.012*lift;
+    f.blush=Math.max(f.blush,.24*lift);
+  }else if(band==="night"){
+    f.smile*=.6;f.tilt*=.55;f.y=.009*lift;
+    f.blink=.44*ease((t-.16)/.23)*ease((.78-t)/.29);
+  }
+  return f;
+}
+function welcome(name,now,band){
+  const rate={morning:.93,afternoon:1,evening:1.1,night:1.22}[band]??1;
+  return {name,since:now,band,duration:cues[name][1]*rate};
+}
 export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHours()){
+  let trial=null;
+  let welcomeUntil=null;
   let previousEmotion="neutral";
   let lastSeen=-Infinity, absentSince=null, armed=false;
   function disarm(){
@@ -104,13 +183,26 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
   }
   let idleSince=0,warmUntil=0,playfulAfter=0,sleepyAfter=0;
   const recent=[];
+  const daily={stretch:150,hairTuck:75,sleepyRub:135,
+    ...Object.fromEntries(Object.entries(activities).map(([name,v])=>[name,v[2]]))};
+  const ready={stretch:0,hairTuck:0,sleepyRub:0};
+  let dailyAfter=0;
+  let follow=null,routineAfter=0,lastOpening=null,companyUntil=0;
+  // One interrupted activity, held only for the current visible conversation.
+  let bookmark=null;
   let warmth=null, hiddenAt=null, greeting=null, lastGreeting=-Infinity;
   let play=null, next=0, pose=initial(), previousActivity="idle", manual=false;
   function start(name,now,requested=true){
     if(!Object.hasOwn(cues,name))return false;
+    trial=null;
+    bookmark=null;
     warmth=greeting=null;
     manual=requested;
-    if(requested){idleSince=now;disarm();}
+    if(requested){idleSince=now;disarm();follow=null;companyUntil=0;}
+    if(Object.hasOwn(daily,name)){
+      ready[name]=now+daily[name];dailyAfter=now+40;
+      if(name==="sleepyRub")sleepyAfter=now+105;
+    }
     if(name==="wink"||name==="giggle")playfulAfter=now+40;
     if(name==="yawn"||name==="doze")sleepyAfter=now+(name==="doze"?120:60);
     play={name,since:now,duration:cues[name][1]};
@@ -120,26 +212,44 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     return true;
   }
   function stop(now){
+    trial=null;
+    bookmark=null;
+    follow=null;companyUntil=0;
     disarm();
     idleSince=now;warmUntil=0;
     warmth=greeting=hiddenAt=null;
     play=null;pose=initial();next=now+9+random()*9;
   }
   // The avatar clock may pause in a hidden tab. Measure absence separately.
-  function visibility(hidden,wall,now){
+  function visibility(hidden,wall,now,memory){
     disarm();
+    if(!Number.isFinite(wall)){hiddenAt=null;return;}
     if(hidden){
+      memory?.dismiss();
+      welcomeUntil=null;
+      trial=null;
+      bookmark=null;
+      follow=null;companyUntil=0;
       hiddenAt??=wall;
       warmth=greeting=null;
       return;
     }
-    const away=hiddenAt!==null && wall-hiddenAt>=8;
+    const away=hiddenAt===null?0:wall-hiddenAt;
     hiddenAt=null;
-    if(!away)return;
+    if(away<8)return;
     stop(now);
-    if(wall-lastGreeting>=20)greeting={since:now,wall};
+    if(wall-lastGreeting<20)return;
+    // A resume replaces the short tab wave. No history of tab switches is saved.
+    if(away>=1200&&memory?.resume()){
+      welcomeUntil=wall+6;
+      return;
+    }
+    greeting={since:now,wall};
   }
   function pat(now,side){
+    trial=null;
+    bookmark=null;
+    follow=null;companyUntil=now+130;
     disarm();
     idleSince=now;warmUntil=now+30;
     const repeat=play?.name==="pet" && now-play.since<1.65;
@@ -150,21 +260,85 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     manual=true;
     next=now+12+random()*10;
   }
-  return {start,stop,pat,visibility,observe,get name(){return play?.name??null;},
-    sample(a,auto,motion,dt,tracking=false){
-      const now=a.time, activity=a.currentActivity;
+  return {start,stop,pat,visibility,observe,get name(){return trial?.name??play?.name??null;},
+    get previewing(){return !!trial;},
+    endPreview(){trial=null;},
+    preview(name,now,hour,pointer){
+      if(play||bookmark||follow||greeting||warmth||!period(hour)||
+        !["softSmile","hello","heartfelt","grateful","leftWave","welcome"].includes(name))return false;
+      trial=welcome(name,now,period(hour));
+      trial.pointer=pointer;
+      return true;
+    },
+    get continuation(){return play?.continuation;},
+    age(now){const active=trial??play;return active?Math.max(0,now-active.since):0;},
+    idleSeconds(now){return Math.max(0,now-idleSince);},
+    sample(a,auto,motion,dt,tracking=false,playback=false,room=null){
+      const now=a.time, activity=playback?"speaking":a.currentActivity;
       if(!next)stop(now);
       if(play && now-play.since>=play.duration)play=null;
       const quiet=a.quietMode||a.restingTogether||a.consolidationActive||document.hidden||!motion;
       const directed=a.pointerGaze?.until>now || !!a.gazeBase?.yaw ||
         (!!a.gazeBase?.pitch && a.gazeBase.pitch!==.05);
       const blocked=tracking||directed||!auto||quiet||activity!=="idle";
+      const memory=room?.memory;
+      const wall=Number.isFinite(room?.wall)?room.wall:now;
+      if(memory?.pending){
+        welcomeUntil??=wall+6;
+        if(wall>=welcomeUntil||wall<lastGreeting+20||wall<welcomeUntil-6.001||
+          room.preview||directed)memory.dismiss();
+      }else welcomeUntil=null;
+      if(trial){
+        const t=(now-trial.since)/trial.duration;
+        const existingPointer=trial.pointer&&trial.pointer===a.pointerGaze&&a.pointerGaze.until>now;
+        if(!tracking&&auto&&!quiet&&activity==="idle"&&(!directed||existingPointer)&&
+          !room?.preview&&!greeting&&t>=0&&t<1&&dt>=0&&dt<=.25&&
+          ["neutral","happy","relaxed","excited"].includes(a.currentEmotion)){
+          return welcomeFrame(trial.name,t,trial.band);
+        }
+        trial=null;
+      }
+      if(memory?.pending&&(quiet||!auto||activity!=="idle"||greeting||play||tracking||
+        !["neutral","happy","relaxed","excited"].includes(a.currentEmotion)))memory.dismiss();
+      const gap=!Number.isFinite(dt)||dt<0||dt>.25;
+      const talking=activity==="listening"||activity==="thinking"||activity==="speaking";
+      const interrupted=play&&!manual&&!play.continuation&&talking&&previousActivity==="idle";
+      if(interrupted){
+        const age=now-play.since;
+        const {name,duration}=play;
+        if(age>=.4&&age<duration-1.25&&(name==="book"||name==="windowLook"||(name==="tea"&&age<1.13))){
+          bookmark={name,secondPage:name==="book"&&age>=4.64,expires:now+55,returnAt:null};
+        }
+      }
+      if(bookmark){
+        const present=bookmark.name==="windowLook"?room?.window:room?.props;
+        if(!present||room.preview||quiet||gap||tracking||directed||!auto||greeting||now>=bookmark.expires||
+          !["neutral","happy","relaxed","excited"].includes(a.currentEmotion)||
+          (!talking&&activity!=="idle")||(talking&&bookmark.returnAt!==null&&now-bookmark.idleAt>.35)){
+          bookmark=null;
+        }else if(talking)bookmark.returnAt=null;
+        else if(bookmark.returnAt===null){
+          bookmark.idleAt=now;
+          bookmark.returnAt=now+4.5+random()*2.5;
+          next=Math.max(next,bookmark.returnAt+3);
+        }
+      }
+      if(blocked||gap||greeting||previousEmotion!==a.currentEmotion){
+        if(follow)next=Math.max(next,now+9);
+        follow=null;
+      }
+      if(gap&&!manual)play=null;
+      if(quiet||!auto||gap||activity!=="idle")companyUntil=0;
+      if(gap){idleSince=now;next=Math.max(next,now+4);}
+      if(play&&Object.hasOwn(daily,play.name)&&(gap||quiet||activity!=="idle"))play=null;
       if(directed||!auto||quiet||activity!=="idle")disarm();
       if(blocked||previousActivity!==activity)idleSince=now;
       if(quiet||!auto)warmUntil=0;
       else if(previousActivity==="speaking"&&activity==="idle"&&
         ["happy","excited","relaxed"].includes(String(a.currentEmotion).trim().toLowerCase())){
         warmUntil=now+30;
+        companyUntil=now+130;
+        memory?.learn("chat");
       }
       if(warmth||greeting){
         const friendly=["neutral","relaxed","happy","excited"].includes(
@@ -178,13 +352,53 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
         (previousActivity!==activity&&activity!=="idle")))play=null;
       if(previousActivity!==activity&&activity==="idle")next=Math.max(next,now+2);
       if(!play&&auto&&!quiet){
+        if(bookmark&&!blocked&&bookmark.returnAt!==null&&now>=bookmark.returnAt){
+          const resume=bookmark;
+          start(resume.name,now,false);
+          play.continuation=resume.secondPage?"second":"return";
+          play.duration=activityDuration(play.name,play.continuation);
+        }
+        if(memory?.pending&&!blocked&&!gap&&now-idleSince>=1.2){
+          const hour=localHour(),name=memory.greeting(hour);
+          if(name){
+            lastGreeting=wall;
+            start(name,now,false);
+            play=welcome(name,now,period(hour));
+          }
+        }
         if(activity!=="speaking"&&previousEmotion!=="surprised"&&a.currentEmotion==="surprised"&&!a.hasExpression?.("surprised")) start("surprise",now,false);
-        else if(!blocked&&now>next){
-          const choice=chooseIdle(a.currentEmotion,recent,random,{
-            hour:localHour(),idle:now-idleSince,warm:now<warmUntil,
+        else if(!play&&!blocked&&now>next&&!greeting){
+          const hour=localHour(),band=period(hour),idle=now-idleSince;
+          const calm=["neutral","happy","relaxed"].includes(String(a.currentEmotion??"neutral").trim().toLowerCase());
+          const available=n=>now>=(ready[n]??0)&&
+            (!["doze","yawn","sleepyRub"].includes(n)||now>=sleepyAfter)&&
+            (n==="windowLook"?room?.window:!Object.hasOwn(activities,n)||room?.props);
+          let choice;
+          if(follow&&room&&calm&&band===follow.band&&now<follow.expires&&available(follow.name))
+            choice=follow.name;
+          follow=null;
+          if(!choice&&room&&calm&&now>=routineAfter&&now>=dailyAfter){
+            const pair=planRoutine(band,idle,now<companyUntil,recent,lastOpening,available,random,memory?.favorite(band));
+            if(pair){
+              choice=lastOpening=pair[0];
+              follow={name:pair[1],band,expires:now+20,from:now+cues[choice][1],warm:now<companyUntil};
+              routineAfter=now+210+random()*120;
+              companyUntil=0;
+            }
+          }
+          choice??=chooseIdle(a.currentEmotion,recent,random,{
+            room:room&&now>=dailyAfter?{...room,ready,now}:null,
+            tuck:now>=dailyAfter&&now>=ready.hairTuck,
+            stretch:now>=dailyAfter&&now>=ready.stretch,
+            rub:now>=dailyAfter&&now>=ready.sleepyRub,
+            hour,idle,warm:now<warmUntil,
             playful:now>=playfulAfter,sleepy:now>=sleepyAfter
           });
-          if(choice)start(choice,now,false);
+          if(choice){
+            start(choice,now,false);
+            // Only the paired beat can use the shorter pause.
+            if(follow)next=now+play.duration+(band==="night"?3:1.5)+random()*2.5;
+          }
           else next=now+7+random()*8;
         }
       }
@@ -192,7 +406,23 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
       previousEmotion=a.currentEmotion;
       const target=play?.name==="pet"
         ? {...initial(),...patPose(now-play.since,play.side)}
+        : play?.band?welcomeFrame(play.name,(now-play.since)/play.duration,play.band)
         : play?keyframe(play.name,(now-play.since)/play.duration):initial();
+      if(bookmark&&bookmark.returnAt!==null&&!play){
+        const t=now-bookmark.idleAt;
+        const release=ease((t-.6)/.9)*ease((3.3-t)/1.8);
+        target.y=-.004*release;
+        target.tilt=.012*release;
+        target.smile=(a.currentEmotion==="neutral"?.08:.21)*release;
+      }
+      if(follow&&!play&&now>follow.from&&now<next){
+        // A single easy breath bridges the two actions. Keep the lids free to blink.
+        const u=(now-follow.from)/(next-follow.from),w=Math.sin(Math.PI*u)**2;
+        target.y=-.004*w;
+        target.tilt=(follow.band==="night"?.013:-.008)*w;
+        if(follow.warm)target.smile=.18*w;
+        if(follow.band==="night")target.blink=.14*w;
+      }
       if(warmth){
         // Overlap the pat's release so the smile never has to restart.
         const t=now-warmth.since;
@@ -211,9 +441,26 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
           target.eyes=greeting.arrival?0:-.18*w*w;
           target.tilt=.02*w; target.y=greeting.arrival?-.009*w:.008*w;
           target.smile=(greeting.arrival ? .45 : .35)*w; target.blush=.12*w;
+          if(!greeting.arrival){
+            const u=(t-.15)/1.05;
+            target.hand=ease(u/.39)*ease((1-u)/.38);
+            target.waveArc=.55*w*Math.sin(u*3*Math.PI);
+          }
         }
       }
-      const k=1-Math.exp(-Math.min(.1,dt)*28);
+      if(pose.rub>.35&&!quiet&&!gap)target.blink=Math.max(target.blink,Math.min(1,pose.rub*1.4));
+      if(quiet||gap){
+        for(const key of ["rub","circle","tuck","brush","stretch"])pose[key]=target[key]=0;
+        pose.hand=pose.waveArc=pose.shy=target.hand=target.waveArc=target.shy=0;
+        pose.leftHand=pose.leftArc=pose.stack=target.leftHand=target.leftArc=target.stack=0;
+      }
+      const wave=["hello","leftWave","welcome"].includes(play?.name);
+      if((activity==="speaking"&&play?.name==="giggle")||
+        (["sad","angry"].includes(a.currentEmotion)&&wave)){
+        target.hand=target.waveArc=target.shy=0;
+        if(wave)target.smile=target.leftHand=target.leftArc=0;
+      }
+      const k=1-Math.exp(-Math.min(.1,Number.isFinite(dt)?Math.max(dt,0):0)*28);
       for(const key in pose) pose[key]+=(target[key]-pose[key])*k;
       return pose;
     }};

@@ -26,6 +26,7 @@ from kai.backend.camera_monitor import CameraMonitor
 from kai.backend.device import Device, Touches
 from kai.backend.errors import install_handlers
 from kai.backend.fleet import FleetMonitor
+from kai.backend.habit_sync import install_habit_sync
 from kai.backend.interface import Interface
 from kai.backend.memory_worker import ConsolidationStatus
 from kai.backend.personas import PersonaService
@@ -818,6 +819,7 @@ def create_app(
         return await call_next(request)
 
     install_auth(app, resolved_config.backend)
+    install_habit_sync(app, resolved_config)
     install_handlers(app)
     app.include_router(system.router)
     app.include_router(chat.router)

@@ -189,6 +189,7 @@ def _cookie_readable(path: str) -> bool:
 
 COOKIE_POSTS = frozenset(
     {
+        "/companion/habits/sync",  # bounded presentation preferences only
         "/vision/camera/direction",
         "/chat/stream",
         "/chat/voice",

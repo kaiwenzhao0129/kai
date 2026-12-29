@@ -1,10 +1,22 @@
+import { roomActivities, placement, gripPose } from "./room-activities.js";
+import { drawProp } from "./room-props.js";
+import { conversationGestures } from "./conversation-gestures.js";
+import { armPlates, armBase } from "./arm-plates.js";
+import { handMotion, drawArm } from "./hand-motion.js";
+import { posture } from "./posture.js";
+import { secondaryMotion } from "./secondary-motion.js";
+import { trimLayers, tails, ear, outfit } from "./portrait-parts.js";
 import { turnCues } from "./listening-cue.js";
 import { headSide } from "./pat-pose.js";
 import { directionInput } from "./direction.js";
+import { eyeActing } from "./eye-acting.js";
+import { calibration } from "./calibration.js";
 import { faceBoundary, expressionLayers, drawMood, lids } from "./expression-layers.js";
 import { Vector3 } from "three";
-import { conversationMotion, followThrough } from "./conversation-motion.js";
+import { conversationMotion, followThrough, phraseMotion } from "./conversation-motion.js";
 import { mountSample } from "./frame-sample.js";
+import {familiarity,memoryKey} from "./familiarity.js";
+import {habitPanel} from "./habit-panel.js";
 import { cues, reactionPlayer, accents } from "./reactions.js";
 
 // Blend common expressions from cropped tiles. Model-specific expressions
@@ -89,7 +101,16 @@ function plates(a,camera,w,h) {
       layer.width=0;
     }
     for(const eye of eyes)eye.rotation.x=eye.rotation.y=0;
-    const base=shot(), variants={};
+    const parts=hair?trimLayers(meshes,shot,surface,w,h):null;
+    const base=parts?.base??shot(), variants={};
+    let arm=null,left=null;
+    if(parts){
+      try{
+        arm=armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight);
+        left=armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,"left");
+      }
+      catch(error){console.warn("Hand layers unavailable",error);}
+    }
     // Keep only pixels around each changed feature. The two channels can
     // then overlap in time without the mouth undoing a blink.
     const raw=base.getContext("2d").getImageData(0,0,w,h).data;
@@ -118,7 +139,7 @@ function plates(a,camera,w,h) {
       if(name in gaze)for(const eye of eyes)eye.rotation.x=eye.rotation.y=0;
       else em.setValue(preset,0);
     }
-    return {room,base,variants,hair,movement:conversationMotion(),follow:followThrough(),
+    return {room,base,variants,hair,parts,arm,left,routine:roomActivities(),hands:handMotion(),leftHand:handMotion(),posture:posture(),sway:secondaryMotion(),movement:conversationMotion(),follow:followThrough(),
       boundary:faceBoundary(variants),expression:expressionLayers()};
   } finally {
     for(const m of meshes)m.visible=true;
@@ -135,28 +156,65 @@ function paint(ctx,p,a,motion,cue,dt) {
   ctx.clearRect(0,0,w,h);
   ctx.drawImage(p.room,0,0);
   const time=a.time;
-  const {breath,listen,focus,emphasis,shift}=p.movement(a,dt,cue.ambient);
+  const {breath,listen,focus,shift}=p.movement(a,dt,cue.ambient);
+  const routine=p.routine(cue.reaction,cue.age,dt,motion>0&&!document.hidden&&
+    !a.quietMode&&!a.restingTogether&&!a.consolidationActive,cue.continuation);
+  if(routine){
+    cue={...cue,tilt:cue.tilt+routine.tilt,y:cue.y+routine.dip,x:cue.x+(routine.shift??0),
+      blink:Math.max(cue.blink,routine.blink),eyes:cue.eyes+routine.yaw/.15,
+      eyePitch:cue.eyePitch+routine.pitch};
+  }
+  const {lean,beat,tilt:accent}=cue.phrase;
   const express=a.presentation.express;
   const face=p.expression(a,cue,dt,express,motion>0&&!a.quietMode&&!a.consolidationActive);
   const k=Math.min(motion,1.1);
-  const tilt=motion*(.015*shift+a.poseCurrent.tilt*.33+.023*listen)+cue.tilt*k;
+  const tilt=motion*(.015*shift+a.poseCurrent.tilt*.33+.023*listen)+(cue.tilt+accent)*k;
   const x=motion*.008*shift+k*w/h*cue.x*.55;
   const follow=p.follow(a,dt,Math.max(focus,cue.settle),tilt,x,motion,cue.authored,cue.target);
   const yaw=follow.yaw+cue.eyes*.15*Math.min(1,motion);
-  const pitch=follow.pitch+.036*cue.look*Math.min(1,motion);
+  const pitch=follow.pitch+cue.eyePitch*Math.min(1,motion);
   const vertical=pitch/(pitch>0 ? .12 : .1);
   const horizontal=yaw/.15;
   const total=Math.max(1,Math.abs(horizontal)+Math.abs(vertical));
   const vy=vertical/total,hx=horizontal/total/Math.max(.001,1-Math.abs(vy));
   ctx.save();
   ctx.translate(w/2+h*(x+follow.dx),
-    h*(.71+follow.dy+motion*(-.003*breath-.004*listen+.006*emphasis)+k*cue.y));
+    h*(.71+follow.dy+motion*(-.003*breath-.004*listen)+k*(cue.y+.003*lean-.006*beat)));
   ctx.rotate(tilt+follow.roll);
-  const scale=1+motion*(.024+.025*listen+.004*breath+.005*emphasis)+k*cue.zoom;
+  const scale=1+motion*(.024+.025*listen+.004*breath)+k*(cue.zoom+.009*lean+.004*beat);
   ctx.scale(scale,scale);
   ctx.translate(-w/2,-.71*h);
+  const paused=a.quietMode||a.restingTogether||a.consolidationActive||document.hidden;
+  const body=p.parts&&p.posture({motion:paused?0:k,roll:tilt+follow.roll,
+    side:x+follow.dx,dip:cue.y*k,shift,listen:cue.authored?0:listen,
+    think:cue.think,beat,lean,settle:cue.settle,accent},dt);
+  if(body)ctx.translate(h*body.headX,h*body.headY);
   p.transform=ctx.getTransform();
-  if(p.hair){
+  let gesture=p.arm&&p.hands(cue,dt,!paused&&motion>0);
+  let left=p.left&&p.leftHand({hand:cue.leftHand,waveArc:cue.leftArc,stack:cue.stack,
+    stretch:cue.stretch,tuck:cue.tuck,brush:cue.brush,offer:cue.leftOffer,
+    care:cue.care,fidget:cue.fidget,fingerShift:cue.fingerShift},dt,!paused&&motion>0);
+  const mouth=p.variants.aa;
+  const lip=mouth?(mouth.t+mouth.tile.height*.47)*1000/h:380;
+  const prop=routine&&p.arm&&p.left&&placement(routine,(lip>310&&lip<460?lip:380)-7,breath*3);
+  if(prop){
+    gesture=prop.right&&{anchor:gripPose(p.arm,prop.right,h,body,prop.alpha)};
+    left=prop.left&&{anchor:gripPose(p.left,prop.left,h,body,prop.alpha)};
+  }
+  let chest=0;
+  if(p.parts){
+    const perk=.62*listen+.85*cue.alert+.75*cue.heart-.95*cue.sleep+
+      (cue.reaction==="curious"?.85:0)-(a.currentEmotion==="sad"?.65:0);
+    const secondary=p.sway({motion:paused?0:k,roll:tilt+follow.roll,x:x+follow.dx+body.headX,
+      y:k*(cue.y-.006*beat-.004*listen)+follow.dy+body.headY,yaw,breath,perk,laugh:cue.laugh},dt);
+    secondary.brush=cue.brush;
+    secondary.earR+=.045*cue.brush;
+    tails(ctx,p.hair,secondary);
+    ear(ctx,p.parts.earL,secondary.earL);
+    ear(ctx,p.parts.earR,secondary.earR);
+    chest=secondary.chest;
+    outfit(ctx,gesture||left?{...p.parts,base:armBase(p,gesture,left)}:p.parts,secondary,h,body);
+  }else if(p.hair){
     const {tile,l,t,span}=p.hair;
     ctx.save();
     ctx.translate(l,t);
@@ -164,7 +222,7 @@ function paint(ctx,p,a,motion,cue,dt) {
     ctx.drawImage(tile,0,0);
     ctx.restore();
   }
-  ctx.drawImage(p.base,0,0);
+  if(!p.parts)ctx.drawImage(p.base,0,0);
   const half=!!p.variants.halfLid;
   const [mid,closed]=lids(face.blink,half);
   const [squint,joy]=lids(face.eyes,half);
@@ -190,6 +248,15 @@ function paint(ctx,p,a,motion,cue,dt) {
   }
   ctx.globalAlpha=1;
   accents(ctx,p,cue,time,express*Math.min(1,motion));
+  // Expression patches include skin around the mouth. Keep fingertips in
+  // front of the chin even when those patches change mid-laugh.
+  if(prop){
+    if(gesture)drawArm(ctx,p.arm,gesture,h,chest,body,"forearm");
+    if(left)drawArm(ctx,p.left,left,h,chest,body,"forearm");
+    drawProp(ctx,routine,prop,w,h);
+  }
+  if(gesture)drawArm(ctx,p.arm,gesture,h,chest,body,prop?"hand":"all");
+  if(left)drawArm(ctx,p.left,left,h,chest,body,prop?"hand":"all");
   ctx.restore();
 }
 
@@ -217,7 +284,7 @@ function side(ctx,source,right,title){
   ctx.restore();
 }
 const labels = {classic:"Classic", studio:"VTuber 3D", puppet:"VTuber 2D"};
-const key = "kai.presentation.v1";
+const key = "kai.presentation.v2";
 
 function controls(panel, select, compare, trigger) {
   const box = document.createElement("div");
@@ -240,6 +307,39 @@ function controls(panel, select, compare, trigger) {
 .kai-views .reactions label {grid-column:1/-1;justify-content:flex-start}
 .kai-views .reactions input {width:18px}
 #camera-indicator[data-following]::after {content:" · Motion on"}
+.kai-views .reactions button:disabled {opacity:.5}
+.kai-views:has(.habits[open]) {max-height:calc(100dvh - 124px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:10px}
+.kai-views .habits summary {cursor:pointer;min-height:48px;line-height:48px}
+.kai-views .habits label {min-height:48px}
+.kai-views .habits button {min-height:48px;padding:7px;white-space:normal}
+.kai-views .habits .bands {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.kai-views .habits button:not([aria-pressed=true]):not(.try) {background:#203739;color:#eefaf4;border:1px solid #88aaa4}
+.kai-views .habits .forget {margin-top:8px;width:100%}
+.kai-views .habits .try {width:100%}
+.kai-calibration {position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#102b30;color:#fff7ed}
+.kai-calibration .aim {position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;border:8px solid #cdf8e9;border-radius:50%;box-shadow:0 0 0 18px #72d0b332;background:#58b7a2}
+.kai-calibration section {position:absolute;left:50%;transform:translateX(-50%);width:min(90%,600px);text-align:center;font:18px/1.35 system-ui}
+.kai-calibration h2,.kai-calibration p {margin:6px;color:inherit}
+.kai-calibration small {letter-spacing:.2em;color:#aff0d6}
+.kai-calibration progress {width:70%;accent-color:#66d6b6}
+.kai-calibration footer {display:flex;justify-content:center;gap:12px;margin-top:12px}
+.kai-calibration button {min-width:120px;min-height:52px;border:1px solid #aff0d6;border-radius:14px;color:#aff0d6;background:#143839;font:600 18px system-ui}
+.kai-calibration footer button:last-child {background:#aff0d6;color:#123330}
+.kai-calibration footer button:disabled {opacity:.4}
+.kai-calibration .gaze-preview:not([hidden]) {display:flex;gap:4vmin;justify-content:center;position:absolute;inset:5% 0 45%;align-items:center}
+.kai-calibration .gaze-preview :is(canvas,.targets) {width:min(43vw,48dvh);aspect-ratio:1;height:auto;border:1px solid #65a196;border-radius:8%;background:#173c40}
+.kai-calibration .targets {position:relative;background-image:linear-gradient(#42736c,#42736c),linear-gradient(#42736c,#42736c);background-size:1px 68%,68% 1px;background-repeat:no-repeat;background-position:center}
+.kai-calibration .targets button {position:absolute;transform:translate(-50%,-50%);min-width:29%;min-height:max(48px,17%);padding:0;font:600 clamp(14px,2.4vmin,34px) system-ui;text-transform:capitalize;border-radius:18px}
+.kai-calibration .targets button.weak {border-color:#ffcb83;color:#ffcb83}
+.kai-calibration .targets button.current {background:#ffce81;color:#102b30;border-color:#ffe7bf;box-shadow:0 0 0 6px #ffce8126}
+.kai-calibration .targets i {position:absolute;transform:translate(-50%,-50%);z-index:1;width:4%;aspect-ratio:1;border-radius:50%;background:#ffce81;box-shadow:0 0 0 6px #ffce8130;pointer-events:none}
+@media(min-width:1300px) and (min-height:1100px){
+  .kai-calibration section {width:min(88%,1100px);font-size:34px}
+  .kai-calibration h2 {font-size:1.7em}
+  .kai-calibration .aim {width:84px;height:84px;border-width:14px}
+  .kai-calibration footer {gap:26px;margin-top:28px}
+  .kai-calibration button {min-width:240px;min-height:104px;font-size:34px;border-radius:28px}
+}
 .kai-comparing #stage :is(.scene-shortcut,.room-info,.scene-caption) {visibility:hidden}
 </style><strong>Character rendering</strong>
 <nav aria-label="Character rendering">${Object.entries(labels).map(([id,name])=>`<button type="button" data-view="${id}">${name}</button>`).join("")}</nav>
@@ -247,8 +347,31 @@ function controls(panel, select, compare, trigger) {
 <label>Expression <input type="range" min="0" max="100" value="55"></label></section>
 <div class="reactions" hidden><select aria-label="2D reaction">${Object.entries(cues).map(([id,[title]])=>`<option value="${id}">${title}</option>`).join("")}</select>
 <button type="button">Play</button><label><input type="checkbox" checked>Automatic idle reactions</label>
+<details class="habits" style="grid-column:1/-1;border-block:1px solid #ffffff25">
+<summary>Greetings &amp; habits</summary>
+<label><input type="checkbox" class="remember">Remember on this browser</label>
+<small>Uses pats, friendly replies and chosen activities. No chat text. Turning this off clears this browser and disconnects it.</small>
+<div class="memory-note" role="status" style="color:#aff0d6;margin:6px 0"></div>
+<div class="choices" hidden>
+<div class="bands" role="group" aria-label="Preview time of day"></div>
+<div class="learned" style="margin:8px 0"></div>
+<button type="button" class="try">Preview greeting</button>
+<details class="sharing">
+<summary>Sync across devices</summary>
+<small>Share new counts with this Kai server. All signed-in devices share one profile. Disconnecting keeps shared counts on the server.</small>
+<div class="link-note" role="status"></div>
+<div class="bands">
+<button type="button" class="connect">Connect</button>
+<button type="button" class="refresh">Sync now</button>
+</div>
+<button type="button" class="erase">Clear shared habits</button>
+</details>
+</div>
+<button type="button" class="forget">Forget local habits</button></details>
 <label><input type="checkbox" class="track">Follow movement this session</label>
 <label><input type="checkbox" class="mirror" checked>Mirror camera direction</label>
+<button type="button" class="calibrate">Calibrate gaze</button>
+<button type="button" class="clear-fit">Reset gaze</button>
 <small style="grid-column:1/-1">Uses the Venus camera while the PC is idle. No video saved. <b class="tracking"></b></small></div>
 <footer><output></output><button type="button">Compare</button></footer>`;
   panel.prepend(box);
@@ -275,21 +398,45 @@ export function installPresentation(a,panel){
   overlay.setAttribute("aria-hidden","true");
   a.container.append(overlay);
   const camera=a.camera.clone(), reference=a.camera.clone(), flat=surface(1,1);
-  let mode="classic", split=false, cache=null, signature="", frames=0, start=performance.now(), fps=0;
+  let mode="puppet", split=false, cache=null, signature="", frames=0, start=performance.now(), fps=0;
   let active="classic",lastInfo="",previous="classic";
   const reset=()=>{cache=null;signature="";};
   const player=reactionPlayer();
   const direction=directionInput();
   const turn=turnCues();
+  const eyes=eyeActing();
+  const phrase=phraseMotion();
+  let voiceUntil=0;
+  const acting=conversationGestures();
+  function stopPhrase(){phrase.reset();acting.reset();voiceUntil=0;}
+  window.addEventListener("kai-motion-cancel",stopPhrase);
   let lastTurnFrame=0;
   document.addEventListener("visibilitychange",()=>{
+    stopPhrase();
     direction.tick(false,0,ui);
     lastTurnFrame=0;
     if(active==="puppet"&&!split)
-      player.visibility(document.hidden,performance.now()/1000,a.time);
+      player.visibility(document.hidden,performance.now()/1000,a.time,memory);
   });
   const react=name=>mode==="puppet"&&player.start(name,a.time);
-  const ui=controls(panel,select,compare,react);
+  const memory=familiarity();
+  const ui=controls(panel,select,compare,name=>{
+    if(react(name)&&!split&&ui.auto.checked&&strength()&&!a.quietMode&&!a.restingTogether&&!a.consolidationActive){
+      memory.dismiss();
+      memory.learn(name,new Date().getHours());
+      syncMemory();
+    }
+  });
+  const habits=habitPanel(panel.querySelector(".habits"),memory,player,cues,a,()=>
+    active==="puppet"&&!split&&ui.auto.checked&&strength()>0&&!document.hidden&&
+    !a.quietMode&&!a.restingTogether&&!a.consolidationActive&&a.currentActivity==="idle"&&
+    a.time>=voiceUntil&&!ui.track.checked&&["neutral","relaxed","happy","excited"].includes(a.currentEmotion));
+  const syncMemory=habits.sync;
+  window.addEventListener("storage",e=>{
+    if(e.key===memoryKey||e.key===null){memory.reload();syncMemory();}
+  });
+  syncMemory();
+  ui.calibration=calibration(ui,direction.reset);
   ui.track.onchange=ui.mirror.onchange=()=>direction.tick(false,0,ui);
   const sample=mountSample(panel.querySelector(".kai-views"),labels,a,{
     get state(){return {mode,active,split};}
@@ -317,6 +464,7 @@ export function installPresentation(a,panel){
     try{localStorage.setItem(key,JSON.stringify({mode,motion:ui.motion.value,expression:ui.expression.value,auto:ui.auto.checked}));}catch{}
   }
   function select(next,save=true){
+    stopPhrase();
     direction.tick(false,0,ui);
     if(!Object.hasOwn(labels,next))return;
     sample.cancel();
@@ -336,8 +484,15 @@ export function installPresentation(a,panel){
     frames=0;fps=0;start=performance.now();
   }
   try{
-    const saved=JSON.parse(localStorage.getItem(key));
-    if(saved){ui.motion.value=saved.motion;ui.expression.value=saved.expression;ui.auto.checked=saved.auto!==false;select(saved.mode,false);}
+    // Keep old control values and leave the v1 view untouched for rollback.
+    const current=localStorage.getItem(key);
+    const saved=JSON.parse(current ?? localStorage.getItem("kai.presentation.v1"));
+    if(saved){
+      if(saved.motion!=null)ui.motion.value=saved.motion;
+      if(saved.expression!=null)ui.expression.value=saved.expression;
+      ui.auto.checked=saved.auto!==false;
+      if(current && Object.hasOwn(labels,saved.mode))select(saved.mode,false);
+    }
   }catch{}
   ui.update(mode,false);
   ui.motion.onchange=persist;
@@ -352,10 +507,11 @@ export function installPresentation(a,panel){
   let lastTime=a.time;
   function draw(){
     try{
+      habits.tick();
       const state=a.body.state;
       const busy=state.walking||state.gesture||state.holding||a.orbit.active||state.patting||
         (state.sit>.01&&state.sit<.99)||window.KaiCanvas?.items?.length;
-      if(busy&&active==="puppet")player.stop(a.time);
+      if(busy&&active==="puppet"){player.stop(a.time);stopPhrase();}
       active=busy?"classic":mode;
       if(active!=="puppet"||split)direction.tick(false,0,ui);
       const now=performance.now();
@@ -407,17 +563,39 @@ export function installPresentation(a,panel){
           !a.quietMode&&!a.consolidationActive&&!a.restingTogether&&!directed&&
           window.KaiWorkloadBusy===false&&window.KaiCameraState==="ready";
         const target=direction.tick(enabled,now,ui);
-        const cue=player.sample(a,ui.auto.checked,motion,dt,!!target);
+        if(Object.values(a.visemeCurrent).some(v=>v>.08))voiceUntil=a.time+.36;
+        const playback=a.currentActivity==="idle"&&a.time<voiceUntil;
+        const cue=player.sample(a,ui.auto.checked,motion,dt,!!target,playback,{
+          memory:split?null:memory,preview:split,wall:now/1000,
+          props:!!cache.arm&&!!cache.left,window:window.KaiCanvas?.scene==="indoor"
+        });
         const allowed=ui.auto.checked && motion>0 && !player.name && !a.quietMode && !a.consolidationActive && !document.hidden;
-        const {dip,look,settle}=turn(a.currentActivity,dt,allowed && lastTurnFrame>0 &&
+        const act=acting.step(playback?"speaking":a.currentActivity,a.currentEmotion,dt,
+          allowed&&!split&&!a.restingTogether&&!target&&!directed&&!ui.calibration.active&&
+          lastTurnFrame>0&&now-lastTurnFrame<250);
+        const {dip,look,settle}=turn(playback?"speaking":a.currentActivity,dt,allowed && lastTurnFrame>0 &&
           now-lastTurnFrame<250,directed||!!target);
+        const eye=eyes(a,dt,{
+          enabled:allowed&&!directed&&!target&&!a.restingTogether&&!ui.calibration.active&&
+            lastTurnFrame>0&&now-lastTurnFrame<250,
+          activity:playback?"speaking":a.currentActivity,look,idle:player.idleSeconds(a.time),
+          ownsLids:!!player.name&&player.name!=="softSmile"
+        });
         lastTurnFrame=now;
         lastTime=a.time;
         paint(split?flat.getContext("2d"):ctx,cache,a,motion,{
-          ...cue,target,look,settle,ambient:allowed&&!directed&&!target,authored:!!player.name,eyes:cue.eyes-.42*look,
-          y:cue.y+.014*dip-.003*settle,tilt:cue.tilt+.011*dip-.014*look,
-          zoom:cue.zoom+.009*settle
+          ...cue,target,settle,reaction:player.name,age:player.age(a.time),continuation:player.continuation,
+          ambient:allowed&&!directed&&!target&&!playback,authored:!!player.name,
+          hand:act?.hand??cue.hand,leftHand:act?.leftHand??cue.leftHand,
+          chin:act?.chin,offer:act?.offer,leftOffer:act?.leftOffer,care:act?.care,
+          fidget:act?.fidget,fingerShift:act?.shift,
+          eyes:cue.eyes+eye.eyes,eyePitch:eye.pitch,naturalBlink:eye.blink,think:eye.eyes/.42,
+          phrase:phrase.step(a,dt,ui.auto.checked&&motion>0&&!document.hidden&&!ui.calibration.active,
+            !!player.name||directed||!!target),
+          y:cue.y+.014*dip-.003*settle+(act?.y??0),tilt:cue.tilt+.011*dip+eye.head+(act?.tilt??0),
+          zoom:cue.zoom+.009*settle+(act?.zoom??0)
         },dt);
+        if(!split)ui.calibration.draw(overlay,now);
         if(split)side(ctx,flat,true,labels.puppet);
         visible(true);
       }
@@ -439,7 +617,10 @@ export function installPresentation(a,panel){
     pat(side=0){
       if(active!=="puppet"||split||!cache)return false;
       if(strength()&&!a.quietMode&&!a.consolidationActive&&!document.hidden)
-        player.pat(a.time,side);
+        {
+          player.pat(a.time,side);
+          if(ui.auto.checked&&!a.restingTogether){memory.learn("pat");syncMemory();}
+        }
       return true;
     },
     get reaction(){return player.name;},
