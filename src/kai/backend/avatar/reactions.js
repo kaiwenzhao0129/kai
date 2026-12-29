@@ -192,7 +192,7 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
   let bookmark=null;
   let warmth=null, hiddenAt=null, greeting=null, lastGreeting=-Infinity;
   let play=null, next=0, pose=initial(), previousActivity="idle", manual=false;
-  function start(name,now,requested=true){
+  function start(name,now,requested=true,picker=false){
     if(!Object.hasOwn(cues,name))return false;
     trial=null;
     bookmark=null;
@@ -205,7 +205,7 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     }
     if(name==="wink"||name==="giggle")playfulAfter=now+40;
     if(name==="yawn"||name==="doze")sleepyAfter=now+(name==="doze"?120:60);
-    play={name,since:now,duration:cues[name][1]};
+    play={name,since:now,duration:cues[name][1],picker};
     recent.push(name);
     if(recent.length>2)recent.shift();
     next=now+play.duration+11+random()*12;
@@ -260,7 +260,10 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     manual=true;
     next=now+12+random()*10;
   }
-  return {start,stop,pat,visibility,observe,get name(){return trial?.name??play?.name??null;},
+  return {start,stop,pat,visibility,observe,
+    playPicker(name,now){return start(name,now,true,true);},
+    get name(){return trial?.name??play?.name??null;},
+    get requested(){return !!play?.picker;},
     get previewing(){return !!trial;},
     endPreview(){trial=null;},
     preview(name,now,hour,pointer){
@@ -275,9 +278,11 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
     idleSeconds(now){return Math.max(0,now-idleSince);},
     sample(a,auto,motion,dt,tracking=false,playback=false,room=null){
       const now=a.time, activity=playback?"speaking":a.currentActivity;
-      if(!next)stop(now);
+      if(!next&&!play)stop(now);
       if(play && now-play.since>=play.duration)play=null;
-      const quiet=a.quietMode||a.restingTogether||a.consolidationActive||document.hidden||!motion;
+      // A deliberate Play can demonstrate a gesture without enabling automatic activity.
+      const explicit=!!play?.picker;
+      const quiet=document.hidden||!motion||(!explicit&&(a.quietMode||a.restingTogether||a.consolidationActive));
       const directed=a.pointerGaze?.until>now || !!a.gazeBase?.yaw ||
         (!!a.gazeBase?.pitch && a.gazeBase.pitch!==.05);
       const blocked=tracking||directed||!auto||quiet||activity!=="idle";
@@ -330,7 +335,7 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
       if(gap&&!manual)play=null;
       if(quiet||!auto||gap||activity!=="idle")companyUntil=0;
       if(gap){idleSince=now;next=Math.max(next,now+4);}
-      if(play&&Object.hasOwn(daily,play.name)&&(gap||quiet||activity!=="idle"))play=null;
+      if(play&&Object.hasOwn(daily,play.name)&&(gap||quiet||(!explicit&&activity!=="idle")))play=null;
       if(directed||!auto||quiet||activity!=="idle")disarm();
       if(blocked||previousActivity!==activity)idleSince=now;
       if(quiet||!auto)warmUntil=0;
@@ -455,8 +460,8 @@ export function reactionPlayer(random=Math.random,localHour=()=>new Date().getHo
         pose.leftHand=pose.leftArc=pose.stack=target.leftHand=target.leftArc=target.stack=0;
       }
       const wave=["hello","leftWave","welcome"].includes(play?.name);
-      if((activity==="speaking"&&play?.name==="giggle")||
-        (["sad","angry"].includes(a.currentEmotion)&&wave)){
+      if(!explicit&&((activity==="speaking"&&play?.name==="giggle")||
+        (["sad","angry"].includes(a.currentEmotion)&&wave))){
         target.hand=target.waveArc=target.shy=0;
         if(wave)target.smile=target.leftHand=target.leftArc=0;
       }

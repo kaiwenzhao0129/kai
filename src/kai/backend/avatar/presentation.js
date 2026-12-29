@@ -103,14 +103,12 @@ function plates(a,camera,w,h) {
     for(const eye of eyes)eye.rotation.x=eye.rotation.y=0;
     const parts=hair?trimLayers(meshes,shot,surface,w,h):null;
     const base=parts?.base??shot(), variants={};
-    let arm=null,left=null;
-    if(parts){
-      try{
-        arm=armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight);
-        left=armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,"left");
-      }
-      catch(error){console.warn("Hand layers unavailable",error);}
+    // The skeleton remains usable even with no twin tails, tie or ears.
+    function captureArm(side){
+      try{return armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,side);}
+      catch(error){console.warn("Hand layers unavailable",side,error);return null;}
     }
+    const arm=captureArm("right"),left=captureArm("left");
     // Keep only pixels around each changed feature. The two channels can
     // then overlap in time without the mouth undoing a blink.
     const raw=base.getContext("2d").getImageData(0,0,w,h).data;
@@ -151,6 +149,7 @@ function plates(a,camera,w,h) {
   }
 }
 
+const fixedTorso={headX:0,headY:0};
 function paint(ctx,p,a,motion,cue,dt) {
   const {width:w,height:h}=p.room;
   ctx.clearRect(0,0,w,h);
@@ -158,7 +157,7 @@ function paint(ctx,p,a,motion,cue,dt) {
   const time=a.time;
   const {breath,listen,focus,shift}=p.movement(a,dt,cue.ambient);
   const routine=p.routine(cue.reaction,cue.age,dt,motion>0&&!document.hidden&&
-    !a.quietMode&&!a.restingTogether&&!a.consolidationActive,cue.continuation);
+    (cue.requested||(!a.quietMode&&!a.restingTogether&&!a.consolidationActive)),cue.continuation);
   if(routine){
     cue={...cue,tilt:cue.tilt+routine.tilt,y:cue.y+routine.dip,x:cue.x+(routine.shift??0),
       blink:Math.max(cue.blink,routine.blink),eyes:cue.eyes+routine.yaw/.15,
@@ -184,10 +183,10 @@ function paint(ctx,p,a,motion,cue,dt) {
   const scale=1+motion*(.024+.025*listen+.004*breath)+k*(cue.zoom+.009*lean+.004*beat);
   ctx.scale(scale,scale);
   ctx.translate(-w/2,-.71*h);
-  const paused=a.quietMode||a.restingTogether||a.consolidationActive||document.hidden;
-  const body=p.parts&&p.posture({motion:paused?0:k,roll:tilt+follow.roll,
+  const paused=document.hidden||(!cue.requested&&(a.quietMode||a.restingTogether||a.consolidationActive));
+  const body=p.parts?p.posture({motion:paused?0:k,roll:tilt+follow.roll,
     side:x+follow.dx,dip:cue.y*k,shift,listen:cue.authored?0:listen,
-    think:cue.think,beat,lean,settle:cue.settle,accent},dt);
+    think:cue.think,beat,lean,settle:cue.settle,accent},dt):fixedTorso;
   if(body)ctx.translate(h*body.headX,h*body.headY);
   p.transform=ctx.getTransform();
   let gesture=p.arm&&p.hands(cue,dt,!paused&&motion>0);
@@ -222,7 +221,7 @@ function paint(ctx,p,a,motion,cue,dt) {
     ctx.drawImage(tile,0,0);
     ctx.restore();
   }
-  if(!p.parts)ctx.drawImage(p.base,0,0);
+  if(!p.parts)ctx.drawImage(armBase(p,gesture,left),0,0);
   const half=!!p.variants.halfLid;
   const [mid,closed]=lids(face.blink,half);
   const [squint,joy]=lids(face.eyes,half);
@@ -418,7 +417,7 @@ export function installPresentation(a,panel){
     if(active==="puppet"&&!split)
       player.visibility(document.hidden,performance.now()/1000,a.time,memory);
   });
-  const react=name=>mode==="puppet"&&player.start(name,a.time);
+  const react=name=>mode==="puppet"&&player.playPicker(name,a.time);
   const memory=familiarity();
   const ui=controls(panel,select,compare,name=>{
     if(react(name)&&!split&&ui.auto.checked&&strength()&&!a.quietMode&&!a.restingTogether&&!a.consolidationActive){
@@ -518,14 +517,16 @@ export function installPresentation(a,panel){
       sample.tick(now,active,split,!!a.vrm&&(mode!=="puppet"||!!cache));
       frames++;
       if(now-start>1000){fps=Math.round(frames*1000/(now-start));frames=0;start=now;}
-      const info=(active!==mode?"Action · Classic":split?"Comparing":cues[player.name]?.[0]||labels[mode])+(fps?"  ·  "+fps+" fps":"");
+      const hint=active!=="puppet"?"":!strength()?"Motion off":cache&&(!cache.arm||!cache.left)?"Hand layers unavailable":"";
+      const info=hint||(active!==mode?"Action · Classic":split?"Comparing":cues[player.name]?.[0]||labels[mode])+(fps?"  ·  "+fps+" fps":"");
       if(info!==lastInfo){ui.status.textContent=info;lastInfo=info;}
       if(active==="classic"||!a.vrm){
         if(cache)reset();
         if(overlay.style.display!=="none")visible(false);
         return false;
       }
-      const ratio=Math.min(1,1280/Math.max(gl.width,gl.height));
+      // Keep the full 2048 x 1536 display sharp. Bound plate memory on larger screens.
+      const ratio=Math.min(1,2048/Math.max(gl.width,gl.height),Math.sqrt((2048*1536)/(gl.width*gl.height)));
       const w=Math.round(gl.width*ratio),h=Math.round(gl.height*ratio);
       if(!w||!h)return false;
       if(overlay.width!==w||overlay.height!==h){
@@ -584,9 +585,9 @@ export function installPresentation(a,panel){
         lastTurnFrame=now;
         lastTime=a.time;
         paint(split?flat.getContext("2d"):ctx,cache,a,motion,{
-          ...cue,target,settle,reaction:player.name,age:player.age(a.time),continuation:player.continuation,
+          ...cue,target,settle,requested:player.requested,reaction:player.name,age:player.age(a.time),continuation:player.continuation,
           ambient:allowed&&!directed&&!target&&!playback,authored:!!player.name,
-          hand:act?.hand??cue.hand,leftHand:act?.leftHand??cue.leftHand,
+          hand:player.name?cue.hand:(act?.hand??cue.hand),leftHand:player.name?cue.leftHand:(act?.leftHand??cue.leftHand),
           chin:act?.chin,offer:act?.offer,leftOffer:act?.leftOffer,care:act?.care,
           fidget:act?.fidget,fingerShift:act?.shift,
           eyes:cue.eyes+eye.eyes,eyePitch:eye.pitch,naturalBlink:eye.blink,think:eye.eyes/.42,
@@ -625,7 +626,7 @@ export function installPresentation(a,panel){
     },
     get reaction(){return player.name;},
     get camera(){return active==="classic"?a.camera:camera;},
-    get state(){return {mode,active,split,fps,hair:!!cache?.hair,features:Object.keys(cache?.variants||{})};},
+    get state(){return {mode,active,split,fps,hands:!!cache?.arm&&!!cache?.left,hair:!!cache?.hair,features:Object.keys(cache?.variants||{})};},
     get express(){return mode==="classic"?1:ui.expression.valueAsNumber/55;},
     pose(dt){
       if(mode!=="studio"||!a.vrm)return;
