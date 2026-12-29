@@ -11,6 +11,20 @@ export function portraitWidth(width,height){
   return width-2*Math.max(0,Math.floor((width-1.28*height)/2));
 }
 
+// A new plate or destination always needs its entire background. Subsequent
+// frames restore the portrait plus a margin for rotation, reach and props.
+export function restoreRoom(ctx,plate){
+  const {room,base}=plate;
+  const {width,height}=room;
+  const edge=Math.max(0,Math.floor((width-base.width)/2-.29*height));
+  const inset=plate.paintedOn===ctx?edge:0;
+  const span=width-2*inset;
+  ctx.clearRect(inset,0,span,height);
+  ctx.drawImage(room,inset,0,span,height,inset,0,span,height);
+  plate.paintedOn=ctx;
+  return edge;
+}
+
 // Bake model-specific trim once alongside the expression tiles. The separate
 // ear layer sits behind the bangs. Use the normal depth-tested image to trim
 // the tie where it disappears under the apron.
@@ -141,4 +155,22 @@ export function outfit(ctx,parts,pose,h,body){
   ctx.transform(1,0,pose.tie,1+lift/(waist-t),0,0);
   ctx.drawImage(tile,0,0);
   ctx.restore();
+}
+
+// Multi-material glTF parts can be groups. Preserve their identity when
+// collecting the visible mesh leaves for garment and loose cuff captures.
+export function portraitMeshes(layers){
+  const body=[],clothing=[],looseSleeves=[];
+  for(const part of layers?.body??[]){
+    part.traverseVisible(node=>{if(node.isMesh)body.push(node);});
+  }
+  for(const part of layers?.clothing??[]){
+    const loose=layers.setId==="inuinubone"&&/^long_?t/i.test(part.name);
+    part.traverseVisible(node=>{
+      if(!node.isMesh)return;
+      clothing.push(node);
+      if(loose)looseSleeves.push(node);
+    });
+  }
+  return {body,clothing,looseSleeves};
 }

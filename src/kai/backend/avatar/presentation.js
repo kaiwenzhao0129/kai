@@ -5,7 +5,7 @@ import { armPlates, armBase } from "./arm-plates.js";
 import { handMotion, drawArm } from "./hand-motion.js";
 import { posture } from "./posture.js";
 import { secondaryMotion } from "./secondary-motion.js";
-import { portraitWidth, screenSize, trimLayers, tails, ear, outfit } from "./portrait-parts.js";
+import { portraitMeshes, restoreRoom, portraitWidth, screenSize, trimLayers, tails, ear, outfit } from "./portrait-parts.js";
 import { turnCues } from "./listening-cue.js";
 import { headSide } from "./pat-pose.js";
 import { directionInput } from "./direction.js";
@@ -109,8 +109,9 @@ function plates(a,camera,screenWidth,h) {
     const parts=hair?trimLayers(meshes,shot,surface,w,h):null;
     const base=parts?.base??shot(), variants={};
     // The skeleton remains usable even with no twin tails, tie or ears.
+    const wardrobeLayers=portraitMeshes(a.outfits?.portraitLayers?.());
     function captureArm(side){
-      try{return armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,side,a.outfits?.portraitLayers?.());}
+      try{return armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,side,wardrobeLayers);}
       catch(error){console.warn("Hand layers unavailable",side,error);return null;}
     }
     const arm=captureArm("right"),left=captureArm("left");
@@ -157,8 +158,7 @@ function plates(a,camera,screenWidth,h) {
 const fixedTorso={headX:0,headY:0};
 function paint(ctx,p,a,motion,cue,dt) {
   const w=p.base.width,h=p.room.height;
-  ctx.clearRect(0,0,p.room.width,h);
-  ctx.drawImage(p.room,0,0);
+  const inset=restoreRoom(ctx,p);
   const time=a.time;
   const {breath,listen,focus,shift}=p.movement(a,dt,cue.ambient);
   const routine=p.routine(cue.reaction,cue.age,dt,motion>0&&!document.hidden&&
@@ -182,6 +182,9 @@ function paint(ctx,p,a,motion,cue,dt) {
   const total=Math.max(1,Math.abs(horizontal)+Math.abs(vertical));
   const vy=vertical/total,hx=horizontal/total/Math.max(.001,1-Math.abs(vy));
   ctx.save();
+  if(inset){
+    ctx.beginPath();ctx.rect(inset,0,p.room.width-2*inset,h);ctx.clip();
+  }
   ctx.translate(p.room.width/2+h*(x+follow.dx),
     h*(.71+follow.dy+motion*(-.003*breath-.004*listen)+k*(cue.y+.003*lean-.006*beat)));
   ctx.rotate(tilt+follow.roll);
@@ -405,6 +408,8 @@ export function installPresentation(a,panel){
   let mode="puppet", split=false, cache=null, signature="", frames=0, start=performance.now(), fps=0;
   let active="classic",lastInfo="",previous="classic";
   const reset=()=>{cache=null;signature="";};
+  overlay.addEventListener("contextrestored",reset);
+  flat.addEventListener("contextrestored",reset);
   const player=reactionPlayer();
   const direction=directionInput();
   const turn=turnCues();
