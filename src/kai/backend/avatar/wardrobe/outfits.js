@@ -159,6 +159,15 @@ export class OutfitSets extends EventTarget {
 
   // ─── Public API ────────────────────────────────────────────────────────────
 
+  // Runtime mesh references only. Converted sets replace the uniform's body.
+  portraitLayers() {
+    return {
+      setId: this.setId,
+      body: this._body?.worn.meshes ?? [],
+      clothing: this._worn?.meshes ?? [],
+    };
+  }
+
   listSets() {
     return Object.entries(this.sets).map(([id, s]) => ({
       id, label: s.label ?? id,

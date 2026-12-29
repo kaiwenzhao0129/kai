@@ -5,7 +5,7 @@ import { armPlates, armBase } from "./arm-plates.js";
 import { handMotion, drawArm } from "./hand-motion.js";
 import { posture } from "./posture.js";
 import { secondaryMotion } from "./secondary-motion.js";
-import { trimLayers, tails, ear, outfit } from "./portrait-parts.js";
+import { portraitWidth, screenSize, trimLayers, tails, ear, outfit } from "./portrait-parts.js";
 import { turnCues } from "./listening-cue.js";
 import { headSide } from "./pat-pose.js";
 import { directionInput } from "./direction.js";
@@ -39,7 +39,10 @@ function surface(w,h) {
 
 // Bake a private, in-memory set of expression plates in the current outfit.
 // No second WebGL context, model download, capture permission or server write.
-function plates(a,camera,w,h) {
+function plates(a,camera,screenWidth,h) {
+  // Keep the room full width. Limit repeated readbacks to a central strip
+  // wide enough for both hands and hair, with matching pixel parity.
+  const w=portraitWidth(screenWidth,h);
   const {scene,renderer,wardrobe,vrm}=a, root=wardrobe.root;
   const em=vrm.expressionManager;
   const visible=scene.children.map(n=>[n,n.visible]);
@@ -55,13 +58,15 @@ function plates(a,camera,w,h) {
   // Capture a little extra torso so a tilt cannot expose a cut-off edge.
   const portrait=camera.clone();
   const fullHeight=Math.ceil(h*1.14);
+  portrait.projectionMatrix.elements[0]*=screenWidth/w;
   portrait.projectionMatrix.elements[5]*=h/fullHeight;
   portrait.projectionMatrix.elements[9]=h/fullHeight-1;
   portrait.projectionMatrixInverse.copy(portrait.projectionMatrix).invert();
   const shot=(view=portrait,height=fullHeight)=>{
     renderer.render(scene,view);
-    const pic=surface(w,height);
-    pic.getContext("2d").drawImage(renderer.domElement,0,0,w,height);
+    const width=view===camera?screenWidth:w;
+    const pic=surface(width,height);
+    pic.getContext("2d").drawImage(renderer.domElement,0,0,width,height);
     return pic;
   };
   try {
@@ -105,7 +110,7 @@ function plates(a,camera,w,h) {
     const base=parts?.base??shot(), variants={};
     // The skeleton remains usable even with no twin tails, tie or ears.
     function captureArm(side){
-      try{return armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,side);}
+      try{return armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,side,a.outfits?.portraitLayers?.());}
       catch(error){console.warn("Hand layers unavailable",side,error);return null;}
     }
     const arm=captureArm("right"),left=captureArm("left");
@@ -151,8 +156,8 @@ function plates(a,camera,w,h) {
 
 const fixedTorso={headX:0,headY:0};
 function paint(ctx,p,a,motion,cue,dt) {
-  const {width:w,height:h}=p.room;
-  ctx.clearRect(0,0,w,h);
+  const w=p.base.width,h=p.room.height;
+  ctx.clearRect(0,0,p.room.width,h);
   ctx.drawImage(p.room,0,0);
   const time=a.time;
   const {breath,listen,focus,shift}=p.movement(a,dt,cue.ambient);
@@ -177,7 +182,7 @@ function paint(ctx,p,a,motion,cue,dt) {
   const total=Math.max(1,Math.abs(horizontal)+Math.abs(vertical));
   const vy=vertical/total,hx=horizontal/total/Math.max(.001,1-Math.abs(vy));
   ctx.save();
-  ctx.translate(w/2+h*(x+follow.dx),
+  ctx.translate(p.room.width/2+h*(x+follow.dx),
     h*(.71+follow.dy+motion*(-.003*breath-.004*listen)+k*(cue.y+.003*lean-.006*beat)));
   ctx.rotate(tilt+follow.roll);
   const scale=1+motion*(.024+.025*listen+.004*breath)+k*(cue.zoom+.009*lean+.004*beat);
@@ -498,6 +503,7 @@ export function installPresentation(a,panel){
   ui.auto.onchange=persist;
   ui.expression.onchange=()=>{reset();persist();};
   for(const event of ["vrmchange","loadend","layerchange"])a.wardrobe.addEventListener(event,reset);
+  for(const event of ["setchange","partchange","extrachange"])a.outfits?.addEventListener(event,reset);
   let settlingUntil=a.time+.5;
   for(const event of ["kai-scene","kai-room-asset","resize"])window.addEventListener(event,()=>{
     reset();settlingUntil=a.time+.5;
@@ -525,13 +531,13 @@ export function installPresentation(a,panel){
         if(overlay.style.display!=="none")visible(false);
         return false;
       }
-      // Keep the full 2048 x 1536 display sharp. Bound plate memory on larger screens.
-      const ratio=Math.min(1,2048/Math.max(gl.width,gl.height),Math.sqrt((2048*1536)/(gl.width*gl.height)));
-      const w=Math.round(gl.width*ratio),h=Math.round(gl.height*ratio);
+      const {w,h}=screenSize(gl.width,gl.height);
       if(!w||!h)return false;
       if(overlay.width!==w||overlay.height!==h){
-        overlay.width=flat.width=w;overlay.height=flat.height=h;reset();
+        overlay.width=w;overlay.height=h;reset();
       }
+      if(split&&(flat.width!==w||flat.height!==h)){flat.width=w;flat.height=h;}
+      if(!split&&flat.width>1){flat.width=flat.height=1;}
       camera.aspect=split?(h>w?2*w/h:w/(2*h)):w/h;
       framePortrait(a,camera,strength());
       if(split){

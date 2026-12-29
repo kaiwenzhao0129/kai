@@ -2,9 +2,15 @@ import {Vector3} from "three";
 
 // Capture two views of the actual hand. All bone edits are temporary, even
 // if a renderer fails or a replacement model lacks a particular finger.
-export function armPlates(vrm,meshes,camera,shot,surface,w,h,fullHeight,side="right"){
+export function armPlates(vrm,meshes,camera,shot,surface,w,h,fullHeight,side="right",layers){
   const skin=meshes.find(m=>m.visible&&/^Manuka_body(?:_?baked)?$/i.test(m.name));
-  if(!skin)return null;
+  const body=layers?.body?.length?layers.body:[skin];
+  if(!body.some(m=>m?.visible&&meshes.includes(m)))return null;
+  const clothing=layers?.clothing??[];
+  // The oversized tee binds its loose cuffs to the upper sleeve. Twisting
+  // the wrist through a half turn stretches that fabric across the palm.
+  const loose=layers?.setId==="inuinubone"&&clothing.filter(m=>m.visible&&/^long_?t/i.test(m.name));
+  const dressedArm=new Set(loose?.length?body:[...body,...clothing]);
   const sign=side==="left"?-1:1;
   const bone=n=>vrm.humanoid.getRawBoneNode(side+n);
   const elbow=bone("LowerArm"),hand=bone("Hand");
@@ -35,11 +41,25 @@ export function armPlates(vrm,meshes,camera,shot,surface,w,h,fullHeight,side="ri
   wide.projectionMatrix.elements[0]/=span;
   wide.projectionMatrixInverse.copy(wide.projectionMatrix).invert();
   try{
+    let sleeve=null;
+    if(loose?.length){
+      for(const m of visible)m.visible=loose.includes(m);
+      const fabric=shot(),len=Math.hypot(wx-x,wy-y);
+      const r=Math.ceil(.06*h);
+      sleeve=surface(r*2,Math.ceil(len));
+      const c=sleeve.getContext("2d");
+      c.translate(r,0);
+      c.rotate(Math.atan2(wx-x,wy-y));
+      c.scale(sign,1);
+      c.drawImage(fabric,sign<0?x-w:-x,-y);
+      fabric.width=0;
+      for(const m of visible)m.visible=true;
+    }
     elbow.scale.setScalar(.001);
     const base=shot();
     elbow.scale.copy(scale);
     const bracelet=sign<0&&visible.find(m=>/^Manuka_costume_bracelet(?:_?baked)?$/i.test(m.name));
-    for(const m of visible)m.visible=m===skin;
+    for(const m of visible)m.visible=dressedArm.has(m);
     aim(elbow,hand);aim(hand,fingers[1]);
     const v=pos(fingers[0]).sub(pos(fingers[3])).projectOnPlane(axis);
     const across=new Vector3(.47*sign,-.88,0).normalize();
@@ -103,7 +123,7 @@ export function armPlates(vrm,meshes,camera,shot,surface,w,h,fullHeight,side="ri
     fingers.forEach((j,i)=>rotate(j,j.quaternion.clone().setFromAxisAngle(
       new Vector3(0,0,sign),[-.18,-.05,.07,.23][i])));
     const palm=capture();
-    return {base,back,palm,cuff,sleepy,grip,radius,pivot,length,x,y,wx,wy,sign};
+    return {base,back,palm,cuff,sleeve,sleepy,grip,radius,pivot,length,x,y,wx,wy,sign};
   }finally{
     elbow.scale.copy(scale);
     joints.forEach((j,i)=>j.quaternion.copy(saved[i]));
