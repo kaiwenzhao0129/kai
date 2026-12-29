@@ -107,6 +107,10 @@ export function drawArm(ctx,arm,gesture,h,breath,body,layer="all"){
   }
   ctx.transform(1,0,-offset/reach,1,offset,0);
   if(layer!=="hand")ctx.drawImage(tile,0,top,r*2,end-top+3,-r,-cap,r*2,reach+cap+join);
+  if(layer!=="hand"&&arm.sleeve){
+    const cloth=arm.sleeve,half=cloth.width/2;
+    ctx.drawImage(cloth,-half,-cap,cloth.width,reach+cap);
+  }
   ctx.restore();
   if(layer==="forearm"){ctx.restore();return;}
   ctx.translate(0,reach);

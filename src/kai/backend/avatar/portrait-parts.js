@@ -1,6 +1,16 @@
 import {postureBands} from "./posture.js";
 import {hairOffsets} from "./secondary-motion.js";
 
+// Use backing pixels (which already include devicePixelRatio) exactly once.
+export function screenSize(width,height){
+  if(!(width>0&&height>0))return {w:0,h:0};
+  const ratio=Math.min(1,5120/Math.max(width,height),Math.sqrt((3840*2160)/(width*height)));
+  return {w:Math.floor(width*ratio),h:Math.floor(height*ratio)};
+}
+export function portraitWidth(width,height){
+  return width-2*Math.max(0,Math.floor((width-1.28*height)/2));
+}
+
 // Bake model-specific trim once alongside the expression tiles. The separate
 // ear layer sits behind the bangs. Use the normal depth-tested image to trim
 // the tie where it disappears under the apron.

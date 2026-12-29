@@ -103,3 +103,35 @@ test("palm pivots at the end of each forearm with opposite handedness",()=>{
     assert.equal(scales[0][0]<0,!!j);
   });
 });
+
+test("explicit picker animates both arms while idle gestures stay muted",()=>{
+  for(const props of [{quietMode:true},{restingTogether:true},{consolidationActive:true},
+    {currentEmotion:"sad"},{currentEmotion:"angry"}]){
+    const p=reactionPlayer(()=>.5);
+    const a={time:0,currentActivity:"idle",currentEmotion:"neutral",...props};
+    assert.ok(p.playPicker("welcome",0));
+    let frame;
+    for(let i=0;i<75;i++){
+      a.time+=1/60;
+      frame=p.sample(a,false,1,1/60);
+    }
+    assert.ok(frame.hand>.9&&frame.leftHand>.9);
+    p.stop(a.time);
+    assert.equal(p.requested,false);
+    assert.equal(p.sample(a,false,1,1/60).hand,0);
+  }
+});
+test("a chosen hand action survives a non-idle status but respects disabled motion",()=>{
+  const p=reactionPlayer(()=>.5);
+  const a={time:0,currentActivity:"thinking",currentEmotion:"neutral"};
+  for(const name of ["tea","book","phone","stretch","hairTuck","sleepyRub"]){
+    assert.ok(p.playPicker(name,a.time));
+    a.time+=.05;
+    p.sample(a,true,1,.05);
+    assert.equal(p.name,name);
+    const frame=p.sample(a,true,0,.05);
+    assert.equal(p.name,null);
+    assert.equal(frame.hand,0);
+    assert.equal(frame.leftHand,0);
+  }
+});
