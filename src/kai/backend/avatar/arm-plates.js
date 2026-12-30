@@ -9,7 +9,7 @@ export function armPlates(vrm,meshes,camera,shot,surface,w,h,fullHeight,side="ri
   const clothing=layers?.clothing??[];
   // The oversized tee binds its loose cuffs to the upper sleeve. Twisting
   // the wrist through a half turn stretches that fabric across the palm.
-  const loose=layers?.setId==="inuinubone"&&clothing.filter(m=>m.visible&&/^long_?t/i.test(m.name));
+  const loose=layers?.looseSleeves;
   const dressedArm=new Set(loose?.length?body:[...body,...clothing]);
   const sign=side==="left"?-1:1;
   const bone=n=>vrm.humanoid.getRawBoneNode(side+n);

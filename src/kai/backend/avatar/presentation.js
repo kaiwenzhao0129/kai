@@ -1,11 +1,11 @@
 import { roomActivities, placement, gripPose } from "./room-activities.js";
 import { drawProp } from "./room-props.js";
-import { conversationGestures } from "./conversation-gestures.js";
+import { conversationGestures, turnExpression } from "./conversation-gestures.js";
 import { armPlates, armBase } from "./arm-plates.js";
 import { handMotion, drawArm } from "./hand-motion.js";
 import { posture } from "./posture.js";
 import { secondaryMotion } from "./secondary-motion.js";
-import { portraitWidth, screenSize, trimLayers, tails, ear, outfit } from "./portrait-parts.js";
+import { portraitMeshes, restoreRoom, portraitWidth, screenSize, trimLayers, tails, ear, outfit } from "./portrait-parts.js";
 import { turnCues } from "./listening-cue.js";
 import { headSide } from "./pat-pose.js";
 import { directionInput } from "./direction.js";
@@ -109,8 +109,9 @@ function plates(a,camera,screenWidth,h) {
     const parts=hair?trimLayers(meshes,shot,surface,w,h):null;
     const base=parts?.base??shot(), variants={};
     // The skeleton remains usable even with no twin tails, tie or ears.
+    const wardrobeLayers=portraitMeshes(a.outfits?.portraitLayers?.());
     function captureArm(side){
-      try{return armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,side,a.outfits?.portraitLayers?.());}
+      try{return armPlates(vrm,meshes,portrait,shot,surface,w,h,fullHeight,side,wardrobeLayers);}
       catch(error){console.warn("Hand layers unavailable",side,error);return null;}
     }
     const arm=captureArm("right"),left=captureArm("left");
@@ -157,8 +158,7 @@ function plates(a,camera,screenWidth,h) {
 const fixedTorso={headX:0,headY:0};
 function paint(ctx,p,a,motion,cue,dt) {
   const w=p.base.width,h=p.room.height;
-  ctx.clearRect(0,0,p.room.width,h);
-  ctx.drawImage(p.room,0,0);
+  const inset=restoreRoom(ctx,p);
   const time=a.time;
   const {breath,listen,focus,shift}=p.movement(a,dt,cue.ambient);
   const routine=p.routine(cue.reaction,cue.age,dt,motion>0&&!document.hidden&&
@@ -182,6 +182,9 @@ function paint(ctx,p,a,motion,cue,dt) {
   const total=Math.max(1,Math.abs(horizontal)+Math.abs(vertical));
   const vy=vertical/total,hx=horizontal/total/Math.max(.001,1-Math.abs(vy));
   ctx.save();
+  if(inset){
+    ctx.beginPath();ctx.rect(inset,0,p.room.width-2*inset,h);ctx.clip();
+  }
   ctx.translate(p.room.width/2+h*(x+follow.dx),
     h*(.71+follow.dy+motion*(-.003*breath-.004*listen)+k*(cue.y+.003*lean-.006*beat)));
   ctx.rotate(tilt+follow.roll);
@@ -405,6 +408,8 @@ export function installPresentation(a,panel){
   let mode="puppet", split=false, cache=null, signature="", frames=0, start=performance.now(), fps=0;
   let active="classic",lastInfo="",previous="classic";
   const reset=()=>{cache=null;signature="";};
+  overlay.addEventListener("contextrestored",reset);
+  flat.addEventListener("contextrestored",reset);
   const player=reactionPlayer();
   const direction=directionInput();
   const turn=turnCues();
@@ -412,7 +417,8 @@ export function installPresentation(a,panel){
   const phrase=phraseMotion();
   let voiceUntil=0;
   const acting=conversationGestures();
-  function stopPhrase(){phrase.reset();acting.reset();voiceUntil=0;}
+  const expression=turnExpression();
+  function stopPhrase(){phrase.reset();acting.reset();expression.reset();voiceUntil=0;}
   window.addEventListener("kai-motion-cancel",stopPhrase);
   let lastTurnFrame=0;
   document.addEventListener("visibilitychange",()=>{
@@ -577,9 +583,11 @@ export function installPresentation(a,panel){
           props:!!cache.arm&&!!cache.left,window:window.KaiCanvas?.scene==="indoor"
         });
         const allowed=ui.auto.checked && motion>0 && !player.name && !a.quietMode && !a.consolidationActive && !document.hidden;
-        const act=acting.step(playback?"speaking":a.currentActivity,a.currentEmotion,dt,
-          allowed&&!split&&!a.restingTogether&&!target&&!directed&&!ui.calibration.active&&
-          lastTurnFrame>0&&now-lastTurnFrame<250);
+        const activity=playback?"speaking":a.currentActivity;
+        const free=allowed&&!split&&!a.restingTogether&&!target&&!directed&&!ui.calibration.active&&
+          lastTurnFrame>0&&now-lastTurnFrame<250;
+        const act=acting.step(activity,a.currentEmotion,dt,free);
+        const response=expression.step(activity,a.currentEmotion,dt,free,!!act);
         const {dip,look,settle}=turn(playback?"speaking":a.currentActivity,dt,allowed && lastTurnFrame>0 &&
           now-lastTurnFrame<250,directed||!!target);
         const eye=eyes(a,dt,{
@@ -596,10 +604,11 @@ export function installPresentation(a,panel){
           hand:player.name?cue.hand:(act?.hand??cue.hand),leftHand:player.name?cue.leftHand:(act?.leftHand??cue.leftHand),
           chin:act?.chin,offer:act?.offer,leftOffer:act?.leftOffer,care:act?.care,
           fidget:act?.fidget,fingerShift:act?.shift,
-          eyes:cue.eyes+eye.eyes,eyePitch:eye.pitch,naturalBlink:eye.blink,think:eye.eyes/.42,
+          eyes:cue.eyes+eye.eyes+response.gaze,eyePitch:eye.pitch+response.pitch,
+          smile:Math.max(cue.smile,response.smile),naturalBlink:Math.max(eye.blink,response.lid),think:eye.eyes/.42,
           phrase:phrase.step(a,dt,ui.auto.checked&&motion>0&&!document.hidden&&!ui.calibration.active,
             !!player.name||directed||!!target),
-          y:cue.y+.014*dip-.003*settle+(act?.y??0),tilt:cue.tilt+.011*dip+eye.head+(act?.tilt??0),
+          y:cue.y+.014*dip-.003*settle+(act?.y??0),tilt:cue.tilt+.011*dip+eye.head+response.tilt+(act?.tilt??0),
           zoom:cue.zoom+.009*settle+(act?.zoom??0)
         },dt);
         if(!split)ui.calibration.draw(overlay,now);
