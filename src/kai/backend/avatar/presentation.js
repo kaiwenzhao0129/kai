@@ -1,6 +1,6 @@
 import { roomActivities, placement, gripPose } from "./room-activities.js";
 import { drawProp } from "./room-props.js";
-import { conversationGestures } from "./conversation-gestures.js";
+import { conversationGestures, turnExpression } from "./conversation-gestures.js";
 import { armPlates, armBase } from "./arm-plates.js";
 import { handMotion, drawArm } from "./hand-motion.js";
 import { posture } from "./posture.js";
@@ -417,7 +417,8 @@ export function installPresentation(a,panel){
   const phrase=phraseMotion();
   let voiceUntil=0;
   const acting=conversationGestures();
-  function stopPhrase(){phrase.reset();acting.reset();voiceUntil=0;}
+  const expression=turnExpression();
+  function stopPhrase(){phrase.reset();acting.reset();expression.reset();voiceUntil=0;}
   window.addEventListener("kai-motion-cancel",stopPhrase);
   let lastTurnFrame=0;
   document.addEventListener("visibilitychange",()=>{
@@ -582,9 +583,11 @@ export function installPresentation(a,panel){
           props:!!cache.arm&&!!cache.left,window:window.KaiCanvas?.scene==="indoor"
         });
         const allowed=ui.auto.checked && motion>0 && !player.name && !a.quietMode && !a.consolidationActive && !document.hidden;
-        const act=acting.step(playback?"speaking":a.currentActivity,a.currentEmotion,dt,
-          allowed&&!split&&!a.restingTogether&&!target&&!directed&&!ui.calibration.active&&
-          lastTurnFrame>0&&now-lastTurnFrame<250);
+        const activity=playback?"speaking":a.currentActivity;
+        const free=allowed&&!split&&!a.restingTogether&&!target&&!directed&&!ui.calibration.active&&
+          lastTurnFrame>0&&now-lastTurnFrame<250;
+        const act=acting.step(activity,a.currentEmotion,dt,free);
+        const response=expression.step(activity,a.currentEmotion,dt,free,!!act);
         const {dip,look,settle}=turn(playback?"speaking":a.currentActivity,dt,allowed && lastTurnFrame>0 &&
           now-lastTurnFrame<250,directed||!!target);
         const eye=eyes(a,dt,{
@@ -601,10 +604,11 @@ export function installPresentation(a,panel){
           hand:player.name?cue.hand:(act?.hand??cue.hand),leftHand:player.name?cue.leftHand:(act?.leftHand??cue.leftHand),
           chin:act?.chin,offer:act?.offer,leftOffer:act?.leftOffer,care:act?.care,
           fidget:act?.fidget,fingerShift:act?.shift,
-          eyes:cue.eyes+eye.eyes,eyePitch:eye.pitch,naturalBlink:eye.blink,think:eye.eyes/.42,
+          eyes:cue.eyes+eye.eyes+response.gaze,eyePitch:eye.pitch+response.pitch,
+          smile:Math.max(cue.smile,response.smile),naturalBlink:Math.max(eye.blink,response.lid),think:eye.eyes/.42,
           phrase:phrase.step(a,dt,ui.auto.checked&&motion>0&&!document.hidden&&!ui.calibration.active,
             !!player.name||directed||!!target),
-          y:cue.y+.014*dip-.003*settle+(act?.y??0),tilt:cue.tilt+.011*dip+eye.head+(act?.tilt??0),
+          y:cue.y+.014*dip-.003*settle+(act?.y??0),tilt:cue.tilt+.011*dip+eye.head+response.tilt+(act?.tilt??0),
           zoom:cue.zoom+.009*settle+(act?.zoom??0)
         },dt);
         if(!split)ui.calibration.draw(overlay,now);
